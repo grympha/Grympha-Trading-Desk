@@ -73,7 +73,7 @@ def build_server(store, port=8765, remote=()):
             host=self.headers.get('Host','')
             if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}') or origin!='http://'+host or self.headers.get('X-Dashboard-Request')!='controls' or self.headers.get('Content-Type')!='application/json':
                 return self.send(b'Forbidden','text/plain',403)
-            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution'):return self.send(b'Not found','text/plain',404)
+            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/strategy-lots'):return self.send(b'Not found','text/plain',404)
             try:
                 size=int(self.headers.get('Content-Length','0'))
                 if not 0<size<=4096:raise ValueError('Invalid length')
@@ -131,6 +131,12 @@ def build_server(store, port=8765, remote=()):
                         else:raise ValueError('Unknown action')
                     except RuntimeError as exc:return self.send(str(exc).encode(),'text/plain',409)
                     return self.send(json.dumps({'ok':True,'job':job}).encode(),'application/json')
+                if self.path=='/api/strategy-lots':
+                    from trade_controls import save_strategy_lots
+                    body=json.loads(self.rfile.read(size))
+                    if not isinstance(body,dict) or set(body)!={'strategy','lots'}:raise ValueError('Expected strategy and lots')
+                    saved=save_strategy_lots(store,body['strategy'],body['lots'])
+                    return self.send(json.dumps({'ok':True,'strategy_lots':saved}).encode(),'application/json')
                 if self.path=='/api/agent-execution':
                     import agent_execution
                     body=json.loads(self.rfile.read(size))
@@ -221,6 +227,9 @@ def build_server(store, port=8765, remote=()):
             if path=='/api/signal-agent':
                 from signal_agent import report as signal_report
                 return self.send(json.dumps(signal_report(store),allow_nan=False).encode(),'application/json')
+            if path=='/api/settings-advice':
+                from settings_advice import build as advice_build
+                return self.send(json.dumps(advice_build(store),allow_nan=False).encode(),'application/json')
             if path=='/api/signal-calibration':
                 from signal_calibration import report as calibration_report
                 return self.send(json.dumps(calibration_report(store),allow_nan=False).encode(),'application/json')

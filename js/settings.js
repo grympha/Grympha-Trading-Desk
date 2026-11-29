@@ -1,5 +1,5 @@
 // Grympha Trading Desk dashboard · js/settings.js
-// Settings page: risk & lot controls, pair on/off, news filter.
+// Settings page: account & risk controls, strategy setup fields (shown in the strategy popups, js/strategies.js), news, Telegram.
 // Load order (dashboard.html): core → overview → charts → settings → history → research → alerts → equity → app. All files share one global scope.
 'use strict';
 let controlsDirty=false;
@@ -16,54 +16,6 @@ function controlChanges(cur,next){
 }
 document.querySelector('.settings-nav')?.addEventListener('click',e=>{const b=e.target.closest('[data-jump]');if(b)$(b.dataset.jump)?.scrollIntoView({block:'start'});});
 const controlKeys=['max_positions','risk_enabled','risk_percent','partial_enabled','partial_percent','breakeven_enabled','breakeven_offset_points','trailing_enabled','trailing_start_r','trailing_distance_r'];
-let pairControlsDirty=false,pairControlsSaving=false,pairControlsRendered='';
-const pairStrategies=['BBMA','CONFLUENCE','ORB'];
-function renderPairControls(s){
- const configs=s?.meta?.strategies||{};
- const disabled=s?.meta?.disabled_pairs||{};
- const symbols=[...new Set(pairStrategies.flatMap(k=>configs[k]?.symbols||[]))];
- const fingerprint=JSON.stringify([configs,disabled]);
- if(pairControlsDirty||pairControlsSaving||fingerprint===pairControlsRendered)return;
- pairControlsRendered=fingerprint;
- $('pair-control-rows').innerHTML=symbols.map(symbol=>`<tr><th scope="row">${esc(symbol)}</th>${pairStrategies.map(strategy=>{
-  const config=configs[strategy];
-  if(!config?.symbols?.includes(symbol))return '<td>—</td>';
-  if(config.enabled===false)return '<td>Strategy disabled</td>';
-  const checked=!(disabled[strategy]||[]).includes(symbol);
-  return `<td><label><input type="checkbox" data-pair-strategy="${strategy}" value="${esc(symbol)}" aria-label="${esc(symbol)} ${strategy}" ${checked?'checked':''} ${demo?'disabled':''}> <span>${checked?'ON':'OFF'}</span></label></td>`;
- }).join('')}</tr>`).join('')||'<tr><td colspan="3">Waiting for configured pairs.</td></tr>';
-}
-$('pair-controls-form').oninput=e=>{
- if(!e.target.dataset.pairStrategy)return;
- pairControlsDirty=true;
- e.target.nextElementSibling.textContent=e.target.checked?'ON':'OFF';
- $('pair-controls-save').disabled=false;
-};
-$('pair-controls-form').onsubmit=async e=>{
- e.preventDefault();
- if(demo||pairControlsSaving||!pairControlsDirty)return;
- const switches=[...$('pair-control-rows').querySelectorAll('[data-pair-strategy]')];
- const body=Object.fromEntries(pairStrategies.map(k=>[k,switches.filter(el=>el.dataset.pairStrategy===k&&!el.checked).map(el=>el.value)]));
- const button=$('pair-controls-save'),message=$('pair-controls-message');
- pairControlsSaving=true;
- button.disabled=true;
- switches.forEach(el=>{el.disabled=true;});
- try{
-  const response=await fetch('api/pair-controls',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Request':'controls'},body:JSON.stringify(body)});
-  if(!response.ok)throw Error('HTTP '+response.status);
-  pairControlsDirty=false;
-  message.textContent='Saved. Pending entry cancellations can be checked in the Demo Ledger.';
- }catch(error){message.textContent='Pair controls not saved. '+error.message;}
- finally{
-  pairControlsSaving=false;
-  switches.forEach(el=>{el.disabled=false;});
-  button.disabled=!pairControlsDirty;
- }
- if(!pairControlsDirty){
-  pairControlsRendered='';
-  await refresh();
- }
-};
 function renderControls(s){
  if(controlsDirty)return;
  const c=s.meta.trade_controls||{max_positions:s.meta.demo_execution?.max_positions??6,risk_enabled:false,risk_percent:.5,partial_enabled:false,partial_percent:50,breakeven_enabled:false,breakeven_offset_points:0,trailing_enabled:false,trailing_start_r:1,trailing_distance_r:1};
@@ -124,37 +76,19 @@ function strategySettings(s){
  const score=Number((s?.symbols||[]).find(x=>x.min_score)?.min_score??4);
  return {saved:false,bbma:{csa_reentry:true,momentum_reentry:true,mhv:!!s?.meta?.mhv_enabled},confluence:{min_score:[3,4,5].includes(score)?score:4,pair_scores:{}},orb:{...ORB_DEFAULTS}};
 }
-// ---- v1.43 Live Test agents trading live (switched on from their Live Test card) ----
-let agentsLiveRendered='',agentsLiveStatus={},agentsLiveFetched=0;
+// ---- v1.43 Live Test agents trading live (switched on from their Live Test card; listed as Strategies rows) ----
 async function setAgentLive(agentId,on){
  const r=await fetch('api/agent-execution',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Request':'controls'},body:JSON.stringify({agent_id:agentId,on})});
  if(!r.ok)throw Error(r.status===404?'Restart the dashboard to enable this (v1.43 backend).':'HTTP '+r.status);
- agentsLiveFetched=0;await refresh();
+ await refresh();
 }
-function renderAgentsLive(s){
- const on=s?.meta?.agent_execution||{},ids=Object.keys(on);
- if(ids.length&&!demo&&Date.now()-agentsLiveFetched>30000){   // Live Test status (a paused agent opens no trades)
-  agentsLiveFetched=Date.now();
-  fetch('api/agent-execution',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{if(!j)return;agentsLiveStatus=Object.fromEntries(j.agents.map(a=>[a.agent_id,a.live_test_status]));agentsLiveRendered='';renderAgentsLive(data);}).catch(()=>{});
- }
- const status=id=>agentsLiveStatus[id];
- const fp=JSON.stringify([on,ids.map(status)]);if(fp===agentsLiveRendered)return;agentsLiveRendered=fp;
- $('set-agents').hidden=!ids.length;$('agents-live-count').textContent=`${ids.length} ON`;
- const rows=ids.map(id=>({id,...on[id]})).sort((a,b)=>(a.symbol||'').localeCompare(b.symbol||'')||(a.label||'').localeCompare(b.label||''));
- $('agents-live-rows').innerHTML=rows.map(a=>`<tr><td><b>${esc(a.label||a.strategy_id)}</b></td><td>${esc(a.symbol||'')}</td><td>${{RUNNING:'<span class="chip good">RUNNING</span>',PAUSED:'<span class="chip warn">PAUSED · no entries</span>',REMOVED:'<span class="chip bad">REMOVED · no entries</span>'}[status(a.id)]||'—'}</td><td>${a.enabled_epoch?esc(new Date(a.enabled_epoch*1000).toLocaleString()):'—'}</td><td><button type="button" class="button" data-agent-off="${esc(a.id)}" ${demo?'disabled':''}>Stop trading live</button></td></tr>`).join('');
-}
-$('agents-live-rows').addEventListener('click',async e=>{
- const b=e.target.closest('[data-agent-off]');if(!b)return;
- const a=(data?.meta?.agent_execution||{})[b.dataset.agentOff]||{};
- if(!confirm(`Stop live trading for ${a.label||'this agent'} · ${a.symbol||''}?\n\nNo new live entries. An open live trade keeps copying the simulation until it closes. The agent keeps running in Live Test.`))return;
- try{b.disabled=true;await setAgentLive(b.dataset.agentOff,false);$('agents-live-message').textContent='Stopped. The agent no longer opens live trades.';}
- catch(err){b.disabled=false;alert('Not changed: '+err.message);}
-});
 
-// Confluence score per pair: '' = follow the default score
+// Confluence score per pair: '' = follow the default score. Columns: Live Test forward + Quant backtest per score.
 function renderPairScores(s,st){
- const pairs=s?.meta?.strategies?.CONFLUENCE?.symbols||[],own=st.confluence.pair_scores||{};
- $('st-pair-scores').innerHTML=pairs.length?pairs.map(p=>{const v=own[p]??'';return `<label class="${v?'own':''}"><b>${esc(p)}</b><select data-pair-score="${esc(p)}" aria-label="${esc(p)} Confluence minimum score" ${demo?'disabled':''}><option value="" ${v===''?'selected':''}>Default (${st.confluence.min_score}/5)</option>${[3,4,5].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}/5</option>`).join('')}</select></label>`;}).join(''):'<span class="small">Waiting for Confluence pairs.</span>';
+ const pairs=s?.meta?.strategies?.CONFLUENCE?.symbols||[],own=st.confluence.pair_scores||{},adv=settingsAdvice?.strategies?.CONFLUENCE?.pairs||{};
+ $('st-pair-scores').innerHTML=pairs.length?pairs.map(p=>{const v=own[p]??'',a=adv[p],sug=a?.suggested;
+  const cells=[3,4,5].map(n=>`<td>${advPair(a?.scores?.[n])}</td>`).join('');
+  return `<tr class="${v?'own':''}"><td><b>${esc(p)}</b></td><td><select data-pair-score="${esc(p)}" aria-label="${esc(p)} Confluence minimum score" ${demo?'disabled':''}><option value="" ${v===''?'selected':''}>Default (${st.confluence.min_score}/5)</option>${[3,4,5].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}/5</option>`).join('')}</select></td>${cells}<td>${sug?`<span class="chip good">${sug}/5</span>${(v===''?st.confluence.min_score:v)===sug?' <span class="muted small">current</span>':` <button type="button" class="button use-btn" data-use-score="${esc(p)}" data-score="${sug}">Use</button>`}`:a?'<span class="chip">none positive</span>':'<span class="muted small">no data</span>'}</td></tr>`;}).join(''):'<tr><td colspan="6" class="small">Waiting for Confluence pairs.</td></tr>';
 }
 function readPairScores(){
  return Object.fromEntries([...document.querySelectorAll('[data-pair-score]')].filter(el=>el.value!=='').map(el=>[el.dataset.pairScore,Number(el.value)]));
@@ -166,34 +100,26 @@ function renderStrategySettings(s){
  for(const r of document.querySelectorAll('[name=st-score]'))r.checked=Number(r.value)===st.confluence.min_score;
  renderPairScores(s,st);
  $('st-orb-trade').checked=!!st.orb.trade;renderOrbControls(st.orb);
- $('strategy-source').textContent=st.saved?'Saved in dashboard · applies from the bot\'s next check':'Using config.json defaults · not changed here yet';
+ $('bbma-tp-mode').value=s.meta.bbma_tp_mode||'existing';
+ const ee=s.meta.auto_early_exit;
+ for(const k of ['BBMA','CONFLUENCE','ORB'])$('auto-early-exit-'+k.toLowerCase()).checked=ee===true||ee?.[k]===true;
 }
-$('strategy-form').oninput=e=>{
- strategyDirty=true;$('strategy-message').textContent='Unsaved changes';
- if(e.target.name==='st-score')for(const o of document.querySelectorAll('[data-pair-score] option[value=""]'))o.textContent=`Default (${e.target.value}/5)`;
- if(e.target.dataset.pairScore)e.target.parentElement.classList.toggle('own',e.target.value!=='');
-};
-$('strategy-form').onsubmit=async e=>{
- e.preventDefault();
- if(demo){$('strategy-message').textContent='Sample view: settings are not sent or saved.';return;}
+// Body for api/strategy-settings from the popup fields (all three strategies; fields of the strategies not
+// being edited are re-filled from the saved settings each time a popup opens, so they send unchanged values).
+function strategySettingsBody(){
  const score=Number(document.querySelector('[name=st-score]:checked')?.value||4);
- const body={bbma:{csa_reentry:$('st-csa').checked,momentum_reentry:$('st-mom').checked,mhv:$('st-mhv').checked},confluence:{min_score:score,pair_scores:Object.fromEntries(Object.entries(readPairScores()).filter(([,v])=>v!==score))},orb:readOrbControls()};
- if(!body.bbma.csa_reentry&&!body.bbma.momentum_reentry&&!body.bbma.mhv){$('strategy-message').textContent='Keep at least one BBMA setup on (or switch BBMA off per pair in Pairs on / off).';return;}
- const cur=strategySettings(data),names={csa_reentry:'CSA re-entry',momentum_reentry:'Momentum re-entry',mhv:'MHV reversal'},changes=[];
+ return {bbma:{csa_reentry:$('st-csa').checked,momentum_reentry:$('st-mom').checked,mhv:$('st-mhv').checked},confluence:{min_score:score,pair_scores:Object.fromEntries(Object.entries(readPairScores()).filter(([,v])=>v!==score))},orb:readOrbControls()};
+}
+function strategySettingsChanges(body){
+ const cur=strategySettings(data),names={csa_reentry:'CSA re-entry',momentum_reentry:'Momentum re-entry',mhv:'MHV reversal'},changes=[],score=body.confluence.min_score;
  for(const k of Object.keys(names))if(cur.bbma[k]!==body.bbma[k])changes.push(`• BBMA ${names[k]}: ${cur.bbma[k]?'ON':'OFF'} → ${body.bbma[k]?'ON':'OFF'}`);
  if(cur.confluence.min_score!==score)changes.push(`• Confluence minimum score: ${cur.confluence.min_score}/5 → ${score}/5`);
  const was=cur.confluence.pair_scores||{},now_=body.confluence.pair_scores;
  for(const p of [...new Set([...Object.keys(was),...Object.keys(now_)])].sort())if(was[p]!==now_[p])changes.push(`• Confluence ${p}: ${was[p]?was[p]+'/5':'default'} → ${now_[p]?now_[p]+'/5':'default ('+score+'/5)'}`);
  changes.push(...orbChanges(cur.orb,body.orb));
  if(!!cur.orb?.trade!==body.orb.trade)changes.push(`• ORB trading: ${cur.orb?.trade?'ON':'OFF (analysis only)'} → ${body.orb.trade?'ON — ORB may place orders':'OFF (analysis only)'}`);
- if(!changes.length){strategyDirty=false;$('strategy-message').textContent='No changes.';return;}
- if(!confirm('Change which setups can create NEW entries?\n\n'+changes.join('\n')+'\n\nOpen positions and pending orders are not changed.'+(document.body.classList.contains('real-account')?'\n\n⚠ This is a REAL account.':''))){$('strategy-message').textContent='Not saved.';return;}
- try{
-  const r=await fetch('api/strategy-settings',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Request':'controls'},body:JSON.stringify(body)});
-  if(!r.ok)throw Error(r.status===404?'Restart the bot to enable this setting (v1.23 backend).':(await r.text())||('HTTP '+r.status));
-  strategyDirty=false;$('strategy-message').textContent='Saved. The bot uses it from its next check.';await refresh();
- }catch(err){$('strategy-message').textContent='Not saved: '+err.message;}
-};
+ return changes;
+}
 
 // ---- v1.27 ORB rule settings ----
 const DAY_NAMES=['Mon','Tue','Wed','Thu','Fri'],MONTH_NAMES=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];

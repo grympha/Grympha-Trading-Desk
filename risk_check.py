@@ -8,7 +8,7 @@ import time
 def preview(mt5,store,cfg,result,fixed_lot=.01):
     from trade_controls import controls,estimate
     plan=result['entry_plan']
-    return estimate(mt5,result['symbol'],plan['side'],plan['entry'],plan['stop_loss'],plan['tp1'],plan['tp2'],controls(store,cfg),fixed_lot)
+    return estimate(mt5,result['symbol'],plan['side'],plan['entry'],plan['stop_loss'],plan['tp1'],plan['tp2'],controls(store,cfg),fixed_lot,result.get('strategy','BBMA'))
 
 class RiskCheck:
     def __init__(self,mt5,store,cfg,lot,magic,*,busy=()):
@@ -53,10 +53,10 @@ class RiskCheck:
             if sl-exit_basis<distance or exit_basis-tp2<distance:raise RuntimeError('Broker minimum SL/TP stop distance not met')
             if not reference and tick.bid-price<max(distance,info.point):raise RuntimeError('SELL STOP entry crossed/too close; not converted to market')
         from trade_controls import controls,estimate,entry_sizing
-        settings,volume=entry_sizing(controls(self.store,self.cfg),s['symbol'],self.lot)
+        settings,volume=entry_sizing(controls(self.store,self.cfg),s['symbol'],self.lot,s.get('strategy'))
         self.last_risk=None
         try:
-            self.last_risk=estimate(m,s['symbol'],s['side'],price,sl,tp1,tp2,settings,volume)
+            self.last_risk=estimate(m,s['symbol'],s['side'],price,sl,tp1,tp2,settings,volume,s.get('strategy'))
             volume=self.last_risk['volume']
         except Exception:
             if settings['risk_enabled']:raise

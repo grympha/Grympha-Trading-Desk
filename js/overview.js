@@ -14,7 +14,7 @@ function render(){
  const page=typeof currentPage==='function'?currentPage():'overview';
  renderDemo(s);renderDesk(s);renderAccount(s);
  if(page==='positions')renderActual(s);
- if(page==='settings'){renderControls(s);renderPairControls(s);renderNews(s);renderStrategySettings(s);renderAgentsLive(s);renderTelegram(s);}
+ if(page==='settings'){renderControls(s);renderNews(s);renderStrategySettings(s);renderStrategyList(s);renderTelegram(s);}
  if(page==='review'){renderReview();renderAI();}
  if(page==='monitor'){renderPlatform();renderBackup(s);}
  if(page==='lab')renderLab();
@@ -119,27 +119,7 @@ function renderAccount(s){
  $('mt5-account-type').textContent=usable?'Account · '+(a.account_type||'UNKNOWN'):'Account data unavailable';
  $('mt5-account-updated').textContent=a.updated_epoch?'Read '+ageText(age):'Waiting for MT5';
 }
-let earlyExitDirty=false;
-const earlyExitSwitches={BBMA:$('auto-early-exit-bbma'),CONFLUENCE:$('auto-early-exit-confluence'),ORB:$('auto-early-exit-orb')};
-$('early-exit-form').oninput=()=>{earlyExitDirty=true;};
-$('early-exit-form').onsubmit=async e=>{
- e.preventDefault();
- if(demo)return;
- const button=e.currentTarget.querySelector('button');
- const settings=Object.fromEntries(Object.entries(earlyExitSwitches).map(([strategy,input])=>[strategy,input.checked]));
- const old=data?.meta?.auto_early_exit,turningOn=Object.entries(settings).filter(([k,v])=>v&&!(old===true||old?.[k]===true)).map(([k])=>k);
- if(turningOn.length&&!confirm('Turn ON Auto Early Exit for '+turningOn.join(' and ')+'?\n\nThe bot will CLOSE the remaining bot-owned position after a confirmed M15 reversal.'+(document.body.classList.contains('real-account')?'\n\n⚠ This is a REAL account.':''))){$('early-exit-message').textContent='Not saved.';return;}
- button.disabled=true;
- for(const input of Object.values(earlyExitSwitches))input.disabled=true;
- try{
-  const response=await fetch('api/early-exit',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Request':'controls'},body:JSON.stringify(settings)});
-  if(!response.ok)throw Error('HTTP '+response.status);
-  earlyExitDirty=false;
-  $('early-exit-message').textContent='Saved. BBMA: '+(settings.BBMA?'Auto Exit':'Review Only')+' · Confluence: '+(settings.CONFLUENCE?'Auto Exit':'Review Only')+' · ORB: '+(settings.ORB?'Auto Exit':'Review Only');
-  await refresh();
- }catch(err){$('early-exit-message').textContent='Setting not saved. '+err.message;}
- finally{button.disabled=false;for(const input of Object.values(earlyExitSwitches))input.disabled=false;}
-};
+// v1.47: BBMA TP mode and Auto Early Exit are edited in the Settings strategy popups (js/settings.js).
 function renderDesk(s){
  const ledger=s.demo_orders||[];
  const active=ledger.filter(r=>['OPEN','OPEN_PARTIAL'].includes(r.status));
@@ -170,22 +150,6 @@ function renderDesk(s){
   return `<tr data-trade="${esc(r.key)}" tabindex="0" role="button"><td><b>${esc(r.symbol)}</b><small>${esc(r.strategy)} · ${esc(r.side)} · #${esc(r.position_ticket)}</small></td><td>${chip(current?(m.status||'WAITING'):'LAST REPORTED')}</td><td>${esc(m.reason||'Waiting for monitor data.')}<small>${esc(m.path||'')}</small>${structuralTargetNote(r)}</td><td>${m.remaining_r==null?'—':fmt(m.remaining_r,2)+'R'}</td></tr>`;
  }).join('')||'<tr><td colspan="4">No bot-owned positions in the current ledger.</td></tr>';
 }
-let tpModeDirty=false;
-$('bbma-tp-form').oninput=()=>{tpModeDirty=true;};
-$('bbma-tp-form').onsubmit=async e=>{
- e.preventDefault();
- if(demo)return;
- const select=$('bbma-tp-mode'),button=e.currentTarget.querySelector('button');
- select.disabled=button.disabled=true;
- try{
-  const response=await fetch('api/bbma-tp-mode',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Request':'controls'},body:JSON.stringify({mode:select.value})});
-  if(!response.ok)throw Error('HTTP '+response.status);
-  $('bbma-tp-message').textContent='Saved. Applies to new BBMA setups.';
-  await refresh();
-  tpModeDirty=false;
- }catch(err){$('bbma-tp-message').textContent='Setting not saved. '+err.message;}
- finally{select.disabled=button.disabled=false;}
-};
 function structuralTargetNote(plan){
  const tp=plan?.structural_tp;
  if(!tp?.mandatory)return '';   // Live Test agent rows carry only {single_target}
@@ -193,12 +157,6 @@ function structuralTargetNote(plan){
  return `<small>Structural · ${esc(tp.timeframe)} · ${tp.single_target?'Full TP':'Mandatory TP'} ${esc(mandatory.source)} @ ${esc(mandatory.price)}${tp.single_target?'':' · Final TP '+esc(final.source)+' @ '+esc(final.price)}</small>`;
 }
 function renderDemo(s){
- if(!tpModeDirty)$('bbma-tp-mode').value=s.meta.bbma_tp_mode||'existing';
- for(const [strategy,input] of Object.entries(earlyExitSwitches)){
-  const setting=s.meta.auto_early_exit;
-  if(!earlyExitDirty)input.checked=setting===true||setting?.[strategy]===true;
-  input.disabled=demo||$('early-exit-form').querySelector('button').disabled;
- }
  const mode=s.meta.demo_execution||{enabled:false,status:'DISABLED'},running=!!mode.enabled&&s.bot_online&&mode.status==='ENABLED';
  $('execution-banner').textContent=mode.enabled?`MT5 ${mode.account_type||'DEMO'} ${mode.status} · ${s.meta.trade_controls?.risk_enabled?'Risk '+s.meta.trade_controls.risk_percent+'% equity':(mode.lot??'—')+' lots'} · pair overrides ${Object.keys(s.meta.trade_controls?.pair_lots||{}).length} · max ${s.meta.trade_controls?.max_positions??mode.max_positions??6} positions/orders · Early Exit by strategy · Settings${mode.error?' · '+mode.error:''}`:'ANALYSIS ONLY · Demo execution requires the explicit --demo-execution command.';
  $('execution-banner').className='exec-detail '+(running?'execution-on':mode.enabled?'execution-blocked':'');

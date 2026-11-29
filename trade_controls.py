@@ -65,9 +65,59 @@ def validate(values):
     d['pair_lots']=clean
     return d
 
-def entry_sizing(settings,symbol,fallback=.01):
-    """Exact broker symbol overrides are shared across strategies; no suffix guessing."""
-    fixed=settings.get('pair_lots',{}).get(symbol)
+# Fixed lot per strategy and pair (Settings → strategy popup → Pairs & lot), stored in its own meta key so
+# the Account & risk save (which replaces 'trade_controls') never touches it. Keys: the live strategies and
+# Live Test agents trading live (their ledger name AGENT:<8 hex>). A strategy lot wins over the shared
+# pair lot; neither set = risk-based sizing (or the configured fixed lot when risk sizing is off).
+STRATEGY_LOTS_KEY='strategy_lots'
+_LOT_OWNER=re.compile(r'(BBMA|CONFLUENCE|ORB|AGENT:[0-9a-f]{8})')
+
+def _clean_lots(lots):
+    if not isinstance(lots,dict) or len(lots)>50:raise ValueError('Invalid pair lot map')
+    clean={}
+    for symbol,volume in lots.items():
+        if not isinstance(symbol,str) or not re.fullmatch(r'[A-Za-z0-9_.#-]{1,64}',symbol):raise ValueError('Invalid exact broker symbol')
+        if isinstance(volume,bool) or not isinstance(volume,(int,float)) or not math.isfinite(volume) or not 0<volume<=100:raise ValueError('Pair lot must be positive, finite and <=100')
+        clean[symbol]=float(volume)
+    return clean
+
+def validate_strategy_lots(value):
+    if not isinstance(value,dict) or len(value)>60:raise ValueError('Invalid strategy lot map')
+    out={}
+    for owner,lots in value.items():
+        if not isinstance(owner,str) or not _LOT_OWNER.fullmatch(owner):raise ValueError('Unknown strategy for lot')
+        clean=_clean_lots(lots)
+        if clean:out[owner]=clean
+    return out
+
+def load_strategy_lots(store):
+    import json
+    if store is None:return {}
+    try:
+        with store.connect() as db:
+            r=db.execute('SELECT value FROM meta WHERE key=?',(STRATEGY_LOTS_KEY,)).fetchone()
+        return validate_strategy_lots(json.loads(r['value'])) if r else {}
+    except Exception:
+        return {}
+
+def save_strategy_lots(store,owner,lots):
+    """Replace ONE strategy's (or agent's) lot map; an empty map removes it. Returns the whole map."""
+    import json
+    if not isinstance(owner,str) or not _LOT_OWNER.fullmatch(owner):raise ValueError('Unknown strategy for lot')
+    clean=_clean_lots(lots)
+    current=load_strategy_lots(store)
+    if clean:current[owner]=clean
+    else:current.pop(owner,None)
+    current=validate_strategy_lots(current)
+    with store.connect() as db:
+        db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',(STRATEGY_LOTS_KEY,json.dumps(current)))
+    return current
+
+def entry_sizing(settings,symbol,fallback=.01,strategy=None):
+    """Fixed lot for this exact broker symbol: the strategy's own lot first, then the shared pair lot
+    (no suffix guessing). A fixed lot switches risk sizing off for that entry."""
+    fixed=((settings.get('strategy_lots') or {}).get(strategy) or {}).get(symbol) if strategy else None
+    if fixed is None:fixed=settings.get('pair_lots',{}).get(symbol)
     return ({**settings,'risk_enabled':False},fixed) if fixed is not None else (settings,fallback)
 
 def controls(store,cfg):
@@ -79,13 +129,15 @@ def controls(store,cfg):
     d['max_positions']=int((cfg.get('real_execution') or cfg.get('demo_execution') or {}).get('max_positions',d['max_positions']))
     with store.connect() as db:
         r=db.execute("SELECT value FROM meta WHERE key='trade_controls'").fetchone()
-    return validate({**d,**(json.loads(r['value']) if r else {})})
+    out=validate({**d,**(json.loads(r['value']) if r else {})})
+    out['strategy_lots']=load_strategy_lots(store)
+    return out
 
 def floor_volume(value,step):
     return float((Decimal(str(value))/Decimal(str(step))).to_integral_value(rounding=ROUND_FLOOR)*Decimal(str(step)))
 
-def estimate(mt5,symbol,side,entry,sl,tp1,tp2,settings,fixed_lot=.01):
-    settings,fixed_lot=entry_sizing(settings,symbol,fixed_lot)
+def estimate(mt5,symbol,side,entry,sl,tp1,tp2,settings,fixed_lot=.01,strategy=None):
+    settings,fixed_lot=entry_sizing(settings,symbol,fixed_lot,strategy)
     a=mt5.account_info();info=mt5.symbol_info(symbol)
     if a is None or info is None:raise ValueError('Risk sizing: account/symbol unavailable')
     equity=float(a.equity)
