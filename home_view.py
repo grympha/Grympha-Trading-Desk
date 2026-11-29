@@ -54,7 +54,67 @@ def _today_closed(db, tables):
     return round(sum(float(d.get('net') or 0) for d in data.get('deals') or []), 2)
 
 
-def build(store, now=None):
+CHART_STRATEGIES = ('BBMA', 'CONFLUENCE', 'ORB')
+
+
+def pair_activity(row):
+    """Average range of the last 2 closed H1 candles / the pair's own average H1 range (80 h); None if unknown.
+    Closed candles only, so the value (and the Auto pick) changes once an hour, when a new H1 candle closes."""
+    bars = [c for c in ((row.get('charts') or {}).get('H1') or [])
+            if c.get('high') is not None and c.get('low') is not None]
+    if len(bars) < 20:
+        return None
+    rng = [c['high'] - c['low'] for c in bars]
+    base = sum(rng[:-2]) / (len(rng) - 2)
+    return (rng[-1] + rng[-2]) / 2 / base if base > 0 else None
+
+
+def chart_view(snap, strategy='BBMA', pair='AUTO'):
+    """The Home chart: one strategy's pair (or a promoted agent's pair) as M15 candles. pair 'AUTO' = the most
+    active OPEN market (fresh data, market not closed), the same rule as the Overview chart, so at the weekend
+    only the crypto pairs compete. Read-only."""
+    meta = snap.get('meta') or {}
+    agents = meta.get('agent_execution') or {}
+    rows = [x for x in snap.get('symbols') or [] if x.get('symbol')]
+    agent = None
+    if isinstance(strategy, str) and strategy.startswith('agent:') and strategy[6:] in agents:
+        agent = agents[strategy[6:]]
+    elif strategy not in CHART_STRATEGIES:
+        strategy = 'BBMA'
+    if agent:
+        mine = [x for x in rows if x['symbol'] == agent.get('symbol')]
+        mine.sort(key=lambda x: not ((x.get('charts') or {}).get('M15') or x.get('chart')))
+        mine = mine[:1]
+    else:
+        mine = [x for x in rows if (x.get('strategy') or 'BBMA') == strategy]
+    pairs = sorted({x['symbol'] for x in mine})
+    auto = None
+    if not agent:
+        scored = [(pair_activity(x), x['symbol']) for x in mine if x.get('health') == 'OK' and x.get('fresh')]
+        scored = sorted(((r, s) for r, s in scored if r is not None), reverse=True)
+        if scored:
+            auto = dict(symbol=scored[0][1], ratio=round(scored[0][0], 2))
+    if agent:
+        symbol = agent.get('symbol')
+    elif pair == 'AUTO' or pair not in pairs:
+        symbol = auto['symbol'] if auto else ('XAUUSD' if 'XAUUSD' in pairs else (pairs[0] if pairs else None))
+    else:
+        symbol = pair
+    row = next((x for x in mine if x['symbol'] == symbol), None) or {}
+    charts = row.get('charts') or {}
+    tf = 'M15' if charts.get('M15') else (row.get('chart_timeframe') or 'M5')
+    src = charts.get(tf) or row.get('chart') or []
+    candles = [dict(t=c['time'], o=c['open'], h=c['high'], l=c['low'], c=c['close']) for c in src[-64:]
+               if None not in (c.get('open'), c.get('high'), c.get('low'), c.get('close'))]
+    options = [dict(value=s, label=dict(BBMA='BBMA', CONFLUENCE='Confluence', ORB='ORB')[s]) for s in CHART_STRATEGIES] + \
+        [dict(value='agent:' + aid, label=f"{a.get('label') or a.get('strategy_id')} · {a.get('symbol')}", agent=True)
+         for aid, a in sorted(agents.items(), key=lambda kv: (kv[1].get('symbol') or '', kv[1].get('label') or ''))]
+    return dict(strategy=('agent:' + strategy[6:]) if agent else strategy, pair='AGENT' if agent else pair,
+                symbol=symbol, timeframe=tf, candles=candles, pairs=pairs, auto=auto, options=options,
+                market=row.get('health'), bid=(row.get('quote') or {}).get('bid'))
+
+
+def build(store, now=None, chart=None):
     now = time.time() if now is None else now
     since = now - WINDOW_DAYS * DAY
     snap = store.snapshot()
@@ -129,14 +189,8 @@ def build(store, now=None):
         sym = x.get('symbol')
         if sym in pairs and sym not in quotes and x.get('price') is not None:
             quotes[sym] = dict(symbol=sym, bid=x['price'], digits=None, spark=[], change_pct=None)
-    candles = []
-    for x in snap.get('symbols') or []:
-        if x.get('symbol') == 'XAUUSD':
-            src = (x.get('charts') or {}).get('M15') or x.get('chart') or []
-            candles = [dict(t=c['time'], o=c['open'], h=c['high'], l=c['low'], c=c['close']) for c in src[-64:]
-                       if None not in (c.get('open'), c.get('high'), c.get('low'), c.get('close'))]
-            if candles:
-                break
+    pick = chart_view(snap, **(chart or {}))
+    candles = pick['candles']
 
     # ---- Live Test roll-ups ----
     dist = [dict(label=b[0], n=sum(1 for t in valid if b[1] <= float(t['pnl_r']) < b[2])) for b in BINS]
@@ -168,6 +222,6 @@ def build(store, now=None):
         totals=dict(agents=len(live), running=sum(a['status'] == 'RUNNING' for a in live), pairs=len(pairs),
                     strategies=len(strategies), trades_30d=len(valid), net_r_30d=_r(sum(float(t['pnl_r']) for t in valid)),
                     signals_24h=sum(1 for f in feed if (f.get('entry_time') or 0) >= now - DAY)),
-        strategies=strategies, pairs=pairs, pair_stats=pair_stats, quotes=[quotes[s] for s in sorted(quotes)], candles=candles,
+        strategies=strategies, pairs=pairs, pair_stats=pair_stats, quotes=[quotes[s] for s in sorted(quotes)], candles=candles, chart=dict(pick, candles=None),
         dist=dist, heat=heat, heat_days=HEAT_DAYS, leaders=leaders, feed=sig,
         note='Read-only summary. Live Test figures are SIMULATED; nothing on this page can trade.')

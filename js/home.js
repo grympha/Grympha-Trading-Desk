@@ -23,9 +23,14 @@ function sampleData(){   // shown only when the desk cannot be reached (page ope
     strategies: ids.map(([id, n]) => ({ id, name: id.replace(/_/g, ' '), agents: n, running: n, pairs: pairs.slice(0, Math.min(20, n)), trades: 0, win_rate: null, net_r: 0, live: id.startsWith('LIVE_') })),
     pairs, pair_stats: pairs.map(s => ({ symbol: s, agents: 15, net_r: 0 })), quotes: [], candles, dist: [], heat: [], heat_days: 14, leaders: [], feed: [] };
 }
+// Chart card: strategy (BBMA / Confluence / ORB / promoted agents) and pair, "Auto" = the most active open market
+// (the server picks it from closed H1 candles, the same rule as the dashboard Overview chart). Remembered here.
+let HC = { strategy: 'BBMA', pair: 'AUTO' };
+try { Object.assign(HC, JSON.parse(localStorage.getItem('gtd.homeChart') || '{}')); } catch (e) {}
+function saveHC(){ try { localStorage.setItem('gtd.homeChart', JSON.stringify(HC)); } catch (e) {} }
 async function fetchHome(){
   try {
-    const r = await fetch('api/home', { cache: 'no-store' });
+    const r = await fetch(`api/home?strategy=${encodeURIComponent(HC.strategy)}&pair=${encodeURIComponent(HC.pair)}`, { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
     D = await r.json(); lastOk = Date.now(); offline = false;
   } catch (e) { if (!D) { D = sampleData(); offline = true; } }
@@ -371,24 +376,51 @@ sizeCanvases();
 function glow(g, color, blur){ g.shadowColor = color; g.shadowBlur = blur; }
 function emptyNote(g, w, h, text){ g.shadowBlur = 0; g.fillStyle = C.muted; g.font = '11px JetBrains Mono, monospace'; g.textAlign = 'center'; g.fillText(text, w / 2, h / 2); g.textAlign = 'left'; }
 
+function renderChartPick(){
+  const ch = D.chart; if (!ch) return;
+  const st = $('ch-strategy'), pr = $('ch-pair'), esc = v => String(v ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  const sSig = JSON.stringify(ch.options);
+  if (st.dataset.sig !== sSig) {
+    st.dataset.sig = sSig;
+    const core = ch.options.filter(o => !o.agent), ag = ch.options.filter(o => o.agent);
+    st.innerHTML = `<optgroup label="Live strategies">${core.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</optgroup>`
+      + (ag.length ? `<optgroup label="Promoted agents">${ag.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</optgroup>` : '');
+  }
+  st.value = ch.strategy;
+  const agent = ch.pair === 'AGENT', autoLabel = ch.auto ? `AUTO · ${ch.auto.symbol} ${ch.auto.ratio.toFixed(1)}×` : 'AUTO · most active';
+  const pSig = JSON.stringify([agent, ch.pairs, autoLabel, ch.symbol]);
+  if (pr.dataset.sig !== pSig) {
+    pr.dataset.sig = pSig;
+    pr.innerHTML = agent ? `<option value="AGENT">${esc(ch.symbol)}</option>`
+      : `<option value="AUTO">${esc(autoLabel)}</option>` + ch.pairs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  }
+  pr.disabled = agent;
+  pr.value = agent ? 'AGENT' : (HC.pair === 'AUTO' ? 'AUTO' : ch.symbol);
+  pr.title = ch.auto ? `Auto: most active open market (last 2 hourly candles ${ch.auto.ratio.toFixed(1)}× its usual range). Re-checked as each hourly candle closes.` : 'Auto: no open market with fresh candles right now';
+  $('ch-title').textContent = `${ch.symbol || '—'} · ${ch.timeframe || 'M15'}${ch.market === 'MARKET_CLOSED' ? ' · CLOSED' : ''}`;
+}
+$('ch-strategy').addEventListener('change', e => { HC.strategy = e.target.value; HC.pair = 'AUTO'; saveHC(); fetchHome(); });
+$('ch-pair').addEventListener('change', e => { HC.pair = e.target.value; saveHC(); fetchHome(); });
 function drawCandles(){
-  const c = cv['c-candle'], g = c.getContext('2d'), w = c._w, h = c._h, pad = 52, K = D.candles || [];
+  const c = cv['c-candle'], g = c.getContext('2d'), w = c._w, h = c._h, pad = 52, K = D.candles || [], sym = (D.chart && D.chart.symbol) || 'XAUUSD';
   g.clearRect(0, 0, w, h);
-  if (K.length < 2) { emptyNote(g, w, h, 'NO XAUUSD CHART YET'); return; }
+  if (K.length < 2) { emptyNote(g, w, h, `NO ${sym} CHART YET`); return; }
   const hi = Math.max(...K.map(k => k.h)), lo = Math.min(...K.map(k => k.l)), Y = v => 10 + (hi - v) / ((hi - lo) || 1) * (h - 34);
   g.strokeStyle = C.line; g.lineWidth = 1; g.font = '10px JetBrains Mono, monospace'; g.fillStyle = C.muted; g.shadowBlur = 0;
-  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = Y(v); g.beginPath(); g.moveTo(10, y); g.lineTo(w - pad, y); g.stroke(); g.fillText(v.toFixed(1), w - pad + 4, y + 3); }
+  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = Y(v); g.beginPath(); g.moveTo(10, y); g.lineTo(w - pad, y); g.stroke(); g.fillText(v.toFixed(hi >= 1000 ? 1 : hi >= 10 ? 2 : 4), w - pad + 4, y + 3); }
   const bw = (w - pad - 14) / K.length;
   let e = K[0].c; const ema = K.map(k => (e = e + (k.c - e) * 2 / 21));
   K.forEach((k, i) => { const x = 12 + i * bw + bw / 2, up = k.c >= k.o, col = up ? C.teal : C.red;
     glow(g, col, 8); g.strokeStyle = col; g.fillStyle = col; g.beginPath(); g.moveTo(x, Y(k.h)); g.lineTo(x, Y(k.l)); g.stroke();
     const y1 = Y(Math.max(k.o, k.c)), y2 = Y(Math.min(k.o, k.c)); g.globalAlpha = up ? .9 : .75; g.fillRect(x - bw * .32, y1, bw * .64, Math.max(1, y2 - y1)); g.globalAlpha = 1; });
   glow(g, C.gold, 10); g.strokeStyle = C.gold; g.lineWidth = 1.6; g.beginPath(); ema.forEach((v, i) => { const x = 12 + i * bw + bw / 2; i ? g.lineTo(x, Y(v)) : g.moveTo(x, Y(v)); }); g.stroke();
-  const q = (D.quotes || []).find(x => x.symbol === 'XAUUSD'), last = q ? q.bid : K[K.length - 1].c, ly = Y(Math.min(hi, Math.max(lo, last)));
+  const q = (D.quotes || []).find(x => x.symbol === sym), live = D.chart && D.chart.bid != null ? D.chart.bid : (q ? q.bid : null);
+  const last = live != null ? live : K[K.length - 1].c, ly = Y(Math.min(hi, Math.max(lo, last)));
+  const dg = last >= 1000 ? 1 : last >= 10 ? 2 : 4;
   glow(g, C.teal, 14); g.setLineDash([4, 4]); g.strokeStyle = 'rgba(94,224,190,.7)'; g.lineWidth = 1; g.beginPath(); g.moveTo(10, ly); g.lineTo(w - pad, ly); g.stroke(); g.setLineDash([]);
-  g.fillStyle = C.teal; g.fillRect(w - pad, ly - 9, pad - 4, 18); g.shadowBlur = 0; g.fillStyle = '#04251e'; g.font = '600 10px JetBrains Mono, monospace'; g.fillText(last.toFixed(1), w - pad + 3, ly + 4);
+  g.fillStyle = C.teal; g.fillRect(w - pad, ly - 9, pad - 4, 18); g.shadowBlur = 0; g.fillStyle = '#04251e'; g.font = '600 10px JetBrains Mono, monospace'; g.fillText(last.toFixed(dg), w - pad + 3, ly + 4);
   K.forEach((k, i) => { const x = 12 + i * bw, vh = 4 + Math.min(26, Math.abs(k.c - k.o) / ((hi - lo) || 1) * 160); g.fillStyle = k.c >= k.o ? 'rgba(94,224,190,.22)' : 'rgba(242,140,153,.22)'; g.fillRect(x + bw * .18, h - 4 - vh, bw * .64, vh); });
-  $('px-xau').textContent = last.toFixed(2);
+  $('px-xau').textContent = last.toFixed(dg + 1);
 }
 const TK_ORDER = ['XAUUSD','EURUSD','GBPUSD','USDJPY','XAGUSD','GBPJPY','AUDUSD','BTCUSD','USDCAD','USDCHF','NZDUSD','ETHUSD'];
 let TK = [], flash = {};
@@ -480,7 +512,7 @@ function applyData(){
   document.title = (D.desk ? D.desk + ' — ' : '') + 'Grympha Command Center';
   const mode = offline ? 'OFFLINE' : (a.mode || 'ANALYSIS'), m = $('mode');
   m.textContent = D.bot_online === false && !offline ? mode + ' · BOT OFF' : mode; m.className = 'badge ' + ({ REAL: 'REAL', DEMO: '', ANALYSIS: 'ANALYSIS' }[mode] ?? 'OFF');
-  pickTickers(); renderFeed(); renderTape();
+  renderChartPick(); pickTickers(); renderFeed(); renderTape();
   if (HAS3D && !scene) buildScene(sceneName); else { refreshCards(); if (V) $('cap-sm').textContent = V.sub(); }
   updateAge();
 }

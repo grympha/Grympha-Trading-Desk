@@ -86,6 +86,10 @@ header{position:absolute;left:36px;right:36px;top:26px;height:64px;display:flex;
 .card:after{content:"";position:absolute;right:10px;bottom:10px;width:14px;height:14px;border-right:1px solid var(--gold);border-bottom:1px solid var(--gold);opacity:.7}
 .card h4{margin:0;padding:11px 14px 0;display:flex;justify-content:space-between;align-items:baseline;font:600 13px var(--disp);letter-spacing:3px;color:var(--gold-soft)}
 .card h4 span{font:400 10px var(--mono);letter-spacing:1px;color:var(--muted)}
+.card h4 b{font-weight:600}
+.ch-pick{display:flex;gap:6px;padding:6px 14px 0}
+.ch-pick select{min-width:0;flex:1;background:#0c231d;color:var(--text);border:1px solid var(--line);border-radius:4px;font:500 10px var(--mono);letter-spacing:.5px;padding:3px 4px;cursor:pointer}
+.ch-pick select:focus-visible{outline:1px solid var(--teal)}
 .card canvas{position:absolute;left:0;right:0;bottom:0;top:34px;width:100%;height:calc(100% - 34px)}
 .empty-note{position:absolute;left:0;right:0;top:50%;text-align:center;font:11px var(--mono);letter-spacing:1px;color:var(--muted)}
 .feed{position:absolute;left:0;right:0;top:34px;bottom:0;padding:4px 14px;overflow:hidden;font:12px var(--mono)}
@@ -216,7 +220,7 @@ html.phone #viewport{position:static;min-height:100vh}
   </div>
 
   <div class="side left">
-    <div class="card" style="flex:1.35"><h4>XAUUSD · M15 <span id="px-xau">—</span></h4><canvas id="c-candle"></canvas></div>
+    <div class="card" style="flex:1.35"><h4><b id="ch-title">XAUUSD · M15</b> <span id="px-xau">—</span></h4><div class="ch-pick"><select id="ch-strategy" aria-label="Chart strategy"></select><select id="ch-pair" aria-label="Chart pair"></select></div><canvas id="c-candle"></canvas></div>
     <div class="card" style="flex:1"><h4>MARKET WATCH <span>BID · 24H Δ%</span></h4><canvas id="c-tick"></canvas></div>
     <div class="card" style="flex:.85"><h4>R DISTRIBUTION <span>LIVE TEST · 30D</span></h4><canvas id="c-dist"></canvas></div>
   </div>
@@ -237,6 +241,6 @@ html.phone #viewport{position:static;min-height:100vh}
 
 <script src="js/three-r128.js"></script>
 <script src="js/three-bloom.js"></script>
-<script src="js/home.js?v=1.40-phone"></script>
+<script src="js/home.js?v=1.49-chart-pick"></script>
 </body>
 </html>

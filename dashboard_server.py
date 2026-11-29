@@ -226,7 +226,9 @@ def build_server(store, port=8765, remote=()):
                 return self.send(json.dumps(body,allow_nan=False).encode(),'application/json')
             if path=='/api/home':
                 from home_view import build as home_build
-                return self.send(json.dumps(home_build(store),allow_nan=False).encode(),'application/json')
+                q=parse_qs(urlsplit(self.path).query)
+                chart=dict(strategy=q.get('strategy',['BBMA'])[0][:200],pair=q.get('pair',['AUTO'])[0][:40])
+                return self.send(json.dumps(home_build(store,chart=chart),allow_nan=False).encode(),'application/json')
             if path=='/api/signal-agent':
                 from signal_agent import report as signal_report
                 return self.send(json.dumps(signal_report(store),allow_nan=False).encode(),'application/json')
