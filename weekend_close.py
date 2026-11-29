@@ -74,6 +74,8 @@ def close_position(ex, row, p, pos, tick, info, *, state_key='weekend_close_orde
     state = p.get(state_key) or {}
     if state.get('status') in ('SENDING', 'ACCEPTED', 'UNCONFIRMED', 'CHECK_REJECTED', 'NO_FILLING_POLICY'):
         return False                                    # once per position; never an automatic resend
+    if state.get('status') == 'REJECTED' and time.time() - state.get('epoch', 0) < 60:
+        return False                                    # a definite broker refusal: retried after a minute
     buy = p['side'] == 'BUY'
     with exit_lock:
         ex.guard()
@@ -104,6 +106,10 @@ def close_position(ex, row, p, pos, tick, info, *, state_key='weekend_close_orde
         except Exception:
             reply = None
         code = getattr(reply, 'retcode', None)
-        p[state_key].update(status='ACCEPTED' if code == 10009 else 'UNCONFIRMED', retcode=code,
-                            deal=int(getattr(reply, 'deal', 0) or 0))
+        # No reply / placed / partly done / timeout / no connection: the outcome is unknown -> never resent.
+        # Any other broker code is a definite refusal (nothing executed) -> REJECTED; the Live Test mirror
+        # retries those after a minute.
+        unclear = code is None or code in (10008, 10010, 10012, 10031)
+        p[state_key].update(status='ACCEPTED' if code == 10009 else 'UNCONFIRMED' if unclear else 'REJECTED',
+                            retcode=code, deal=int(getattr(reply, 'deal', 0) or 0))
         return True

@@ -1024,6 +1024,13 @@ class LiveTestEngine:
             try:
                 for la in list(self.agents.values()):
                     if la.status != 'RUNNING':
+                        # Paused: no new entries, but an open trade keeps following its own exit rules
+                        # (stop moves, partial, SL/TP, time exit). A promoted agent's live trade mirrors it.
+                        if la.open_positions and not getattr(la.agent, 'tick_mode', False):
+                            try:
+                                self._monitor_only(la, market, now)
+                            except Exception as exc:
+                                la.state['_run_note'] = str(exc)[:200]
                         continue
                     touched += 1
                     try:
@@ -1034,6 +1041,25 @@ class LiveTestEngine:
             finally:
                 self._batch = None
         return touched
+
+    def _monitor_only(self, la, market, now):
+        """Advance a PAUSED agent's open simulated positions (never opens a new one)."""
+        symbol = market.resolve_symbol(la.base_symbol) if hasattr(market, 'resolve_symbol') else la.base_symbol
+        if not symbol:
+            return
+        try:
+            q = market.quote(symbol, now=now)
+        except Exception:
+            return                                  # closed / feed down: try again next cycle
+        max_gap = la.agent.config.get('max_gap_seconds', self.max_gap_default)
+        still_open = []
+        for pos in la.open_positions:
+            updated, closed = Simulator.monitor(pos, q, now, max_gap)
+            self._save_position(updated)
+            if not closed:
+                still_open.append(updated)
+        la.open_positions = still_open
+        self._save_agent(la)
 
     def _run_tick_agent(self, la, market, now):
         """Tick-mode agents (TrailFlip): replay every MT5 tick since the agent's previous cycle, so a

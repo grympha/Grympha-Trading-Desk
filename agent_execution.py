@@ -172,10 +172,10 @@ def mirror(ex, row, p, pos):
     state, sim = _sim(ex.store, trade_id)
     info, tick = ex.quote(row['symbol'])
     for k in ('mirror_close_order', 'mirror_partial_order'):
-        # a broker pre-check refusal (e.g. market just closed) may be retried after a minute;
-        # a SENT close is never resent
+        # a broker pre-check refusal or a definite broker refusal (e.g. market just closed: nothing was
+        # executed) may be retried after a minute; an accepted or unclear close is never resent
         s = p.get(k) or {}
-        if s.get('status') in ('CHECK_REJECTED', 'NO_FILLING_POLICY') and time.time() - s.get('epoch', 0) > 60:
+        if s.get('status') in ('CHECK_REJECTED', 'NO_FILLING_POLICY', 'REJECTED') and time.time() - s.get('epoch', 0) > 60:
             p.pop(k)
     if state == 'CLOSED':
         p['mirror'] = dict(sim_status='CLOSED', sim_exit_reason=sim.get('exit_reason'), sim_pnl_r=sim.get('pnl_r'))
@@ -203,6 +203,27 @@ def mirror(ex, row, p, pos):
     _sync_stop(ex, row, p, pos, sim, info, tick)
 
 
+SL_SETTLE_SECONDS = 120
+
+
+def _reconcile_sl(log, pos, grid):
+    """Settle stop moves whose broker reply was unclear: the broker SL at that level -> ACCEPTED; still not
+    there after SL_SETTLE_SECONDS -> NOT_APPLIED, so the next (tighter) stop move can be sent. Without this
+    one unclear reply froze every later break-even / trail copy of the trade."""
+    now = time.time()
+    for key, v in log.items():
+        if v.get('status') not in ('SENDING', 'UNCERTAIN'):
+            continue
+        try:
+            level = float(key)
+        except ValueError:
+            continue
+        if pos.sl and abs(float(pos.sl) - level) <= grid * .5:
+            v.update(status='ACCEPTED', reconciled=True)
+        elif now - float(v.get('epoch') or 0) > SL_SETTLE_SECONDS:
+            v.update(status='NOT_APPLIED', settled_epoch=now)
+
+
 def _sync_stop(ex, row, p, pos, sim, info, tick):
     """Move the broker SL to the simulated stop when it is tighter (break-even / trail)."""
     from trade_labels import action_comment
@@ -214,6 +235,8 @@ def _sync_stop(ex, row, p, pos, sim, info, tick):
     grid = float(getattr(info, 'trade_tick_size', 0) or info.point)
     stop = (math.floor(stop / grid + 1e-8) if buy else math.ceil(stop / grid - 1e-8)) * grid
     stop = round(stop, info.digits)
+    log = p.setdefault('mirror_sl', {})
+    _reconcile_sl(log, pos, grid)
     if pos.sl and ((stop <= pos.sl + grid * .5) if buy else (stop >= pos.sl - grid * .5)):
         return                                           # not tighter than the broker SL
     current = tick.bid if buy else tick.ask
@@ -221,12 +244,11 @@ def _sync_stop(ex, row, p, pos, sim, info, tick):
     if (current - stop if buy else stop - current) < max(gap, info.point):
         p['mirror_note'] = 'SL copy waiting: broker stop/freeze distance.'
         return
-    log = p.setdefault('mirror_sl', {})
     if any(v.get('status') in ('SENDING', 'UNCERTAIN') for v in log.values()):
         p['mirror_note'] = 'SL copy response uncertain; no resend.'
         return
     key = str(stop)
-    if key in log:
+    if key in log and log[key].get('status') != 'NOT_APPLIED':     # an unclear move that never applied may go again
         return
     req = dict(action=getattr(m, 'TRADE_ACTION_SLTP', 6), position=int(pos.ticket), symbol=row['symbol'], sl=stop,
                tp=float(pos.tp), magic=int(pos.magic), comment=action_comment(row['strategy'], 'mirror SL'))

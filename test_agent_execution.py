@@ -18,15 +18,21 @@ class Broker(demo_tests.FakeMT5):
     def positions_get(self, ticket=None):
         return tuple(p for p in self.positions if ticket is None or p.ticket == ticket)
 
+    sltp_mode = 'ok'        # 'ok' | 'lost' (no reply, not applied) | 'late' (no reply, but applied)
+    close_code = None       # e.g. 10018: the broker refuses the close (nothing executed)
+
     def order_send(self, r):
         if r['action'] == self.TRADE_ACTION_SLTP:
             self.sent.append(dict(r))
-            for p in self.positions:
-                p.sl = r['sl']
-            return N(retcode=10009)
+            if self.sltp_mode != 'lost':
+                for p in self.positions:
+                    p.sl = r['sl']
+            return N(retcode=10009) if self.sltp_mode == 'ok' else None
         if 'position' not in r:
             return super().order_send(r)
         self.sent.append(dict(r))
+        if self.close_code:
+            return N(retcode=self.close_code)
         p = next(p for p in self.positions if p.ticket == r['position'])
         if r['volume'] < p.volume - 1e-9:
             p.volume = round(p.volume - r['volume'], 8)
@@ -205,6 +211,84 @@ class Mirror(Base):
         self.mt5.none_reply = True
         ex.refresh(); ex.refresh()
         self.assertEqual(sum(1 for r in self.mt5.sent if 'mirror close' in r.get('comment', '')), 1)
+
+    def sltp(self):
+        return [r['sl'] for r in self.mt5.sent if r['action'] == 6]
+
+    def test_unclear_stop_move_that_applied_lets_the_trail_continue(self):
+        ex, pos = self.opened()
+        self.mt5.sltp_mode = 'late'                                    # no reply, but the broker moved the SL
+        self.sim(stop=1.0995); ex.refresh()
+        self.mt5.sltp_mode = 'ok'
+        self.sim(stop=1.0998); ex.refresh()
+        self.assertEqual(self.sltp(), [1.0995, 1.0998])                # next trail step was still copied
+        log = self.rows()[0]['mirror_sl']
+        self.assertEqual(log['1.0995']['status'], 'ACCEPTED')
+        self.assertTrue(log['1.0995'].get('reconciled'))
+
+    def test_unclear_stop_move_that_never_applied_is_resent_after_settling(self):
+        ex, pos = self.opened()
+        self.mt5.sltp_mode = 'lost'
+        self.sim(stop=1.0995); ex.refresh(); ex.refresh()
+        self.assertEqual(self.sltp(), [1.0995])                        # unclear: not resent at once
+        self.mt5.sltp_mode = 'ok'
+        orig = time.time
+        try:
+            time.time = lambda: orig() + ae.SL_SETTLE_SECONDS + 5
+            ex.refresh()
+        finally:
+            time.time = orig
+        self.assertEqual(self.sltp(), [1.0995, 1.0995])
+        self.assertEqual(self.mt5.positions[0].sl, 1.0995)
+
+    def test_refused_close_is_retried_after_a_minute(self):
+        ex, pos = self.opened()
+        self.close_sim(pos)
+        self.mt5.close_code = 10018                                    # market closed: nothing executed
+        ex.refresh(); ex.refresh()
+        closes = lambda: sum(1 for r in self.mt5.sent if 'mirror close' in r.get('comment', ''))
+        self.assertEqual(closes(), 1)                                  # not resent within the minute
+        self.assertEqual(self.rows()[0]['mirror_close_order']['status'], 'REJECTED')
+        self.mt5.close_code = None
+        orig = time.time
+        try:
+            time.time = lambda: orig() + 65
+            ex.refresh()
+        finally:
+            time.time = orig
+        self.assertEqual(closes(), 2)
+        self.assertEqual(self.mt5.positions, [])
+
+
+class PausedAgent(unittest.TestCase):
+    def test_paused_agent_keeps_managing_its_open_trade(self):
+        import tempfile
+        from pathlib import Path
+        from dashboard_store import Store
+        from live_test import Simulator
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        eng = LiveTestEngine(Store(Path(tmp.name) / 'db.sqlite3'))
+        agent = build_agent('CMS_SSR', {})
+        la = eng.register(agent, 'XAUUSD', 'RUNNING') or eng.agents[f'CMS_SSR|XAUUSD|{agent.config_id}']
+        now = time.time()
+        q = N(symbol='XAUUSD', bid=2000.0, ask=2000.1, time=now, age=0.0, point=0.01, digits=2)
+        sig = dict(side='BUY', signal_reason='test', signal_time=now, trigger_price=2000.0, initial_sl=1995.0,
+                   initial_tp=2010.0, timeframe='M5', extra=dict(trail_activation_r=1.0, trail_distance_r=0.5))
+        pos = Simulator.open(la, sig, q, now)
+        la.open_positions = [pos]; eng._save_position(pos)
+        eng.set_status(la.id, 'PAUSED')
+
+        class M:
+            quoted = 2006.0
+            def resolve_symbol(self, b): return b
+            def quote(self, s, now=None): return q._replace(bid=self.quoted, ask=self.quoted + .1, time=now) if hasattr(q, '_replace') else N(**{**vars(q), 'bid': self.quoted, 'ask': self.quoted + .1, 'time': now})
+        m = M()
+        eng.run(m, now + 30)
+        self.assertGreater(la.open_positions[0]['stop'], 1995.0)       # trail moved while paused
+        m.quoted = 1990.0
+        eng.run(m, now + 60)
+        self.assertEqual(la.open_positions, [])                        # and it closed on that stop
+        self.assertEqual(eng.trades(la.id)[0]['exit_reason'], 'TRAIL_STOP')
 
 
 class Endpoints(Base):
