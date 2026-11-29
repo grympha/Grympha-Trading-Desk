@@ -150,6 +150,9 @@ def build_server(store, port=8765, remote=()):
                     eng=LiveTestEngine(store);action=body.get('action')
                     if action in ('start','pause'):
                         if body.get('agent_id') not in eng.agents:raise ValueError('Unknown agent')
+                        from live_test import current_live_versions,is_superseded
+                        if action=='start' and is_superseded(eng.agents[body['agent_id']].agent.strategy_id,body['agent_id'],current_live_versions(store)):
+                            return self.send(b'Old version: replaced by the version on the current settings (already in the list). Its trades are kept; it cannot be started.','text/plain',409)
                         eng.set_status(body['agent_id'],'RUNNING' if action=='start' else 'PAUSED')
                     elif action=='register':
                         agent=build_agent(body.get('strategy_id'),body.get('config') or {})

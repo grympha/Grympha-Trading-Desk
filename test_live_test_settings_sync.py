@@ -188,6 +188,23 @@ class VersionSync(Base):
         sync_live_strategy_agents(self.eng, CFG)
         self.assertTrue(all(self.eng.agents[i].status == 'PAUSED' for i in old))
 
+    def test_old_versions_are_flagged_in_the_report(self):
+        from live_test import current_live_versions, is_superseded
+        set_meta(self.store, 'trade_controls', LIVE_TODAY)
+        ensure_default_agents(self.eng, CFG)
+        self.start_all()
+        old = {la.id for la in self.live()}
+        set_meta(self.store, 'trade_controls', dict(LIVE_TODAY, breakeven_offset_points=20))
+        sync_live_strategy_agents(self.eng, CFG)
+        current = current_live_versions(self.store)
+        self.assertEqual(len(current), 9)
+        self.assertFalse(current & old)
+        flags = {a['id']: a['superseded'] for a in self.eng.report()['agents']}
+        self.assertTrue(all(flags[i] for i in old))
+        self.assertFalse(any(flags[i] for i in current))
+        self.assertFalse(is_superseded('SNR_ZONES', 'SNR_ZONES|XAUUSD|x', current))   # other agents never
+        self.assertFalse(is_superseded('LIVE_BBMA', 'LIVE_BBMA|XAUUSD|x', None))      # unknown yet: allowed
+
     def test_a_new_pair_follows_its_other_agents(self):
         from unittest import mock
         set_meta(self.store, 'trade_controls', LIVE_TODAY)

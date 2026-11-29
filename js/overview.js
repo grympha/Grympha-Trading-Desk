@@ -1,14 +1,15 @@
 // Grympha Trading Desk dashboard · js/overview.js
-// Overview page: render(), status bar, market watch cards/table, account, cockpit, ledger, entry brief, journal table.
+// Overview page: render(), status bar, account, cockpit, ledger, entry brief, journal table.
 // Load order (dashboard.html): core → overview → charts → settings → history → research → alerts → equity → app. All files share one global scope.
 'use strict';
-const VIEW_TEXT={BBMA:{tf:'H1 context · M15 setup · M5 confirmation',desc:'Each pair must pass all three stages before an entry is shown.',brief:'Entry brief',level:'Entry',steps:['Market condition','Recognise setup','Entry point']},CONFLUENCE:{tf:'H4 trend · H1 alignment · M15 RSI/MACD',desc:'Independent five-factor score. A quote reference is not an entry confirmation.',brief:'Confluence analysis',level:'Quote reference',steps:['H4 market condition','Confluence score','Quote reference']},ORB:{tf:'Opening range · M5 breakout · retest · H4 EMA20',desc:'XAUUSD only. Range 01:00–06:00 server, entries 07:00–17:00. Rules: Settings → Strategy setups.',brief:'ORB analysis',level:'Quote reference',steps:['H4 trend (EMA20)','Range · breakout · retest','Entry']}};
+const VIEW_TEXT={BBMA:{tf:'H1 context · M15 setup · M5 confirmation',brief:'Entry brief',level:'Entry'},CONFLUENCE:{tf:'H4 trend · H1 alignment · M15 RSI/MACD',brief:'Confluence analysis',level:'Quote reference'},ORB:{tf:'Opening range · M5 breakout · retest · H4 EMA20',brief:'ORB analysis',level:'Quote reference'}};
 function render(){
  const s=snapshot();if(!s)return;
- const ns=names(s);if(!ns.includes(selected))selected=ns[0]||'';
+ renderChartStrategyOptions(s);
+ const agent=chartAgentInfo(s),ns=agent?[agent.symbol]:names(s);if(!ns.includes(selected))selected=ns[0]||'';
  setOptions($('chart-symbol'),ns,false);$('chart-symbol').value=selected;
- setOptions($('filter-symbol'),[...new Set([...ns,...s.allSignals.map(x=>x.symbol)])],true);
- $('cards').classList.toggle('single',ns.length===1);
+ setOptions($('filter-symbol'),[...new Set([...names(s),...s.allSignals.map(x=>x.symbol)])],true);
+ $('chart-strategy').value=agent?'agent:'+chartAgent:view;
 
  // v1.20: shared parts always; page-specific parts only for the page on screen (showPage() renders on switch)
  const page=typeof currentPage==='function'?currentPage():'overview';
@@ -20,15 +21,11 @@ function render(){
  if(page==='lab')renderLab();
  if(page==='trades')renderDaily();
  renderComparison(s);renderStatusBar(s);renderDuplicate(s);
- $('view-bbma').classList.toggle('active',view==='BBMA');$('view-bbma').setAttribute('aria-pressed',String(view==='BBMA'));
- $('view-confluence').classList.toggle('active',view==='CONFLUENCE');$('view-confluence').setAttribute('aria-pressed',String(view==='CONFLUENCE'));
- $('view-orb').classList.toggle('active',view==='ORB');$('view-orb').setAttribute('aria-pressed',String(view==='ORB'));
  $('idea-label').textContent='ACTIVE MT5 TRADES';
  $('idea-note').textContent='Broker positions and pending orders';
  const vt=VIEW_TEXT[view]||VIEW_TEXT.BBMA;
  $('timeframe-note').textContent=vt.tf;
- $('strategy-description').textContent=vt.desc;
- $('brief-title').textContent=vt.brief;
+ $('brief-title').textContent=agent?'Agent trade':vt.brief;
  $('chart-level-label').textContent=vt.level;
  $('connection').textContent=demo?'Sample data':paused?'Updates paused':!apiOnline?'Dashboard disconnected':s.bot_online?'Bot online':'Bot offline / stale';
  $('connection').className=`pill ${demo||paused?'warn':s.bot_online?'good':'bad'}`;
@@ -40,24 +37,9 @@ function render(){
  const last=s.symbols.length?Math.max(...s.symbols.map(x=>x.updated_epoch)):0;
  $('last-check').textContent=last?date(last):'—';
  $('cadence').textContent=`Bot checks ${s.meta.poll_seconds||15}s · dashboard refreshes 5s`;
- {const st=strategySettings(s);$('mode').textContent=view==='ORB'?(st.orb?.trade?'ORB · TRADING ON':'ORB · ANALYSIS ONLY'):view==='CONFLUENCE'?`CONFLUENCE · MIN ${st.confluence.min_score}/5`+(Object.keys(st.confluence.pair_scores||{}).length?` · ${Object.keys(st.confluence.pair_scores).length} PAIR OVERRIDES`:''):[st.bbma.csa_reentry&&'CSA',st.bbma.momentum_reentry&&'MOMENTUM',st.bbma.mhv&&'MHV'].filter(Boolean).join(' + ')||'NO SETUPS';}
- setHTML('cards',ns.length?ns.map(sym=>{
- const x=s.symbols.find(x=>x.symbol===sym),p=latest(s,sym),st=stage(x,p),ok=x?.fresh&&x.health==='OK';
- const trend=ok?x.condition?.side:null,style=trend==='BUY'?'good':trend==='SELL'?'bad':'';
- const status=!x?'Waiting for bot':!x.fresh?'STALE / OFFLINE':x.health==='MARKET_CLOSED'?'MARKET CLOSED':x.health!=='OK'?'FEED BLOCKED':x.condition?.name||'WAITING';
- return `<article class="pair-card ${sym===selected?'active':''}" data-symbol="${esc(sym)}" tabindex="0" role="button" aria-label="Inspect ${esc(sym)}"><div class="pair-top"><div class="pair-name">${esc(sym)}<small>${sym==='XAUUSD'?'Gold / US Dollar':sym==='BTCUSD'?'Bitcoin / US Dollar · 24/7':sym==='ETHUSD'?'Ethereum / US Dollar · 24/7':sym==='XAGUSD'?'Silver / US Dollar':sym==='GBPJPY'?'British Pound / Japanese Yen':sym==='USDJPY'?'US Dollar / Japanese Yen':'MT5 instrument'}</small></div>${chip(status,ok?style:'warn')}</div><div class="quote-row"><span class="price">${x?.quote?fmt(x.quote.bid,x.quote.digits):'—'}</span><span class="quote-spread">${x?.quote?`Bid · spread ${fmt(x.quote.spread,x.quote.digits)}`:'Waiting for valid quote'}</span></div><ol class="steps">${st.map((text,i)=>`<li><span class="step-label"><span class="num ${ok&&(i===0&&x.condition?.side||i===1&&(x.setup||p?.actionable)||i===2&&(p?.actionable||p?.reference_current))?'done':''}">${i+1}</span>${(VIEW_TEXT[view]||VIEW_TEXT.BBMA).steps[i]}</span><b>${esc(text)}</b></li>`).join('')}</ol><div class="status-note">${esc(x&&!x.fresh?'Last bot check is stale or updates are paused. Current signal labels are withheld.':x?.reason||(view==='CONFLUENCE'?'Waiting for the independent Confluence analysis.':'Start bbma_bot.py --dashboard to publish live decisions.'))}</div><div class="card-time"><span>${x?`Checked ${ageText(now()-x.updated_epoch)}`:'No data yet'}</span><span>${sym===selected?'Viewing details ↓':'Inspect pair ↗'}</span></div></article>`;
- }).join(''):'<div class="empty">No bot data yet. Start the bot with --dashboard.</div>');
- renderMarketTable(s,ns);
- const layout=marketLayout(ns);
- $('cards').classList.toggle('hidden',layout==='table');$('market-table').classList.toggle('hidden',layout!=='table');
- document.querySelector('.comparison-panel').classList.toggle('hidden',layout==='table');
- $('mw-table').setAttribute('aria-pressed',String(layout==='table'));$('mw-cards').setAttribute('aria-pressed',String(layout!=='table'));
  renderBrief(s);if(page==='history')renderHistory(s);
 }
-// ---- v1.14 trader cockpit: status bar + compact market watch ----
-let mwLayout=null;try{mwLayout=localStorage.getItem('gtd.marketLayout');}catch{}
-function marketLayout(ns){return mwLayout==='table'||mwLayout==='cards'?mwLayout:(ns.length>4?'table':'cards');}
-function setMarketLayout(value){mwLayout=value;try{localStorage.setItem('gtd.marketLayout',value);}catch{}render();chart();}
+// ---- v1.14 trader cockpit: status bar ----
 function renderStatusBar(s){
  const a=s.meta.mt5_account||{},mode=s.meta.demo_execution||{enabled:false,status:'DISABLED'};
  const modeType=String(mode.account_type||'').toUpperCase(),type=String(a.account_type||(['DEMO','REAL'].includes(modeType)?modeType:'')).toUpperCase();
@@ -75,30 +57,6 @@ function renderStatusBar(s){
  el.textContent=!fresh?'—':entries.length?entries.map(([c,v])=>(v>=0?'+':'')+fmt(v,2)+' '+c).join(' / '):fmt(0,2)+' '+(a.currency||'');
  el.className=fresh&&entries.length===1?(entries[0][1]>=0?'buy':'sell'):'';
  $('sb-floating-note').textContent=!fresh?'Broker snapshot unavailable':`${positions.length} open position${positions.length===1?'':'s'} · incl. swap`;
-}
-function strategyState(s,sym,strategy){
- const x=s.allSymbols.find(y=>y.strategy===strategy&&y.symbol===sym);
- if(!x)return {x,ok:false,label:'Not scanned',detail:'',rank:-1,side:null};
- const ok=x.fresh&&x.health==='OK';
- if(!ok)return {x,ok,label:!x.fresh?'STALE':x.health==='MARKET_CLOSED'?'MARKET CLOSED':'FEED BLOCKED',detail:'',rank:-1,side:null};
- const p=s.allSignals.find(y=>y.strategy===strategy&&y.symbol===sym);
- const trade=(data.demo_orders||[]).find(d=>d.strategy===strategy&&d.symbol===sym&&['PENDING','OPEN','OPEN_PARTIAL'].includes(d.status));
- const side=x.condition?.side||null,action=trade?tradeAction(trade):p?.actionable?'ENTRY READY':'WAITING';
- const setup=strategy==='CONFLUENCE'?`${x.score??0}/5${x.qualified?' · qualified':''}`:(x.setup?.type||p?.setup||'No setup').replaceAll('_',' ');
- const rank=trade?3:p?.actionable||x.qualified||x.setup?2:side?1:0;
- return {x,ok,side,rank,label:x.condition?.name||'WAITING',detail:`${setup} · ${action}`,trade};
-}
-function renderMarketTable(s,ns){
- const order=new Map(ns.map((sym,i)=>[sym,i]));
- const rows=ns.map(sym=>({sym,b:strategyState(s,sym,'BBMA'),c:strategyState(s,sym,'CONFLUENCE'),o:strategyState(s,sym,'ORB')}))
-  .sort((u,v)=>Math.max(v.b.rank,v.c.rank,v.o.rank)-Math.max(u.b.rank,u.c.rank,u.o.rank)||order.get(u.sym)-order.get(v.sym));
- const cell=st=>!st.x?'<span class="muted">Not scanned</span>':!st.ok?chip(st.label,'warn'):`${chip(st.side||st.label,st.side==='BUY'?'good':st.side==='SELL'?'bad':'')}<small>${esc(st.label)} · ${esc(st.detail)}</small>`;
- setHTML('market-rows',rows.length?rows.map(({sym,b,c,o})=>{
-  const x=s.symbols.find(y=>y.symbol===sym)||b.x||c.x||o.x,q=x?.quote,live=Math.max(b.rank,c.rank,o.rank);
-  const agree=b.ok&&c.ok&&b.side&&c.side?(b.side===c.side?chip('ALIGNED','good'):chip('CONFLICT','warn')):'<span class="muted small">—</span>';
-  const checked=x?ageText(now()-x.updated_epoch):'—';
-  return `<tr data-symbol="${esc(sym)}" tabindex="0" role="button" aria-label="Inspect ${esc(sym)}" class="${sym===selected?'active':''} ${live>=3?'live-trade':live===2?'has-setup':''}"><td><b>${esc(sym)}</b>${live>=3?'<small class="buy">Trade active</small>':live===2?'<small class="reference-note">Setup forming</small>':''}</td><td>${q?fmt(q.bid,q.digits):'—'}<small>${q?'spread '+fmt(q.spread,q.digits):'no quote'}</small></td><td>${cell(b)}</td><td>${cell(c)}</td><td>${o.x?cell(o):'<span class="muted small">—</span>'}</td><td>${agree}</td><td>${checked}</td></tr>`;
- }).join(''):'<tr><td colspan="7" class="empty">No bot data yet. Start the bot with --dashboard.</td></tr>');
 }
 function renderActual(s){
  const source=s.meta.mt5_positions,t=now(),fresh=apiOnline&&!paused&&s.bot_online&&source&&t-source.updated_epoch<=60;
@@ -172,7 +130,44 @@ function factors(x,digits){
  if(!x?.factors)return '';
  return `<div class="factors"><div class="scoreline"><div><b>Five-factor score</b><br><small class="muted">Threshold ${x.min_score??4}/5 · not a win probability</small></div><strong>${x.score}/5</strong></div>${x.factors.map(f=>`<div class="factor"><span>${esc(f.name)}<br><small>${esc(f.detail)}</small></span><b class="${f.passed?'buy':'muted'}">${f.passed?'PASS':'—'}</b></div>`).join('')}<div class="small muted">H1 support ${fmt(x.support,digits)} · resistance ${fmt(x.resistance,digits)}<br>M15 ATR ${fmt(x.atr,digits)}<br>Analysis ${date(x.analysis_utc,true)}</div></div>`;
 }
+// ---- v1.48 promoted Live Test agents in the chart's Strategy picker ----
+let chartAgent=null;   // agent_id while a promoted agent is picked; `view` keeps the last live strategy
+function chartAgentInfo(s){
+ if(!chartAgent)return null;
+ const a=(s?.meta?.agent_execution||data?.meta?.agent_execution||{})[chartAgent];
+ if(!a){chartAgent=null;return null;}   // switched off since: back to the live strategy
+ return {id:chartAgent,...a};
+}
+function renderChartStrategyOptions(s){
+ const agents=Object.entries(s.meta.agent_execution||{}).sort((x,y)=>(x[1].symbol||'').localeCompare(y[1].symbol||'')||(x[1].label||'').localeCompare(y[1].label||''));
+ const el=$('chart-strategy'),sig=JSON.stringify(agents.map(([id,a])=>[id,a.label,a.symbol]));
+ if(el.dataset.sig===sig)return;el.dataset.sig=sig;
+ el.innerHTML='<optgroup label="Live strategies"><option value="BBMA">BBMA</option><option value="CONFLUENCE">Confluence</option><option value="ORB">ORB</option></optgroup>'
+  +(agents.length?'<optgroup label="Promoted agents">'+agents.map(([id,a])=>`<option value="agent:${esc(id)}">${esc(a.label||a.strategy_id)} · ${esc(a.symbol)}</option>`).join('')+'</optgroup>':'');
+}
+// Candles for the agent's pair from whichever live strategy scans it (same MT5 data).
+function agentSymbolData(s,sym){
+ const rows=s.allSymbols.filter(x=>x.symbol===sym);
+ return rows.find(x=>chartFrames(x)&&Object.keys(chartFrames(x)).length)||rows[0];
+}
+// The agent's newest live trade (ledger strategy AGENT:<hash>): active first, else the last one.
+function agentTrade(s,agent){
+ const rows=(s.demo_orders||[]).filter(d=>d.strategy===agent.ledger).sort((a,b)=>(b.created||0)-(a.created||0));
+ const active=new Set(['PRECHECK','SENDING','UNCERTAIN','SUBMITTED','PENDING','OPEN','OPEN_PARTIAL','CANCEL_UNCERTAIN','REVIEW_UNKNOWN']);
+ return {active:rows.find(d=>active.has(d.status))||null,last:rows[0]||null};
+}
+function renderAgentBrief(s,agent){
+ const x=agentSymbolData(s,agent.symbol),digits=x?.quote?.digits??5,t=agentTrade(s,agent),d=t.active;
+ $('brief-side').textContent=d?tradeAction(d):'WAITING';
+ let html=`<div class="brief-context"><b>Agent</b><p>${esc(agent.label||agent.strategy_id)} · ${esc(agent.symbol)}</p><b>Live trading</b><p>On since ${agent.enabled_epoch?esc(date(agent.enabled_epoch,true)):'—'} · entries copy the Live Test simulation, exits mirror it.</p>`
+  +`<b>Now</b><p>${d?esc(tradeAction(d)):'No live trade · waiting for the agent\'s next simulated entry'}</p></div>`;
+ if(d)html+=`<div class="levels">${[['Entry',d.actual_entry??d.reference],['SL',d.actual_sl??d.sl],['TP',d.actual_tp??d.tp2],['Volume',d.volume]].map(([k,v])=>`<div class="level"><span>${esc(k)}</span><strong>${k==='Volume'?esc(v??'—'):fmt(v,digits)}</strong></div>`).join('')}</div><button class="button" data-trade="${esc(d.key)}">Open trade detail</button>`;
+ else if(t.last)html+=`<p class="small muted">Last live trade: ${esc(t.last.status)}${t.last.realised!=null?' · '+fmt(t.last.realised,2)+' '+esc(t.last.currency||''):''} · <button type="button" class="button small" data-trade="${esc(t.last.key)}">Detail</button></p>`;
+ html+='<p class="small muted">The agent\'s simulated positions and record are on the Live Test page; its settings are in Settings → Strategies.</p>';
+ $('brief').innerHTML=html;
+}
 function renderBrief(s){
+ {const agent=chartAgentInfo(s);if(agent)return renderAgentBrief(s,agent);}
  const x=s.symbols.find(x=>x.symbol===selected),p=latest(s,selected),digits=x?.quote?.digits??5;
  const d=(s.demo_orders||[]).find(d=>d.strategy===view&&d.symbol===selected);
  $('brief-side').textContent=d?tradeAction(d):'WAITING';

@@ -22,9 +22,12 @@ function overviewLevels(s,symbol,strategy){
  return {reference:signal.entry,sl:signal.stop_loss,tp1:signal.tp1,tp2:signal.tp2};
 }
 function chart(){
- const s=snapshot();if(!s)return;const x=s.symbols.find(x=>x.symbol===selected),levels=overviewLevels(s,selected,view);
+ const s=snapshot();if(!s)return;
+ const agent=typeof chartAgentInfo==='function'?chartAgentInfo(s):null,tfKey=agent?'AGENT':view;
+ const x=agent?agentSymbolData(s,selected):s.symbols.find(x=>x.symbol===selected);
+ const levels=agent?(agentTrade(s,agent).active||{}):overviewLevels(s,selected,view);
  const frames=chartFrames(x),tfs=Object.keys(frames),fallback=frames[x?.chart_timeframe]?x.chart_timeframe:tfs.at(-1);
- const tf=frames[chartTf[view]]?chartTf[view]:fallback;
+ const tf=frames[chartTf[tfKey]]?chartTf[tfKey]:fallback;
  $('chart-title').textContent=`${selected||'Price'} / MT5 chart levels`;
  $('chart-timeframe').textContent=(tf||x?.chart_timeframe||'M5')+' · Closed candles';
  const tfSig=tfs.join(',')+'|'+tf;
@@ -32,8 +35,8 @@ function chart(){
  $('chart-tf').classList.toggle('hidden',tfs.length<2);
  $('chart-bands').setAttribute('aria-pressed',String(showBands));
  const hasLevels=Object.keys(levels).length>0;
- $('chart-footer').textContent=(x?`MT5 candles · ${date(x.updated_epoch,true)}${!x.fresh?' · STALE':''}`:'Waiting for MT5 candles')+(tfs.length<2&&x?' · Restart the bot to load H1 / M15 / M5 switching':'')+(hasLevels?'':' · No active entry — waiting for a new entry');
- setHTML('chart',candleChart(frames[tf]||[],levels,selected,{width:$('chart').clientWidth-24,digits:x?.quote?.digits,bid:x?.fresh&&x.health==='OK'?x.quote?.bid:null,tf,bands:showBands,levelName:view==='BBMA'?'Entry':'Ref'}));
+ $('chart-footer').textContent=(x?`MT5 candles · ${date(x.updated_epoch,true)}${!x.fresh?' · STALE':''}`:'Waiting for MT5 candles')+(tfs.length<2&&x?' · Restart the bot to load H1 / M15 / M5 switching':'')+(hasLevels?'':agent?' · No live trade for this agent right now':' · No active entry — waiting for a new entry');
+ setHTML('chart',candleChart(frames[tf]||[],levels,selected,{width:$('chart').clientWidth-24,digits:x?.quote?.digits,bid:x?.fresh&&x.health==='OK'?x.quote?.bid:null,tf,bands:showBands,levelName:agent||view==='BBMA'?'Entry':'Ref'}));
 }
 // ---- v1.15 candlestick chart (self-contained SVG: works offline and under the dashboard CSP) ----
 let chartTf={},showBands=true,chartGeom=null;

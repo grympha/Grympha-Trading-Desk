@@ -61,10 +61,4 @@ function renderComparison(s){
 }
 function names(s){return [...new Set([...(s.meta.symbols||[]),...s.symbols.map(x=>x.symbol)])];}
 function latest(s,sym){return s.signals.find(x=>x.symbol===sym);}
-function stage(x,plan){
- if(!x?.fresh||x.health!=='OK')return ['Unavailable','Unavailable','WAITING'];
- const trade=(data.demo_orders||[]).find(d=>d.strategy===view&&d.symbol===x.symbol);
- return [x.condition?.name||'Unknown',view==='CONFLUENCE'?`${x.score??0}/5 · ${x.qualified?'Qualified':'Waiting'}`:view==='ORB'?(x.orb_status||'WAITING').replaceAll('_',' '):(x.setup?.type||plan?.setup||'Waiting').replaceAll('_',' '),trade?tradeAction(trade):'WAITING'];
-}
-
 function setOptions(el,items,includeAll){const signature=JSON.stringify([items,includeAll]);if(el.dataset.signature===signature)return;el.dataset.signature=signature;const old=el.value;el.innerHTML=(includeAll?'<option value="ALL">All pairs</option>':'')+items.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');if(items.includes(old)||old==='ALL'&&includeAll)el.value=old;}

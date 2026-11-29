@@ -37,6 +37,26 @@ class Agents(unittest.TestCase):
         ensure_default_agents(eng, cfg)                                               # idempotent
         self.assertEqual(len([1 for la in eng.agents.values() if la.agent.strategy_id == 'CONFLUENCE_SCORE']), 4)
 
+    def test_no_test_agent_at_the_pairs_live_score(self):
+        import json
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        store = Store(Path(tmp.name) / 'db.sqlite3')
+        with store.connect() as db:   # XAUUSD trades live at 3/5, EURUSD at the default 4/5
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('strategy_settings', json.dumps({
+                'bbma': {'csa_reentry': True, 'momentum_reentry': True, 'mhv': False},
+                'confluence': {'min_score': 4, 'pair_scores': {'XAUUSD': 3}}})))
+        eng = LiveTestEngine(store)
+        cfg = {'symbols': ['XAUUSD', 'EURUSD']}
+        eng.register(build_agent('CONFLUENCE_SCORE', ConfluenceScore.for_score(cfg, 3).config), 'XAUUSD', 'RUNNING')  # an older copy
+        ensure_default_agents(eng, cfg)
+        cs = {(la.base_symbol, la.agent.config['min_score']) for la in eng.agents.values()
+              if la.agent.strategy_id == 'CONFLUENCE_SCORE'}
+        self.assertEqual(cs, {('XAUUSD', 5), ('EURUSD', 3), ('EURUSD', 5)})          # no XAUUSD 3/5 twice
+        with store.connect() as db:
+            gone = db.execute("SELECT status FROM live_test_agents WHERE strategy_id='CONFLUENCE_SCORE' AND symbol='XAUUSD' "
+                              "AND config LIKE '%\"min_score\": 3%'").fetchone()
+        self.assertEqual(gone['status'], 'REMOVED')                                   # retired, row (and trades) kept
+
 
 if __name__ == '__main__':
     unittest.main()

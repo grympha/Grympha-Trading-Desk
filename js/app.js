@@ -11,22 +11,17 @@ async function refresh(){if(fetching||paused)return;fetching=true;try{
  }catch(err){apiOnline=false;$('error-banner').textContent='Dashboard connection lost. Displayed data may be old; entry ideas are withheld until updates resume.';$('error-banner').classList.remove('hidden');render();chart();checkAlerts();}finally{fetching=false;}}
 // Several desks on one PC: the desk name (launcher setting, else MT5 server · account type) in the header and tab title.
 function showDeskName(name){const el=$('desk-name');if(!el)return;el.textContent=name;el.hidden=!name;document.title=(name?name+' — ':'')+'Grympha Trading Desk';}
-for(const [id,strategy] of [['view-bbma','BBMA'],['view-confluence','CONFLUENCE'],['view-orb','ORB']])$(id).onclick=()=>{view=strategy;selected='';render();chart();};
+$('chart-strategy').onchange=()=>{const v=$('chart-strategy').value;if(v.startsWith('agent:')){chartAgent=v.slice(6);}else{chartAgent=null;view=v;}selected='';render();chart();};
 $('demo-banner').classList.toggle('hidden',!demo);
 $('zone').textContent=Intl.DateTimeFormat().resolvedOptions().timeZone||'Local time';
 $('refresh').onclick=()=>{if(paused){paused=false;$('pause').textContent='Pause updates';$('pause').setAttribute('aria-pressed','false');}refresh();};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume updates':'Pause updates';$('pause').setAttribute('aria-pressed',String(paused));render();chart();if(!paused)refresh();};
 $('chart-symbol').onchange=()=>{selected=$('chart-symbol').value;render();chart();};
-$('chart-tf').addEventListener('click',e=>{const btn=e.target.closest('[data-tf]');if(!btn)return;chartTf[view]=btn.dataset.tf;try{localStorage.setItem('gtd.chartTf',JSON.stringify(chartTf));}catch{}chart();});
+$('chart-tf').addEventListener('click',e=>{const btn=e.target.closest('[data-tf]');if(!btn)return;chartTf[chartAgent?'AGENT':view]=btn.dataset.tf;try{localStorage.setItem('gtd.chartTf',JSON.stringify(chartTf));}catch{}chart();});
 $('chart-bands').onclick=()=>{showBands=!showBands;try{localStorage.setItem('gtd.chartBands',showBands?'1':'0');}catch{}chart();};
 $('chart').addEventListener('mousemove',chartHover);
 $('chart').addEventListener('mouseleave',()=>{$('chart-cross')?.setAttribute('visibility','hidden');$('chart-tip')?.classList.add('hidden');});
 for(const id of ['filter-strategy','filter-symbol','filter-status'])$(id).onchange=()=>{const s=snapshot();if(s)renderHistory(s);};
-$('mw-table').onclick=()=>setMarketLayout('table');$('mw-cards').onclick=()=>setMarketLayout('cards');
-$('market-rows').addEventListener('click',e=>{const r=e.target.closest('[data-symbol]');if(r){selected=r.dataset.symbol;render();chart();}});
-$('market-rows').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const r=e.target.closest('[data-symbol]');if(r){e.preventDefault();selected=r.dataset.symbol;render();chart();}}});
-$('cards').addEventListener('click',e=>{const c=e.target.closest('[data-symbol]');if(c){selected=c.dataset.symbol;render();chart();}});
-$('cards').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const c=e.target.closest('[data-symbol]');if(c){e.preventDefault();selected=c.dataset.symbol;render();chart();}}});
 document.addEventListener('click',e=>{const pageBtn=e.target.closest('[data-page-prev],[data-page-next]');if(pageBtn){const pager=pageBtn.closest('[data-pager]');if(pager){pagerGo(pager.dataset.pager,pageBtn.hasAttribute('data-page-next')?1:-1);}return;}const replay=e.target.closest('[data-lab]');if(replay){labDetails(replay.dataset.lab);return;}const audit=e.target.closest('[data-audit]');if(audit){auditDetails(audit.dataset.audit);return;}const review=e.target.closest('[data-review]');if(review){reviewDetails(review.dataset.review);return;}const r=e.target.closest('[data-trade]');if(r)tradeDetails(r.dataset.trade);});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const replay=e.target.closest('tr[data-lab]');if(replay){e.preventDefault();labDetails(replay.dataset.lab);return;}const audit=e.target.closest('tr[data-audit]');if(audit){e.preventDefault();auditDetails(audit.dataset.audit);return;}const review=e.target.closest('tr[data-review]');if(review){e.preventDefault();reviewDetails(review.dataset.review);return;}const r=e.target.closest('tr[data-trade]');if(r){e.preventDefault();tradeDetails(r.dataset.trade);}}});
 $('close-dialog').onclick=()=>$('details').close();

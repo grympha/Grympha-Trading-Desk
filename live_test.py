@@ -1157,6 +1157,7 @@ class LiveTestEngine:
             by_agent.setdefault(r['agent_id'], []).append(t)
         stats = {}
         agents = []
+        current = current_live_versions(self.store)
         for la in self.agents.values():
             trades = by_agent.get(la.id, [])
             stats[la.id] = compute_stats(trades)
@@ -1167,6 +1168,7 @@ class LiveTestEngine:
                 last_tick_epoch=la.last_tick_epoch, last_tick_myt=myt_iso(la.last_tick_epoch),
                 last_signal=la.last_signal, config=la.agent.config,
                 open_positions=[self._public_pos(p, now) for p in la.open_positions],
+                superseded=is_superseded(la.agent.strategy_id, la.id, current),
                 stats=stats[la.id],
                 tick_state=la.agent.status_view(la.state, la.open_positions[0] if la.open_positions else None)
                 if getattr(la.agent, 'tick_mode', False) else None))
@@ -1485,6 +1487,13 @@ def ensure_default_agents(engine, cfg=None):
     # The all-symbol Live Test agents (one baseline config each; per-symbol overrides via
     # cfg[<key>].symbol_overrides). H4 Liquidity Sweep adds its optional timeframes.
     ew_wanted, cs_wanted = [], []
+    # A Confluence test agent at the score the live Confluence agent already uses on that pair would take
+    # the same signals twice: skip it (it comes back on its own if the pair's live score changes).
+    try:
+        live_score = {base: int(a.config.get('min_score')) for a, base in live_strategy_agents(cfg, engine.store)
+                      if a.strategy_id == 'LIVE_CONFLUENCE'}
+    except Exception:
+        live_score = {}
     ALL_SYMBOL_AGENTS = ('CRT_H1_M5', 'H4_SWING_SWEEP_FVG_ENGULF', 'NY_SWEEP_LONDON', 'INVERSE_FVG_RETEST')
     _key = {'CRT_H1_M5': 'crt', 'H4_SWING_SWEEP_FVG_ENGULF': 'h4_swing',
             'NY_SWEEP_LONDON': 'ny_london', 'INVERSE_FVG_RETEST': 'inverse_fvg'}
@@ -1502,7 +1511,8 @@ def ensure_default_agents(engine, cfg=None):
         # Elliott Wave impulse entries: wave 3 and wave 5 (regime filter variants optional).
         ew_wanted += [(build_agent('EW_IMPULSE', ew), base) for ew in elliott_agent_configs(cfg, base)]
         # Confluence minimum-score comparison (Live Test only; never the live settings).
-        cs_wanted += [(a, base) for a in confluence_score_agents(cfg)]
+        cs_wanted += [(a, base) for a in confluence_score_agents(cfg)
+                      if int(a.config['min_score']) != live_score.get(base)]
     replace_versions(engine, 'EW_IMPULSE', ew_wanted)
     replace_versions(engine, 'CONFLUENCE_SCORE', cs_wanted, follow='LIVE_CONFLUENCE')
     # Gold ORB 09:30 NY is XAUUSD-only (SELL baseline).
@@ -1568,6 +1578,25 @@ def live_strategy_agents(cfg, store=None):
     return out
 
 
+CURRENT_KEY = 'live_strategy_current'   # meta: ids of the live-strategy agent versions on today's settings
+
+
+def current_live_versions(store):
+    """Set of current live-strategy agent ids (written by sync_live_strategy_agents), or None if unknown."""
+    try:
+        with store.connect() as db:
+            row = db.execute('SELECT value FROM meta WHERE key=?', (CURRENT_KEY,)).fetchone()
+        return set(json.loads(row['value'])) if row else None
+    except Exception:
+        return None
+
+
+def is_superseded(strategy_id, agent_id, current):
+    """A live-strategy agent version replaced by a newer settings version (kept for its trades; the
+    bot re-pauses it, so it cannot be started)."""
+    return current is not None and strategy_id in LIVE_STRATEGY_IDS and agent_id not in current
+
+
 def _live_slot(strategy_id, base, config):
     """One slot per live strategy x pair x BBMA setup; settings versions of a slot replace each other."""
     return strategy_id, base, config.get('setup', '')
@@ -1588,6 +1617,14 @@ def sync_live_strategy_agents(engine, cfg):
             wanted[f"{agent.strategy_id}|{base}|{agent.config_id}"] = (agent, base)
     except Exception:
         return []
+    try:   # remembered for the dashboard: other versions show as OLD VERSION and cannot be started
+        ids = json.dumps(sorted(wanted))
+        with engine.store.connect() as db:
+            row = db.execute('SELECT value FROM meta WHERE key=?', (CURRENT_KEY,)).fetchone()
+            if row is None or row['value'] != ids:
+                db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (CURRENT_KEY, ids))
+    except Exception:
+        pass
     current = [la for la in engine.agents.values() if la.agent.strategy_id in LIVE_STRATEGY_IDS]
     changed = []
     for aid, (agent, base) in wanted.items():
