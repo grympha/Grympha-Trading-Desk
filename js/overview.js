@@ -6,8 +6,10 @@ const VIEW_TEXT={BBMA:{tf:'H1 context · M15 setup · M5 confirmation',brief:'En
 function render(){
  const s=snapshot();if(!s)return;
  renderChartStrategyOptions(s);
- const agent=chartAgentInfo(s),ns=agent?[agent.symbol]:names(s);if(!ns.includes(selected))selected=ns[0]||'';
- setOptions($('chart-symbol'),ns,false);$('chart-symbol').value=selected;
+ const agent=chartAgentInfo(s),ns=agent?[agent.symbol]:names(s);
+ if(!agent&&autoPair)applyAutoPair(s);
+ if(!ns.includes(selected))selected=ns[0]||'';
+ renderPairOptions(ns,!agent);
  setOptions($('filter-symbol'),[...new Set([...names(s),...s.allSignals.map(x=>x.symbol)])],true);
  $('chart-strategy').value=agent?'agent:'+chartAgent:view;
 
@@ -129,6 +131,44 @@ function renderDemo(s){
 function factors(x,digits){
  if(!x?.factors)return '';
  return `<div class="factors"><div class="scoreline"><div><b>Five-factor score</b><br><small class="muted">Threshold ${x.min_score??4}/5 · not a win probability</small></div><strong>${x.score}/5</strong></div>${x.factors.map(f=>`<div class="factor"><span>${esc(f.name)}<br><small>${esc(f.detail)}</small></span><b class="${f.passed?'buy':'muted'}">${f.passed?'PASS':'—'}</b></div>`).join('')}<div class="small muted">H1 support ${fmt(x.support,digits)} · resistance ${fmt(x.resistance,digits)}<br>M15 ATR ${fmt(x.atr,digits)}<br>Analysis ${date(x.analysis_utc,true)}</div></div>`;
+}
+// ---- v1.49 Auto pair: the chart follows the most active OPEN market, re-checked every hour ----
+// Activity = average range of the last 2 closed H1 candles ÷ that pair's own average H1 range (last 80 hours),
+// so pairs are comparable and the pick follows the sessions (London morning, New York…). Only pairs whose market
+// is open and whose data is fresh count, so at the weekend only the crypto pairs (BTCUSD, ETHUSD) compete.
+let autoPair=true,autoPick={hour:null,view:null,symbol:null,ratio:null};
+try{autoPair=localStorage.getItem('gtd.autoPair')!=='0';}catch{}
+function pairActivity(x){
+ const b=(chartFrames(x).H1||[]).filter(v=>Number.isFinite(v.high)&&Number.isFinite(v.low));
+ if(b.length<20)return null;
+ const rng=v=>v.high-v.low,base=b.slice(0,-2).reduce((a,v)=>a+rng(v),0)/(b.length-2);
+ return base>0?(rng(b.at(-1))+rng(b.at(-2)))/2/base:null;
+}
+function mostActivePair(s){
+ return s.symbols.filter(x=>x.health==='OK'&&x.fresh).map(x=>({symbol:x.symbol,ratio:pairActivity(x)}))
+  .filter(r=>r.ratio!=null).sort((a,b)=>b.ratio-a.ratio)[0]||null;
+}
+function applyAutoPair(s){
+ const hour=Math.floor(Date.now()/3600000);
+ const stillOpen=s.symbols.some(x=>x.symbol===autoPick.symbol&&x.health==='OK'&&x.fresh);
+ if(autoPick.hour!==hour||autoPick.view!==view||!stillOpen){
+  const p=mostActivePair(s);
+  if(p)autoPick={hour,view,symbol:p.symbol,ratio:p.ratio};
+  else if(autoPick.view!==view)autoPick={hour:null,view,symbol:null,ratio:null};   // nothing open with candles: keep the pair
+ }
+ if(autoPick.symbol&&autoPick.view===view)selected=autoPick.symbol;
+}
+function autoPairNote(){
+ if(!autoPair||chartAgent||autoPick.symbol!==selected||autoPick.view!==view||autoPick.ratio==null)return '';
+ const next=new Date((Math.floor(Date.now()/3600000)+1)*3600000);
+ return ` · Auto: most active open market this hour (H1 range ${autoPick.ratio.toFixed(1)}× its usual) · next check ${next.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}`;
+}
+function renderPairOptions(ns,allowAuto){
+ const el=$('chart-symbol'),auto=allowAuto&&autoPair;
+ const label=auto&&autoPick.symbol&&autoPick.view===view?`Auto · most active (${autoPick.symbol})`:'Auto · most active';
+ const sig=JSON.stringify([ns,allowAuto,label]);
+ if(el.dataset.sig!==sig){el.dataset.sig=sig;el.innerHTML=(allowAuto?`<option value="__AUTO__">${esc(label)}</option>`:'')+ns.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');}
+ el.value=auto?'__AUTO__':selected;
 }
 // ---- v1.48 promoted Live Test agents in the chart's Strategy picker ----
 let chartAgent=null;   // agent_id while a promoted agent is picked; `view` keeps the last live strategy

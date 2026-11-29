@@ -85,7 +85,8 @@ class BBMAScanner:
                 log_closed_once(str(exc))
                 publish(dict(symbol=symbol, checked_utc=stamp(time.time()), health='MARKET_CLOSED',
                              reason=str(exc), condition={'name': 'MARKET CLOSED', 'side': None},
-                             setup=None, entry_plan=None))
+                             setup=None, entry_plan=None, chart_timeframe='M5',
+                             charts=closed_market_charts(mt5, symbol, cfg, ('H1', 'M15', 'M5'))))
             except Exception as exc:
                 # MT5 errors contain no Telegram credentials; do not log network exception detail.
                 logging.warning('%s analysis blocked: %s', symbol, str(exc))
@@ -93,6 +94,40 @@ class BBMAScanner:
                              reason=str(exc), condition={'name': 'UNAVAILABLE', 'side': None},
                              setup=None, entry_plan=None))
         return stats
+
+
+_closed_cache = {}
+CLOSED_CHART_SECONDS = 300
+
+
+def closed_market_charts(mt5, symbol, cfg, timeframes, now=None):
+    """The last closed candles while a market is closed (weekend, holiday), so the dashboard chart is not
+    empty. Display only: no analysis, no entry, nothing traded. Read again at most every 5 minutes per
+    symbol and timeframe set. Never raises: a chart must not block the scan."""
+    now = time.time() if now is None else now
+    key = (symbol, tuple(timeframes))
+    hit = _closed_cache.get(key)
+    if hit and now - hit[0] < CLOSED_CHART_SECONDS:
+        return hit[1]
+    out = {}
+    shift = int(float(cfg.get('bar_timestamp_offset_hours', 0) or 0) * 3600)
+    for name in timeframes:
+        try:
+            raw = mt5.copy_rates_from_pos(symbol, getattr(mt5, 'TIMEFRAME_' + name), 1, 120)
+            if raw is None or len(raw) < 25:
+                continue
+            data = pd.DataFrame(raw)
+            data['time'] = data['time'] - shift
+            data['mid'] = data['close'].rolling(20).mean()          # Bollinger 20, 2 like the live chart
+            sd = data['close'].rolling(20).std(ddof=0)
+            data['upper'], data['lower'] = data['mid'] + 2 * sd, data['mid'] - 2 * sd
+            bars = chart_bars(data)
+            if bars:
+                out[name] = bars
+        except Exception:
+            continue
+    _closed_cache[key] = (now, out)
+    return out
 
 
 def chart_bars(frame, count=80):

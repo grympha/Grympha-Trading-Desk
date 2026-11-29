@@ -16,7 +16,7 @@ $('demo-banner').classList.toggle('hidden',!demo);
 $('zone').textContent=Intl.DateTimeFormat().resolvedOptions().timeZone||'Local time';
 $('refresh').onclick=()=>{if(paused){paused=false;$('pause').textContent='Pause updates';$('pause').setAttribute('aria-pressed','false');}refresh();};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume updates':'Pause updates';$('pause').setAttribute('aria-pressed',String(paused));render();chart();if(!paused)refresh();};
-$('chart-symbol').onchange=()=>{selected=$('chart-symbol').value;render();chart();};
+$('chart-symbol').onchange=()=>{const v=$('chart-symbol').value;autoPair=v==='__AUTO__';if(autoPair)autoPick.hour=null;else selected=v;try{localStorage.setItem('gtd.autoPair',autoPair?'1':'0');}catch{}render();chart();};
 $('chart-tf').addEventListener('click',e=>{const btn=e.target.closest('[data-tf]');if(!btn)return;chartTf[chartAgent?'AGENT':view]=btn.dataset.tf;try{localStorage.setItem('gtd.chartTf',JSON.stringify(chartTf));}catch{}chart();});
 $('chart-bands').onclick=()=>{showBands=!showBands;try{localStorage.setItem('gtd.chartBands',showBands?'1':'0');}catch{}chart();};
 $('chart').addEventListener('mousemove',chartHover);

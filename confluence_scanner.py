@@ -36,9 +36,11 @@ class ConfluenceScanner:
                     print('CONFLUENCE', csymbol, f"{cr['score']}/5", cr['reason'], flush=True)
                 except MarketClosed as exc:
                     log_closed_once(str(exc))
+                    from scanner import closed_market_charts
                     publish(dict(strategy='CONFLUENCE', symbol=csymbol, health='MARKET_CLOSED',
                                  checked_utc=stamp(time.time()), reason=str(exc),
-                                 condition={'name':'MARKET CLOSED','side':None},setup=None,entry_plan=None))
+                                 condition={'name':'MARKET CLOSED','side':None},setup=None,entry_plan=None,
+                                 chart_timeframe='M15',charts=closed_market_charts(mt5, csymbol, getattr(confluence_runner, 'cfg', None) or {}, ('H4', 'H1', 'M15'))))
                 except Exception as exc:
                     logging.warning('CONFLUENCE %s analysis blocked: %s', csymbol, str(exc))
                     publish(dict(strategy='CONFLUENCE', symbol=csymbol, health='BLOCKED',

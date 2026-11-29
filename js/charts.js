@@ -35,7 +35,7 @@ function chart(){
  $('chart-tf').classList.toggle('hidden',tfs.length<2);
  $('chart-bands').setAttribute('aria-pressed',String(showBands));
  const hasLevels=Object.keys(levels).length>0;
- $('chart-footer').textContent=(x?`MT5 candles · ${date(x.updated_epoch,true)}${!x.fresh?' · STALE':''}`:'Waiting for MT5 candles')+(tfs.length<2&&x?' · Restart the bot to load H1 / M15 / M5 switching':'')+(hasLevels?'':agent?' · No live trade for this agent right now':' · No active entry — waiting for a new entry');
+ $('chart-footer').textContent=(x?`MT5 candles · ${date(x.updated_epoch,true)}${!x.fresh?' · STALE':''}`:'Waiting for MT5 candles')+(tfs.length<2&&x?' · Restart the bot to load H1 / M15 / M5 switching':'')+(hasLevels?'':agent?' · No live trade for this agent right now':' · No active entry — waiting for a new entry')+(typeof autoPairNote==='function'?autoPairNote():'');
  setHTML('chart',candleChart(frames[tf]||[],levels,selected,{width:$('chart').clientWidth-24,digits:x?.quote?.digits,bid:x?.fresh&&x.health==='OK'?x.quote?.bid:null,tf,bands:showBands,levelName:agent||view==='BBMA'?'Entry':'Ref'}));
 }
 // ---- v1.15 candlestick chart (self-contained SVG: works offline and under the dashboard CSP) ----

@@ -37,8 +37,10 @@ class ORBScanner:
                 self.last_status[symbol] = r['orb_status']
             except MarketClosed as exc:
                 log_closed_once(str(exc))
+                from scanner import closed_market_charts
                 publish(dict(strategy='ORB', symbol=symbol, health='MARKET_CLOSED', checked_utc=stamp(time.time()),
-                             reason=str(exc), condition={'name': 'MARKET CLOSED', 'side': None}, setup=None, entry_plan=None))
+                             reason=str(exc), condition={'name': 'MARKET CLOSED', 'side': None}, setup=None, entry_plan=None,
+                             chart_timeframe='M5', charts=closed_market_charts(self.mt5, symbol, getattr(runner, 'cfg', None) or {}, ('H4', 'M5'))))
             except Exception as exc:
                 logging.warning('ORB %s analysis blocked: %s', symbol, str(exc))
                 publish(dict(strategy='ORB', symbol=symbol, health='BLOCKED', checked_utc=stamp(time.time()),
