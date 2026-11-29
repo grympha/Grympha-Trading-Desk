@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 LOG = ROOT / 'reports' / 'quant_dashboard_run.log'
-DAY_CHOICES = (7, 14, 30, 60, 90, 180)
+DAY_CHOICES = (7, 14, 30, 60, 90, 180, 365)
 META_KEY = 'quant_dashboard_job'
 
 _lock = threading.Lock()
@@ -121,7 +121,7 @@ def start(store, strategy, symbol, days, now=None, variant=None):
     if symbol != 'ALL' and symbol not in pool:
         raise ValueError('That pair has no agent for this strategy')
     if days not in DAY_CHOICES:
-        raise ValueError('Choose 7, 14, 30, 60, 90 or 180 days')
+        raise ValueError('Choose 7, 14, 30, 60, 90, 180 or 365 days')
     with _lock:
         if _proc is not None and _proc.poll() is None:
             raise RuntimeError('A backtest is already running')

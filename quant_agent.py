@@ -396,7 +396,7 @@ HISTORY_SCHEMA = '''CREATE TABLE IF NOT EXISTS quant_history(
  start REAL, end REAL, created REAL, verdict TEXT, stats TEXT, PRIMARY KEY (agent_id, days))'''
 
 
-STANDARD_DAYS = (7, 14, 30, 60, 90, 180)
+STANDARD_DAYS = (7, 14, 30, 60, 90, 180, 365)
 
 
 def _days(r):

@@ -1326,6 +1326,12 @@ def build_agent(strategy_id, config):
             return ElliottImpulse(config)
         except Exception:
             return None
+    if strategy_id == 'B6_GUIDE':
+        try:
+            from live_test_b6 import B6Guide
+            return B6Guide(config)
+        except Exception:
+            return None
     if strategy_id == 'MOMENTUM_M5_M1':
         try:
             from live_test_momentum import MomentumM5M1
@@ -1432,6 +1438,17 @@ def elliott_agent_configs(cfg, base):
     return [{'mode': m, 'regime_filter': bool(f), **ov} for m in modes for f in filters]
 
 
+def b6_agent_configs(cfg, base):
+    """B6 Guide configs for one pair: `b6.modes` (default REJECTION, REJECTION_LIMIT and BMS) x
+    `b6.key_level_variants` (previous-week OHLC filter; default off and on), plus `b6.symbol_overrides`."""
+    s = (cfg or {}).get('b6') or {}
+    modes = [m for m in (s.get('modes') or ['REJECTION', 'REJECTION_LIMIT', 'BMS'])
+             if m in ('REJECTION', 'REJECTION_LIMIT', 'BMS')]
+    klv = s.get('key_level_variants') or [False, True]
+    ov = (s.get('symbol_overrides') or {}).get(base) or {}
+    return [{'mode': m, 'key_levels': bool(k), **ov} for m in modes for k in klv]
+
+
 def confluence_score_agents(cfg):
     """Live-Test-only Confluence agents at fixed minimum scores (`confluence_test.scores`, default 3 and 5)."""
     from live_test_confluence import ConfluenceScore
@@ -1486,7 +1503,7 @@ def ensure_default_agents(engine, cfg=None):
 
     # The all-symbol Live Test agents (one baseline config each; per-symbol overrides via
     # cfg[<key>].symbol_overrides). H4 Liquidity Sweep adds its optional timeframes.
-    ew_wanted, cs_wanted = [], []
+    ew_wanted, cs_wanted, b6_wanted = [], [], []
     # A Confluence test agent at the score the live Confluence agent already uses on that pair would take
     # the same signals twice: skip it (it comes back on its own if the pair's live score changes).
     try:
@@ -1510,10 +1527,13 @@ def ensure_default_agents(engine, cfg=None):
             _reg(build_agent('SNR_ZONES', snr), base)
         # Elliott Wave impulse entries: wave 3 and wave 5 (regime filter variants optional).
         ew_wanted += [(build_agent('EW_IMPULSE', ew), base) for ew in elliott_agent_configs(cfg, base)]
+        # B6 Guide (H4 baseline breakout + Safezone retest): one agent per entry mode x key-level filter.
+        b6_wanted += [(build_agent('B6_GUIDE', b6), base) for b6 in b6_agent_configs(cfg, base)]
         # Confluence minimum-score comparison (Live Test only; never the live settings).
         cs_wanted += [(a, base) for a in confluence_score_agents(cfg)
                       if int(a.config['min_score']) != live_score.get(base)]
     replace_versions(engine, 'EW_IMPULSE', ew_wanted)
+    replace_versions(engine, 'B6_GUIDE', b6_wanted)
     replace_versions(engine, 'CONFLUENCE_SCORE', cs_wanted, follow='LIVE_CONFLUENCE')
     # Gold ORB 09:30 NY is XAUUSD-only (SELL baseline).
     _reg(build_agent('ORB_BREAKOUT_RETEST', cfg.get('orb') or {}), 'XAUUSD')

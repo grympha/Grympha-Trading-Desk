@@ -148,7 +148,7 @@ class Runner(unittest.TestCase):
         try:
             with urllib.request.urlopen(base + '/api/quant-run') as r:
                 v = json.load(r)
-            self.assertEqual((v['job'], v['days']), (None, [7, 14, 30, 60, 90, 180]))
+            self.assertEqual((v['job'], v['days']), (None, [7, 14, 30, 60, 90, 180, 365]))
             with self.assertRaises(urllib.error.HTTPError) as e:
                 post(dict(action='start', strategy='CMS_SSR', symbol='ALL', days=7), origin='http://evil.example')
             self.assertEqual(e.exception.code, 403)

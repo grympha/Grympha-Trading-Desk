@@ -48,8 +48,16 @@ function renderQuant() {
   + variants.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
  vSel.value = variants.includes(keepV) ? keepV : 'ALL';
  const wantL = vSel.value;
- const scoped = inPeriod.filter(x => (wantS === 'ALL' || x.strategy_id === wantS) && (wantL === 'ALL' || x.label === wantL)
+ // Pair: the pairs backtested for the chosen strategy / variant.
+ const base = inPeriod.filter(x => (wantS === 'ALL' || x.strategy_id === wantS) && (wantL === 'ALL' || x.label === wantL)
   && (!current || x.agent_status !== 'REMOVED'));
+ const prSel = $('qa-filter-pair'), keepPr = prSel.value, pairs = [...new Set(base.map(x => x.symbol))].sort();
+ prSel.innerHTML = '<option value="ALL">All' + (pairs.length ? ` (${pairs.length})` : '') + '</option>'
+  + pairs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+ prSel.value = pairs.includes(keepPr) ? keepPr : 'ALL';
+ const wantP = prSel.value;
+ const scoped = base.filter(x => wantP === 'ALL' || x.symbol === wantP);
+ $('qa-variants-scope').textContent = wantP === 'ALL' ? '(all pairs together, for the filters above)' : `(${wantP} only, for the filters above)`;
  renderQuantVariants(scoped);
  const rows = scoped.filter(x => wantV === 'ALL' || x.backtest.verdict === wantV);
  paginate('qa-rows', 'qa-rows-pager', rows, x => {
@@ -83,7 +91,7 @@ function renderQuantVariants(rows) {
    + `<td>${g.lt ? `<span class="${qaCls(g.ltNet)}">${qaR(g.ltNet)}</span><small class="muted"> · ${g.lt} trades</small>` : '<span class="muted">no trades</span>'}</td></tr>`;
  }).join(''));
 }
-for (const id of ['qa-filter-period', 'qa-filter-verdict', 'qa-filter-variant', 'qa-filter-status']) $(id).addEventListener('change', renderQuant);
+for (const id of ['qa-filter-period', 'qa-filter-verdict', 'qa-filter-variant', 'qa-filter-pair', 'qa-filter-status']) $(id).addEventListener('change', renderQuant);
 $('qa-filter-strategy').addEventListener('change', () => { $('qa-filter-variant').value = 'ALL'; renderQuant(); });
 
 // ---- Run a backtest from the dashboard (a separate quant_agent.py process; one run at a time) ----
