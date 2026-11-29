@@ -141,6 +141,27 @@ class UpdaterRepoTest(unittest.TestCase):
         self.assertEqual((self.live / 'config.json').read_text(), '{"secret": "stays"}')
         self.assertEqual(len(git(self.live, 'worktree', 'list').splitlines()), 1)   # temp checkout removed
 
+    def test_quick_update_fast_forwards_without_running_tests(self):
+        self.write(self.live, 'config.json', '{"secret": "stays"}')
+        self.write(self.dev, 'app.py', 'VERSION = 2\n')
+        self.commit_push('v2')
+        res = up.apply(self.live, sys.executable, 'main', test_cmd=FAIL, pip=lambda _req: True, run_tests=False)
+        self.assertTrue(res['ok'], res['message'])                     # FAIL test command is never run
+        self.assertEqual(res['state'], up.UPDATED)
+        self.assertIn('quick update', res['message'])
+        self.assertEqual(self.head(self.live), self.head(self.dev))
+        self.assertEqual((self.live / 'config.json').read_text(), '{"secret": "stays"}')
+
+    def test_quick_update_keeps_the_safety_checks(self):
+        self.write(self.dev, 'app.py', 'VERSION = 2\n')
+        self.commit_push('v2')
+        self.write(self.live, 'app.py', 'VERSION = edited\n')            # tracked file edited here
+        before = self.head(self.live)
+        res = up.quick_apply(self.live, sys.executable, 'main', pip=lambda _req: True)
+        self.assertFalse(res['ok'])
+        self.assertEqual(res['state'], up.DIRTY)
+        self.assertEqual(self.head(self.live), before)
+
     def test_failed_tests_leave_the_live_folder_untouched(self):
         before = self.head(self.live)
         self.write(self.dev, 'app.py', 'VERSION = 2\n')
@@ -243,6 +264,15 @@ class UpdaterHelpers(unittest.TestCase):
     def test_launcher_files_cover_the_running_launcher(self):
         for name in ('launcher.py', 'launcher_extras.py', 'app_updater.py', 'START_APP.cmd'):
             self.assertIn(name, up.LAUNCHER_FILES)
+
+    def test_pull_command_is_fast_forward_only_and_quotes_the_folder(self):
+        cmd = up.pull_command(r"D:\it's here", 'main; rm -rf x')
+        script = cmd[-1]
+        self.assertEqual(cmd[0], 'powershell.exe')
+        self.assertIn('-NoExit', cmd)
+        self.assertIn("-LiteralPath 'D:\\it''s here'", script)
+        self.assertIn('git pull --ff-only origin mainrm-rfx', script)       # branch reduced to safe characters
+        self.assertNotIn(';  rm', script)
 
     def test_updater_never_uses_destructive_git_commands(self):
         src = Path(up.__file__).read_text(encoding='utf-8')

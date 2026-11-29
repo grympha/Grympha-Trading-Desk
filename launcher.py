@@ -324,6 +324,10 @@ class App:
         self.update_check_button=ttk.Button(box,text='Check now',command=lambda:self.check_updates(manual=True));self.update_check_button.pack(side='left',padx=3)
         self.update_install_button=ttk.Button(box,text='Install update',command=lambda:self.install_update(manual=True),state='disabled')
         self.update_install_button.pack(side='left',padx=3)
+        # Quick update = git pull --ff-only without the test run (seconds); PowerShell = the same pull in a visible window.
+        self.update_quick_button=ttk.Button(box,text='Quick update (git pull)',command=lambda:self.install_update(manual=True,quick=True))
+        self.update_quick_button.pack(side='left',padx=3)
+        ttk.Button(box,text='Git pull in PowerShell',command=self.pull_in_terminal).pack(side='left',padx=3)
         self.opt_upd_check=tk.BooleanVar(value=self.settings['update_auto_check']);self.opt_upd_install=tk.BooleanVar(value=self.settings['update_auto_install'])
         ttk.Checkbutton(box,text='Check automatically',variable=self.opt_upd_check,command=self.save_update_options).pack(side='left',padx=(12,4))
         ttk.Checkbutton(box,text='Install automatically',variable=self.opt_upd_install,command=self.save_update_options).pack(side='left',padx=4)
@@ -344,8 +348,15 @@ class App:
         self.check_updates(manual=False)
         self.root.after(self.settings['update_check_minutes']*60000,lambda:self.update_tick(gen))
     def bot_running(self):return bool(self.bot and self.bot.poll() is None)
+    def pull_in_terminal(self):
+        if self.update_busy:messagebox.showinfo('Updates','An update check or install is already running.');return
+        try:subprocess.Popen(app_updater.pull_command(ROOT,self.settings['update_branch']),cwd=str(ROOT),creationflags=subprocess.CREATE_NEW_CONSOLE)
+        except Exception as e:messagebox.showwarning('Updates','Could not open PowerShell: '+str(e)[:200]);return
+        self.write('Opened PowerShell: git pull --ff-only. Restart the bot afterwards to load the new code.')
+        self.root.after(20000,lambda:self.version_text.set(self.version_label()))
     def update_buttons(self,enabled):
         self.update_check_button.configure(state='normal' if enabled else 'disabled')
+        self.update_quick_button.configure(state='normal' if enabled else 'disabled')
         avail=enabled and bool(self.update_info) and self.update_info.get('state')==app_updater.AVAILABLE
         self.update_install_button.configure(state='normal' if avail else 'disabled')
     def check_updates(self,manual=False):
@@ -375,7 +386,7 @@ class App:
             return
         if self.settings['update_auto_install']:self.install_update(manual=False)
         elif self.tray:self.tray.balloon('Update available',info['message']+' Open the launcher to install it.')
-    def install_update(self,manual=False):
+    def install_update(self,manual=False,quick=False):
         if self.update_busy:
             if manual:messagebox.showinfo('Updates','An update check or install is already running.')
             return
@@ -389,13 +400,14 @@ class App:
                 self.write(msg);self.update_state.set('Update available · install it manually (REAL execution is running)')
                 if self.tray:self.tray.balloon('Update available',msg)
                 return
-            if not messagebox.askyesno('Install during REAL execution?','The REAL bot will be stopped gracefully, updated, then started again '
+            if not messagebox.askyesno('Install during REAL execution?',('QUICK UPDATE: the new code is NOT tested here first. ' if quick else '')+'The REAL bot will be stopped gracefully, updated, then started again '
                     '(you will be asked to confirm the REAL start unless REAL auto-start is allowed). Broker SL/TP stay at the broker meanwhile. Continue?',
                     icon='warning',default='no'):return
-        self.update_busy=True;self.update_buttons(False);self.update_state.set('Installing update · testing it in a separate copy (about 2 minutes)…')
+        self.update_busy=True;self.update_buttons(False)
+        self.update_state.set('Quick update · git pull…' if quick else 'Installing update · testing it in a separate copy (about 2 minutes)…')
         if self.tray:self.tray.set_tooltip(self.tip('installing update…'))
         def work():
-            try:res=app_updater.apply(ROOT,self.python(),self.settings['update_branch'],log=self.write)
+            try:res=app_updater.apply(ROOT,self.python(),self.settings['update_branch'],log=self.write,run_tests=not quick)
             except Exception as exc:res=dict(ok=False,state=app_updater.ERROR,message='Update failed: '+str(exc)[:300],launcher_changed=False)
             self.events.put(('update_result',res))
         threading.Thread(target=work,daemon=True).start()

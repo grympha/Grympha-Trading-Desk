@@ -21,6 +21,10 @@ Safety model (this updates a live trading bot):
   6. The caller (launcher) restarts the bot so the new code takes effect. Changes to launcher
      files are reported so the launcher itself can be reopened.
 
+Quick update (`apply(..., run_tests=False)` / `quick_apply`): the same checks and the same atomic
+fast-forward (a `git pull --ff-only`), new requirements first, but WITHOUT the step-3 test run.
+Seconds instead of minutes; the user chooses it knowingly (the tests already ran where the code was made).
+
 Nothing here places orders, reads credentials, or contacts any service except the configured
 git remote.
 """
@@ -150,7 +154,7 @@ def _pip(python: str, requirements: Path, log) -> bool:
 
 
 def apply(root, python: str, branch: str = 'main', log=None, test_cmd=None, test_timeout: int = 900,
-          pip=None) -> dict:
+          pip=None, run_tests: bool = True) -> dict:
     """Install the pending update if (and only if) it passes the tests. Returns a result dict:
     {'ok', 'state', 'message', 'from', 'to', 'commits', 'launcher_changed', 'requirements_changed'}.
     `test_cmd` / `pip` are injectable for testing; by default the real suite and pip are used."""
@@ -193,28 +197,42 @@ def apply(root, python: str, branch: str = 'main', log=None, test_cmd=None, test
         finally:
             shutil.rmtree(tmp_req.parent, ignore_errors=True)
 
-    # 2) test the target in a temporary worktree outside the live folder
+    # 2) test the target in a temporary worktree outside the live folder (a quick update skips this)
+    if run_tests:
+        _test_in_worktree(root, python, target, test_cmd, test_timeout, log, restore_requirements, result, st)
+        if result.get('_failed'):
+            return result['_failed']
+    else:
+        log('Quick update: no test run (git pull --ff-only).')
+    return _fast_forward(root, prev, target, st, result, log, restore_requirements, run_tests)
+
+
+def _test_in_worktree(root, python, target, test_cmd, test_timeout, log, restore_requirements, result, st):
     base = Path(tempfile.mkdtemp(prefix='grympha_update_'))
     wt = base / 'wt'
     try:
         add = _git(root, 'worktree', 'add', '--detach', str(wt), target, timeout=180)
         if add.returncode:
             restore_requirements()
-            return {**result, 'state': ERROR, 'message': 'Could not prepare the test checkout: ' + _tail(add.stderr, 3)}
+            result['_failed'] = {**result, 'state': ERROR, 'message': 'Could not prepare the test checkout: ' + _tail(add.stderr, 3)}
+            return
         cmd = test_cmd or default_test_cmd(python)
         log('Testing the update in a separate checkout (the running bot is not affected)...')
         t = _run(cmd, wt, timeout=test_timeout, env={'PYTHONDONTWRITEBYTECODE': '1'})
         if t.returncode:
             log(_tail(t.stdout + '\n' + t.stderr, 25))
             restore_requirements()
-            return {**result, 'state': TESTS_FAILED,
-                    'message': f'The update failed its tests, so it was NOT installed. Still on {st["local"]}.'}
+            result['_failed'] = {**result, 'state': TESTS_FAILED,
+                                 'message': f'The update failed its tests, so it was NOT installed. Still on {st["local"]}.'}
+            return
         log('Tests passed.')
     finally:
         _git(root, 'worktree', 'remove', '--force', str(wt), timeout=120)
         _git(root, 'worktree', 'prune')
         shutil.rmtree(base, ignore_errors=True)
 
+
+def _fast_forward(root, prev, target, st, result, log, restore_requirements, run_tests):
     # 3) the live folder must be exactly as it was when the update started
     if _out(_git(root, 'rev-parse', 'HEAD')) != prev or _out(_git(root, 'status', '--porcelain', '--untracked-files=no')):
         restore_requirements()
@@ -230,16 +248,34 @@ def apply(root, python: str, branch: str = 'main', log=None, test_cmd=None, test
     now = _out(_git(root, 'rev-parse', '--short', 'HEAD'))
     log(f'Installed {now}.')
     return {**result, 'ok': True, 'state': UPDATED, 'to': now,
-            'message': f'Updated {st["local"]} -> {now} ({st["behind"]} commit(s)).'}
+            'message': f'Updated {st["local"]} -> {now} ({st["behind"]} commit(s))'
+                       + ('.' if run_tests else ', quick update (not tested here).')}
 
 
-if __name__ == '__main__':  # manual use:  py -3.11 app_updater.py [--apply]
+def quick_apply(root, python: str, branch: str = 'main', log=None, pip=None) -> dict:
+    """git pull --ff-only with the same safety checks as apply(), without the test run."""
+    return apply(root, python, branch, log=log, pip=pip, run_tests=False)
+
+
+def pull_command(root, branch: str = 'main') -> list:
+    """A visible PowerShell window that runs `git pull --ff-only` in this folder and stays open."""
+    path = str(Path(root)).replace("'", "''")
+    br = ''.join(ch for ch in branch if ch.isalnum() or ch in '-_./') or 'main'
+    script = (f"Set-Location -LiteralPath '{path}'; Write-Host 'git pull --ff-only origin {br}' -ForegroundColor Cyan; "
+              f"git pull --ff-only origin {br}; git log -1 --format='Now on %h  %s'; Write-Host ''; "
+              "Write-Host 'Restart the bot from the launcher to load the new code.' -ForegroundColor Yellow")
+    return ['powershell.exe', '-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass', '-Command', script]
+
+
+if __name__ == '__main__':  # manual use:  py -3.11 app_updater.py [--apply | --quick]
     try:  # Windows consoles are often cp1252: never crash on a character in a commit subject
         sys.stdout.reconfigure(errors='replace')
     except Exception:
         pass
     here = Path(__file__).resolve().parent
-    if '--apply' in sys.argv:
+    if '--quick' in sys.argv:
+        res = quick_apply(here, sys.executable, log=print)
+    elif '--apply' in sys.argv:
         res = apply(here, sys.executable, log=print)
     else:
         res = status(here)
