@@ -1628,7 +1628,17 @@ def ensure_default_agents(engine, cfg=None):
     _reg(build_agent('ORB_BREAKOUT_RETEST', cfg.get('orb') or {}), 'XAUUSD')
     # Ported XAUUSD paper desks (gold-tuned ATR/sizing), XAUUSD-only like ORB.
     _reg(build_agent('MOMENTUM_M5_M1', cfg.get('momentum') or {}), 'XAUUSD')
-    _reg(build_agent('ADVOCATE_EMA_PULLBACK', cfg.get('advocate') or {}), 'XAUUSD')
+    adv_cfg = cfg.get('advocate') or {}
+    base_adv = build_agent('ADVOCATE_EMA_PULLBACK', adv_cfg)
+    _reg(base_adv, 'XAUUSD')
+    # Advocate "no late/Fri" variant (no entries 16:00-24:00 UTC or on Fridays) beside the baseline.
+    # A new variant starts in the baseline's state, so a running baseline gets a running comparison.
+    if base_adv is not None:
+        var = build_agent('ADVOCATE_EMA_PULLBACK', {**adv_cfg, **type(base_adv).NO_LATE_NO_FRIDAY})
+        vid = f"{var.strategy_id}|XAUUSD|{var.config_id}"
+        if vid not in engine.agents:
+            parent = engine.agents.get(f"{base_adv.strategy_id}|XAUUSD|{base_adv.config_id}")
+            engine.register(var, 'XAUUSD', parent.status if parent and parent.status == 'RUNNING' else 'PAUSED')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),
     # 06:00-10:00 UTC window, XAUUSD-only. One agent per entry model so the three can be
     # compared side by side as the guide intends.

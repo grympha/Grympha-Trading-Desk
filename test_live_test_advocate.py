@@ -109,5 +109,61 @@ class AdvocateRules(unittest.TestCase):
                             for e in state.get('_emit', [])))
 
 
+class NoLateNoFridayVariant(unittest.TestCase):
+    """Same setup as the baseline; only the clock decides. BASE + 80*300 = Wed 2023-11-15 04:53 UTC."""
+    SETUP_AT = BASE + 80 * 300
+
+    def _eval(self, agent, shift=0):
+        fm, b = AdvocateRules._mk(AdvocateRules(), d=1, close_offset=0.03)
+        now = self.SETUP_AT + shift
+        state = {}
+        sig = agent.evaluate(now, q(b.close - 0.01, b.close, now), [], POINT, state, market=fm, symbol='XAUUSD')
+        return sig, [e['reason'] for e in state.get('_emit', [])]
+
+    def variant(self):
+        return AdvocateEmaPullback(dict(AdvocateEmaPullback.NO_LATE_NO_FRIDAY))
+
+    def test_baseline_keeps_its_config_and_id(self):
+        base = AdvocateEmaPullback()
+        self.assertNotIn('skip_friday', base.config)
+        self.assertEqual(base.label(), 'Advocate EMA pullback (M15/M5)')
+        self.assertNotEqual(self.variant().config_id, base.config_id)
+        self.assertEqual(self.variant().label(), 'Advocate EMA pullback (M15/M5) · no late/Fri')
+
+    def test_late_session_entry_is_vetoed_but_baseline_enters(self):
+        self.assertIsNotNone(self._eval(AdvocateEmaPullback(), shift=12 * 3600)[0])   # Wed 16:53 UTC
+        sig, reasons = self._eval(self.variant(), shift=12 * 3600)
+        self.assertIsNone(sig)
+        self.assertEqual(reasons, ['LATE_SESSION'])
+
+    def test_friday_entry_is_vetoed(self):
+        sig, reasons = self._eval(self.variant(), shift=2 * 86400)               # Fri 04:53 UTC
+        self.assertIsNone(sig)
+        self.assertEqual(reasons, ['FRIDAY'])
+
+    def test_daytime_weekday_entry_goes_through(self):
+        sig, _ = self._eval(self.variant(), shift=0)                             # Wed 04:53 UTC
+        self.assertIsNotNone(sig)
+        self.assertIn('no late/Fri', sig['extra']['config_variant'])
+
+
+class VariantRegistration(unittest.TestCase):
+    def test_variant_registered_beside_a_running_baseline_and_starts_running(self):
+        import tempfile
+        from pathlib import Path
+        from dashboard_store import Store
+        from live_test import LiveTestEngine, ensure_default_agents
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        eng = LiveTestEngine(Store(Path(tmp.name) / 'db.sqlite3'))
+        base = AdvocateEmaPullback()
+        eng.register(base, 'XAUUSD', 'RUNNING')
+        ensure_default_agents(eng, {'symbols': ['XAUUSD']})
+        adv = {la.agent.label(): la.status for la in eng.agents.values()
+               if la.agent.strategy_id == 'ADVOCATE_EMA_PULLBACK'}
+        self.assertEqual(adv, {'Advocate EMA pullback (M15/M5)': 'RUNNING',
+                               'Advocate EMA pullback (M15/M5) · no late/Fri': 'RUNNING'})
+
+
 if __name__ == '__main__':
     unittest.main()

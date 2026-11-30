@@ -18,6 +18,8 @@ Rules (XAUUSD-tuned):
   * Entry is a market fill at the debated quote; SL = entry -/+ stop_atr * ATR(M5). NO take-profit.
   * Exit management (Simulator): trailing only, from trail_activation_r at trail_distance_r.
     No break-even and no time stop (matches the desk: stop / trail / session end).
+  * Variant "no late/Fri" (NO_LATE_NO_FRIDAY): same rules, but no new entries 16:00-24:00 UTC or on
+    Fridays (VETO LATE_SESSION / FRIDAY). Runs beside the baseline on XAUUSD.
 
 READ-ONLY: receives a ReadOnlyMarketData adapter; never calls any order API. It only RETURNS a
 signal dict and appends VETO / SKIP records to state['_emit']. Each M5 signal candle fires at
@@ -25,6 +27,7 @@ most once (dedup via state['seen']); a reload cannot re-enter a past candle.
 """
 from __future__ import annotations
 import hashlib
+from datetime import datetime, timezone
 
 from live_test import atr, ema_last, config_id
 
@@ -50,7 +53,24 @@ class AdvocateEmaPullback:
         self.timeframe = self.config['entry_timeframe']
 
     def label(self):
-        return "Advocate EMA pullback (M15/M5)"
+        base = "Advocate EMA pullback (M15/M5)"
+        return base + ' · no late/Fri' if self._session_filtered() else base
+
+    # Optional session filter (variant only; absent from DEFAULTS so the baseline agent keeps its id):
+    #   skip_hours_utc: UTC hours with no new entries; skip_friday: no new entries on Friday (UTC).
+    # The 2026-11-30 one-year replay: entries 16:00-24:00 UTC and on Fridays lost in both halves of the year.
+    NO_LATE_NO_FRIDAY = dict(skip_hours_utc=list(range(16, 24)), skip_friday=True)
+
+    def _session_filtered(self):
+        return bool(self.config.get('skip_hours_utc') or self.config.get('skip_friday'))
+
+    def _session_block(self, now):
+        t = datetime.fromtimestamp(now, timezone.utc)
+        if self.config.get('skip_friday') and t.weekday() == 4:
+            return 'FRIDAY'
+        if t.hour in (self.config.get('skip_hours_utc') or ()):
+            return 'LATE_SESSION'
+        return None
 
     def _emit(self, state, event, **kw):
         state.setdefault('_emit', []).append(dict(event=event, **kw))
@@ -89,6 +109,12 @@ class AdvocateEmaPullback:
             return None
         state.setdefault('seen', []).append(sid)
 
+        blocked = self._session_block(now)
+        if blocked:
+            self._emit(state, 'VETO', reason=blocked, signal_id=sid, symbol=symbol,
+                       side=side, epoch=now, setup='ADVOCATE')
+            return None
+
         spread = quote.ask - quote.bid
         if spread / atr5 > c['max_spread_atr']:
             self._emit(state, 'VETO', reason='SPREAD', signal_id=sid, symbol=symbol,
@@ -120,7 +146,7 @@ class AdvocateEmaPullback:
         sl = entry - d * distance
         extra = dict(base)
         extra['fill_price'] = round(entry, quote.digits)
-        extra['config_variant'] = 'M15/M5 pullback'
+        extra['config_variant'] = 'M15/M5 pullback' + (' · no late/Fri' if self._session_filtered() else '')
         extra['trail_activation_r'] = c['trail_activation_r']
         extra['trail_distance_r'] = c['trail_distance_r']
         return dict(side=side, signal_reason=f"Advocate {side} EMA pullback (debate passed)",
