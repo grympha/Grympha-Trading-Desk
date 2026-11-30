@@ -23,8 +23,14 @@ except Exception:  # pragma: no cover
     ZoneInfo = None
 
 from market_hours import MarketClosed, unexplained_gap_seconds
+from weekend_close import closing_time as weekend_closing_time   # pure clock rule, no orders
 
 MYT = timezone(timedelta(hours=8))  # Malaysia time, no DST
+
+# Live trading rules the simulation follows too, so a Live Test / Quant record only contains trades the
+# live account could take and hold (risk_check: spread <= 25% of the stop distance; weekend_close).
+LIVE_MAX_SPREAD_SHARE = 0.25
+WEEKEND_CLOSE = 'WEEKEND_CLOSE'
 
 VALID = 'OK'
 DATA_GAP = 'DATA_GAP'
@@ -887,9 +893,10 @@ CREATE INDEX IF NOT EXISTS live_test_signal_epoch ON live_test_signals(epoch DES
 class LiveTestEngine:
     """Registry + per-cycle runner. Pure simulation over a ReadOnlyMarketData adapter."""
 
-    def __init__(self, store, max_gap_default=120):
+    def __init__(self, store, max_gap_default=120, rules_cfg=None):
         self.store = store
         self.max_gap_default = max_gap_default
+        self.rules_cfg = rules_cfg          # bot config: its weekend_close settings apply here too
         self.agents: dict[str, LiveAgent] = {}
         self._batch = None          # shared connection while run() writes a whole cycle
         with store.connect() as db:
@@ -1042,6 +1049,32 @@ class LiveTestEngine:
                 self._batch = None
         return touched
 
+    # ---- live trading rules, applied to the simulation as well ----
+    def _weekend(self, symbol, q):
+        """True from Friday 20:00 MT5 server time (quote time) for pairs the live account must hold flat."""
+        try:
+            return weekend_closing_time(symbol, q.time, getattr(self, 'rules_cfg', None))
+        except Exception:
+            return False
+
+    def _weekend_close(self, la, q, now):
+        """Close every open simulated position at market, as the live account does on Friday evening."""
+        for pos in la.open_positions:
+            buy = pos['side'] == 'BUY'
+            Simulator._close(pos, now, q.bid if buy else q.ask, round(q.ask - q.bid, q.digits),
+                             WEEKEND_CLOSE, pos['data_quality_status'])
+            self._save_position(pos)
+        la.open_positions = []
+
+    @staticmethod
+    def _live_entry_block(signal, q):
+        """The live entry check this signal would fail (None = the live account could take it)."""
+        entry = signal.get('entry_price') or (q.ask if signal['side'] == 'BUY' else q.bid)
+        risk = abs(float(entry) - float(signal['initial_sl']))
+        if risk > 0 and q.ask - q.bid > LIVE_MAX_SPREAD_SHARE * risk:
+            return 'SPREAD_OVER_25PCT_OF_STOP', f'spread {q.ask - q.bid:g} > 25% of stop distance {risk:g}'
+        return None
+
     def _monitor_only(self, la, market, now):
         """Advance a PAUSED agent's open simulated positions (never opens a new one)."""
         symbol = market.resolve_symbol(la.base_symbol) if hasattr(market, 'resolve_symbol') else la.base_symbol
@@ -1059,6 +1092,8 @@ class LiveTestEngine:
             if not closed:
                 still_open.append(updated)
         la.open_positions = still_open
+        if la.open_positions and self._weekend(symbol, q):
+            self._weekend_close(la, q, now)
         self._save_agent(la)
 
     def _run_tick_agent(self, la, market, now):
@@ -1141,6 +1176,10 @@ class LiveTestEngine:
             if not closed:
                 still_open.append(updated)
         la.open_positions = still_open
+        # 1b) weekend rule (as live): from Friday 20:00 MT5 time, close and open nothing new
+        weekend = self._weekend(symbol, q)
+        if weekend and la.open_positions:
+            self._weekend_close(la, q, now)
         # 2) look for a new entry (only when fresh and under the position cap)
         if fresh and len(la.open_positions) < cfg.get('max_positions', 1):
             try:
@@ -1152,6 +1191,15 @@ class LiveTestEngine:
             except Exception as exc:
                 signal = None
                 la.state['_eval_note'] = str(exc)
+            # The agent still evaluates every cycle (its own state stays in step); a signal the live
+            # account could not take is logged as SKIP instead of becoming a simulated trade.
+            block = (('WEEKEND_RULE', 'Friday close: no new entries until the market reopens') if weekend
+                     else self._live_entry_block(signal, q)) if signal else None
+            if block:
+                la.state.setdefault('_emit', []).append(dict(
+                    event='SKIP', reason=block[0], detail=block[1], side=signal['side'],
+                    signal_reason=signal.get('signal_reason'), epoch=now))
+                signal = None
             self._drain_signal_log(la, symbol, now)
             if signal:
                 pos = Simulator.open(la, signal, q, now)
