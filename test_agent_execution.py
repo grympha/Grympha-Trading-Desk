@@ -103,7 +103,7 @@ class Switch(Base):
         self.assertEqual(MAGIC[s], 816004)
         self.assertEqual(MAGIC['CONFLUENCE'], 816002)
         tag = entry_comment(s, 'AMD_PO3_A1_VERY_LONG_NAME_HERE', None, 'acct', 'AGENT|t1')
-        self.assertTrue(tag.startswith('LT ') and len(tag) <= 31)
+        self.assertTrue(tag.startswith('LT ') and len(tag) <= 29)
 
 
 class Entries(Base):

@@ -94,7 +94,7 @@ class Demo(unittest.TestCase):
         self.assertEqual(req['sl'],1.099);self.assertEqual(req['tp'],1.1023)
         self.assertEqual(req['magic'],816002)
         self.assertRegex(req['comment'],r'^Confluence 4/5 #[0-9a-f]{6}$')  # readable label + tracking id
-        self.assertLessEqual(len(req['comment']),31)
+        self.assertLessEqual(len(req['comment']),29)
         ex.submit(r);self.assertEqual(len(self.mt5.sent),1)
     def test_broker_fill_not_reference_is_attributed(self):
         ex=DemoExecutor(self.mt5,self.store,self.cfg);self.submit(ex,self.result())

@@ -20,6 +20,14 @@ class TradeLabels(unittest.TestCase):
             self.assertLessEqual(len(c), MAX_LEN)
             self.assertRegex(c, r'#[0-9a-f]{6}$')
 
+    def test_long_agent_names_stay_within_the_limit_the_terminal_accepts(self):
+        # A 31-character 'LT Advocate Ema Pullbac #ed5011' got no order_check reply from the terminal.
+        self.assertEqual(MAX_LEN, 29)
+        c = entry_comment('AGENT:5b29c2b2', 'ADVOCATE_EMA_PULLBACK', None, 'acct', 'AGENT|t1')
+        self.assertRegex(c, r'^LT Advocate Ema Pullb #[0-9a-f]{6}$')
+        self.assertEqual(len(c), MAX_LEN)
+        self.assertLessEqual(len(action_comment('AGENT:5b29c2b2', 'mirror partial')), MAX_LEN)
+
     def test_ids_are_stable_and_distinct(self):
         a = entry_comment('BBMA', 'CSA_REENTRY', None, 'acct', 'k1')
         self.assertEqual(a, entry_comment('BBMA', 'CSA_REENTRY', None, 'acct', 'k1'))

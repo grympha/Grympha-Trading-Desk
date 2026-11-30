@@ -3,12 +3,14 @@
 Entry comments look like "BBMA Reentry CSA #a1b2c3" or "Confluence 4/5 #a1b2c3". The text after
 '#' is a short hash of (account, setup key): the whole comment is recorded in the ledger before the
 order is sent, so the bot can recognise its own orders (and spot another bot copy) by comment.
-MT5 limits comments to 31 characters and does not allow changing the comment of an open trade.
+MT5 does not allow changing the comment of an open trade. MT5 documents a 31-character limit, but this
+terminal gave no reply at all to order_check for 31-character comments (both Live Test Advocate entries,
+Nov 2026), while every comment up to 29 characters was answered, so comments are kept to 29.
 """
 from __future__ import annotations
 import hashlib
 
-MAX_LEN = 31
+MAX_LEN = 29
 SETUPS = {'CSA_REENTRY': 'Reentry CSA', 'MOMENTUM_REENTRY': 'Reentry Momentum', 'MHV_REVERSAL': 'MHV Reversal'}
 
 
