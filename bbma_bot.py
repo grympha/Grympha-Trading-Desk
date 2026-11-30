@@ -410,7 +410,8 @@ def _run(args):
         if store:
             try:
                 from live_test import LiveTestEngine, ensure_default_agents
-                live_engine=LiveTestEngine(store,rules_cfg=cfg)
+                from agent_management import planner
+                live_engine=LiveTestEngine(store,rules_cfg=cfg,management=planner(store,cfg))
                 ensure_default_agents(live_engine,cfg)
             except Exception as exc:
                 logging.warning('Live Test engine unavailable: %s', exc)

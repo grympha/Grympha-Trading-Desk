@@ -835,11 +835,19 @@ class Simulator:
                 be = pos['entry_price'] + d * (pos.get('be_offset_points', 0.0) or 0.0) * quote.point
                 if d * (be - cand) > 0 and d * (exit_basis - be) > 0:
                     cand, kind = be, 'BREAK_EVEN'
-            ta, td = pos.get('trail_activation_r'), pos.get('trail_distance_r')
-            if ta is not None and td is not None and r >= ta:
-                trail = exit_basis - d * td * pos['risk']
-                if d * (trail - cand) > 0:
-                    cand, kind = trail, 'TRAIL'
+            mbe = pos.get('mgmt_be_trigger_r')          # dashboard break-even (promoted agents)
+            if mbe is not None and r >= mbe:
+                be = pos['entry_price'] + d * (pos.get('mgmt_be_offset_points', 0.0) or 0.0) * quote.point
+                if d * (be - cand) > 0 and d * (exit_basis - be) > 0:
+                    cand, kind = be, 'BREAK_EVEN'
+            # the agent's own trail, then the dashboard trail (promoted agents): the tightest stop wins
+            for ka, kd in (('trail_activation_r', 'trail_distance_r'),
+                           ('mgmt_trail_activation_r', 'mgmt_trail_distance_r')):
+                ta, td = pos.get(ka), pos.get(kd)
+                if ta is not None and td is not None and r >= ta:
+                    trail = exit_basis - d * td * pos['risk']
+                    if d * (trail - cand) > 0:
+                        cand, kind = trail, 'TRAIL'
             if d * (cand - sl) > 0:
                 pos['stop'] = round(cand, quote.digits)
                 pos['stop_moved_by'] = kind          # labels the exit if this stop is hit
@@ -893,10 +901,13 @@ CREATE INDEX IF NOT EXISTS live_test_signal_epoch ON live_test_signals(epoch DES
 class LiveTestEngine:
     """Registry + per-cycle runner. Pure simulation over a ReadOnlyMarketData adapter."""
 
-    def __init__(self, store, max_gap_default=120, rules_cfg=None):
+    def __init__(self, store, max_gap_default=120, rules_cfg=None, management=None):
         self.store = store
         self.max_gap_default = max_gap_default
         self.rules_cfg = rules_cfg          # bot config: its weekend_close settings apply here too
+        # callable(agent_id, pos) -> extra position fields: dashboard break-even / trailing for agents
+        # that trade live (agent_management.planner), so their simulation = their live trade
+        self.management = management
         self.agents: dict[str, LiveAgent] = {}
         self._batch = None          # shared connection while run() writes a whole cycle
         with store.connect() as db:
@@ -1204,6 +1215,9 @@ class LiveTestEngine:
             self._drain_signal_log(la, symbol, now)
             if signal:
                 pos = Simulator.open(la, signal, q, now)
+                plan = getattr(self, 'management', None)
+                if plan:
+                    pos.update(plan(la.id, pos) or {})
                 la.open_positions.append(pos)
                 la.last_signal = dict(side=signal['side'], reason=signal['signal_reason'], epoch=now)
                 self._save_position(pos)

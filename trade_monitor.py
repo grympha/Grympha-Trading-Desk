@@ -8,10 +8,16 @@ exit_lock = Lock()
 HORIZON = 120 * 60
 
 
-def auto_enabled(store, strategy):
+def auto_enabled(store, strategy, cfg=None):
+    """Auto Early Exit switch for a strategy: ONE setting for DEMO and REAL (the dashboard's Settings
+    popup), so a demo result is what the real account would do. Until the dashboard saves it, the old
+    config.json value real_execution.auto_early_exit is used as the starting point."""
     with store.connect() as db:
         row = db.execute("SELECT value FROM meta WHERE key='auto_early_exit'").fetchone()
-    settings = json.loads(row['value']) if row else False
+    if row:
+        settings = json.loads(row['value'])
+    else:
+        settings = ((cfg or {}).get('real_execution') or {}).get('auto_early_exit') or False
     return settings.get(strategy) is True if isinstance(settings, dict) else settings is True
 
 
@@ -113,10 +119,7 @@ def monitor(ex, row, p, pos):
         p['early_exit_review'] = dict(epoch=now,last_sample=now,quote=price,sl=original_stop,tp=original_target,
                                       outcome=initial,reason=result['reason'],bar=result['confirmed_bar_epoch'])
     with exit_lock:
-        if getattr(ex,'execution_mode','DEMO')=='REAL':
-            early_exit=ex.cfg.get('real_execution',{}).get('auto_early_exit',{}).get(row['strategy']) is True
-        else:
-            early_exit=auto_enabled(ex.store,row['strategy'])
+        early_exit=auto_enabled(ex.store,row['strategy'],ex.cfg)   # same switch on DEMO and REAL
         if not early_exit or p.get('early_exit_order'):
             return False
         ex.guard()

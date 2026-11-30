@@ -40,10 +40,14 @@ Each engine is self-contained: **no strategy reads another's inputs, signals or 
   (ORB additionally requires `orb.trade`.)
 - **Trade Monitor & early exit.** `trade_monitor.py` reviews bot-owned positions on closed M15 candles for
   **all three** (invalidation: BBMA = setup low/high · Confluence = preceding five-bar structure ·
-  ORB = broken-out range edge). Auto early-exit toggles: BBMA/Confluence/ORB in REAL (config
-  `real_execution.auto_early_exit`) and in DEMO (dashboard *Early exit · Trade Monitor*).
+  ORB = broken-out range edge). Auto early-exit toggles: BBMA/Confluence/ORB in each strategy's
+  Settings popup — one switch for DEMO and REAL (`real_execution.auto_early_exit` in config.json is only
+  the starting value until the dashboard saves it).
 - **Risk, management, portfolio guard.** Shared risk sizing, optional partial/breakeven/trailing
   management, and the portfolio exposure guard (total / per-pair / per-currency) apply across strategies.
+  Promoted Live Test agents (Trade live ON) get the dashboard break-even/trailing inside their simulation
+  (`agent_management.py`; tightest stop wins with the agent's own), and the live mirror copies it, so
+  simulation and live stay identical. Single-target agents have no TP1, so only the trailing applies.
 - **Review & backups.** Closed trades feed the shared Trade Review (TP / BE / SL / Other per pair) and the
   SQLite ledger (`dashboard.sqlite3`), backed up every 24 h.
 

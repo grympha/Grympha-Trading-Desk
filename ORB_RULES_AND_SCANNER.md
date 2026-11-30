@@ -118,5 +118,5 @@ Range/session hours and symbols stay in `config.json` under `"orb"`.
 
 When enabled and in DEMO/REAL mode, the executor places ORB orders (magic **816003**, comments like
 `ORB Retest #abcdef`). The shared **Trade Monitor** evaluates ORB positions too (invalidation = the
-broken-out **range edge**); **ORB auto early-exit** works in REAL (config
-`real_execution.auto_early_exit.ORB`) and in DEMO (dashboard toggle) once enabled.
+broken-out **range edge**); **ORB auto early-exit** follows the dashboard switch
+(Settings → ORB popup), the same switch for DEMO and REAL.

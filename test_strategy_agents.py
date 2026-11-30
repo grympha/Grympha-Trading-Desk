@@ -58,6 +58,34 @@ class StrategyAgents(unittest.TestCase):
         self.assertTrue(monitor(ex,dict(row,strategy='CONFLUENCE'),dict(payload),pos))
         self.assertEqual(sent[0]['position'],9)
 
+    def test_real_account_follows_the_same_dashboard_switch_as_demo(self):
+        start=int(time.time())-6350
+        bars=[dict(time=start+i*900,high=110,low=100,close=105) for i in range(7)]
+        for candle in bars[-2:]:
+            candle.update(low=97,close=98)
+        pos=N(ticket=9,identifier=10,magic=816002,symbol='AUDUSD',type=0,volume=.04,sl=95,tp=120,time=start)
+        payload=dict(side='BUY',actual_entry=105,sl=95,tp2=120,actual_tp=120,quote_fresh=True,
+                     context={'setup_structure':{'low':100}})
+        row=dict(key='test',status='OPEN',strategy='CONFLUENCE',symbol='AUDUSD')
+        legacy={'real_execution':{'auto_early_exit':{'CONFLUENCE':False}}}
+
+        def run(mode,cfg):
+            sent=[]
+            ex=N(store=self.store,cfg=cfg,execution_mode=mode,mt5=N(TIMEFRAME_M15=15,copy_rates_from_pos=lambda *a:bars,
+                 positions_get=lambda **k:[pos],ORDER_FILLING_FOK=0,TRADE_ACTION_DEAL=1,ORDER_TYPE_SELL=1),
+                 quote=lambda symbol:(N(filling_mode=1,digits=2),N(bid=98,ask=98.1)),guard=lambda:None,
+                 broker_check=lambda *a,**k:N(retcode=0),save=lambda *a:None,
+                 broker_send=lambda req,*a,**k:sent.append(req))
+            monitor(ex,row,dict(payload),pos)
+            return bool(sent)
+        # nothing saved yet: the old config value is the starting point, for both accounts
+        self.assertEqual((run('DEMO',legacy),run('REAL',legacy)),(False,False))
+        # saved in the dashboard: that switch wins on both accounts, config.json no longer differs
+        set_auto(self.store,{'BBMA':True,'CONFLUENCE':True,'ORB':True})
+        self.assertEqual((run('DEMO',legacy),run('REAL',legacy)),(True,True))
+        set_auto(self.store,{'BBMA':True,'CONFLUENCE':False,'ORB':True})
+        self.assertEqual((run('DEMO',{}),run('REAL',{})),(False,False))
+
     def test_confluence_cadence_and_disabled_pair(self):
         calls=[]
         runner=N(c={'enabled':True,'symbols':['AUDUSD','XAUUSD'],'check_seconds':60},next_due=0,

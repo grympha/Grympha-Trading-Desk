@@ -106,10 +106,11 @@ def m1_samples(bar, point, extra):
 class ReplayEngine(LiveTestEngine):
     """LiveTestEngine without a database: the per-agent cycle logic is inherited unchanged."""
 
-    def __init__(self, max_gap_default=120, rules_cfg=None):
+    def __init__(self, max_gap_default=120, rules_cfg=None, management=None):
         self.store = None
         self.max_gap_default = max_gap_default
         self.rules_cfg = rules_cfg          # weekend_close settings, exactly as the live engine
+        self.management = management        # dashboard break-even / trailing for promoted agents
         self.agents = {}
         self._batch = None
         self.closed = []
@@ -313,7 +314,7 @@ def run_tick_agents(agents, symbol, start, end, cfg, mt5, extra_spread_points=0.
     return {a: (r['trades'], r['pos'], first) for a, r in runs.items()}
 
 
-def run(jobs, start, end, cfg, mt5, extra_spread_points=0.0, log=print):
+def run(jobs, start, end, cfg, mt5, extra_spread_points=0.0, log=print, management=None):
     """Backtest every (agent, symbol). History is loaded once per symbol and shared."""
     by_symbol = defaultdict(list)
     for agent, symbol in jobs:
@@ -355,7 +356,7 @@ def run(jobs, start, end, cfg, mt5, extra_spread_points=0.0, log=print):
         first = bars['M1'][0][0] if bars['M1'] else end
         t0 = time.time()
         market = HistoricalMarket(symbol, bars, point, digits, tick, extra_spread_points)
-        outcome = ReplayEngine(rules_cfg=cfg).replay_many(agents, market, max(start, first), end)
+        outcome = ReplayEngine(rules_cfg=cfg, management=management).replay_many(agents, market, max(start, first), end)
         seconds = round((time.time() - t0) / max(1, len(agents)), 1)
         for agent in agents:
             trades, still_open = outcome[f"{agent.strategy_id}|{symbol}|{agent.config_id}"]
@@ -598,7 +599,9 @@ def main(argv=None):
         raise SystemExit('Cannot connect to MT5.')
     try:
         print(f'Quant Agent: {len(jobs)} runs, {a.days:g} days. Read-only; no order is sent.', flush=True)
-        results = run(jobs, start, end, cfg, mt5, a.extra_spread_points, log=lambda m: print(m, flush=True))
+        from agent_management import planner      # promoted agents: dashboard break-even / trailing, as live
+        results = run(jobs, start, end, cfg, mt5, a.extra_spread_points, log=lambda m: print(m, flush=True),
+                      management=planner(store, cfg))
     finally:
         mt5.shutdown()
     for r in results:

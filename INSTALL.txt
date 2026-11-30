@@ -38,8 +38,8 @@ account number and account_server to the exact broker server name. No broker
 password is needed in this file. Use the REAL execution radio button, then Start
 bot. Review the account and effective risk settings in the confirmation dialog.
 The same sizing and portfolio settings are used in both execution modes.
-REAL Early Exit defaults OFF for both strategies. Configure it separately in
-real_execution.auto_early_exit with boolean BBMA and CONFLUENCE keys.
-The dashboard switches remain DEMO settings.
+Auto Early Exit is ONE setting for DEMO and REAL: the switch in each strategy's
+Settings popup (BBMA, Confluence, ORB). real_execution.auto_early_exit in
+config.json is only the starting value until the dashboard saves the switches.
 CLI: python bbma_bot.py --real-check verifies the account without sending orders.
 CLI: python bbma_bot.py --dashboard --real-execution explicitly enables REAL.

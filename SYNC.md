@@ -85,7 +85,8 @@ Because `config.json` is local, these must be configured on each PC separately:
   "bar_timestamp_offset_hours": 2,
   ```
 - **ORB trading:** Settings → Strategy setups → ORB → *Allow ORB to place trades*.
-- **ORB auto early-exit (REAL):** `"ORB": true` under `real_execution.auto_early_exit` in `config.json`.
+- **Auto early-exit (DEMO and REAL alike):** Settings → strategy popup → *Auto Early Exit*. Stored in the
+  dashboard database, so it travels with the database, not with `config.json`.
 - **Account / Telegram:** each PC uses its own `config.json` and `.env`.
 
 ---
