@@ -1050,10 +1050,11 @@ class LiveTestEngine:
         return touched
 
     # ---- live trading rules, applied to the simulation as well ----
-    def _weekend(self, symbol, q):
-        """True from Friday 20:00 MT5 server time (quote time) for pairs the live account must hold flat."""
+    def _weekend(self, symbol, q, strategy_id=None):
+        """True from Friday 20:00 MT5 server time (quote time) for pairs the live account must hold flat
+        (strategies in weekend_close.keep_open_strategies, e.g. B6, are exempt exactly as live)."""
         try:
-            return weekend_closing_time(symbol, q.time, getattr(self, 'rules_cfg', None))
+            return weekend_closing_time(symbol, q.time, getattr(self, 'rules_cfg', None), strategy_id)
         except Exception:
             return False
 
@@ -1092,7 +1093,7 @@ class LiveTestEngine:
             if not closed:
                 still_open.append(updated)
         la.open_positions = still_open
-        if la.open_positions and self._weekend(symbol, q):
+        if la.open_positions and self._weekend(symbol, q, la.agent.strategy_id):
             self._weekend_close(la, q, now)
         self._save_agent(la)
 
@@ -1177,7 +1178,7 @@ class LiveTestEngine:
                 still_open.append(updated)
         la.open_positions = still_open
         # 1b) weekend rule (as live): from Friday 20:00 MT5 time, close and open nothing new
-        weekend = self._weekend(symbol, q)
+        weekend = self._weekend(symbol, q, la.agent.strategy_id)
         if weekend and la.open_positions:
             self._weekend_close(la, q, now)
         # 2) look for a new entry (only when fresh and under the position cap)

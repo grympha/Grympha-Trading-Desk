@@ -19,6 +19,13 @@ class _Magic(dict):
 
 
 MAGIC=_Magic(BBMA=816001,CONFLUENCE=816002,ORB=816003,AGENT=816004)
+
+
+def weekend_strategy(strategy,agent_id=None):
+    """Strategy id the weekend rule's keep_open_strategies is matched against: a Live Test agent's own
+    strategy ('B6_GUIDE' from 'B6_GUIDE|GBPUSD|<config>'), else the ledger strategy (BBMA/CONFLUENCE/ORB)."""
+    if str(strategy).startswith('AGENT:'):return str(agent_id or '').split('|')[0] or None
+    return strategy
 BUSY={'PRECHECK','SENDING','UNCERTAIN','SUBMITTED','PENDING','OPEN','OPEN_PARTIAL','CANCEL_UNCERTAIN','REVIEW_UNKNOWN'}
 SCHEMA='''CREATE TABLE IF NOT EXISTS demo_orders (
  key TEXT PRIMARY KEY,account_hash TEXT NOT NULL,setup_key TEXT NOT NULL,strategy TEXT NOT NULL,
@@ -299,7 +306,7 @@ class DemoExecutor:
         weekend rule, duplicate-bot pause, position cap, news, risk/request checks, portfolio guard,
         broker pre-check, and a durable reservation BEFORE the send. Never resends."""
         from pair_controls import entry_lock
-        if closing_time(signal['symbol'],self.server_epoch(signal['symbol']),self.cfg):
+        if closing_time(signal['symbol'],self.server_epoch(signal['symbol']),self.cfg,weekend_strategy(signal['strategy'],signal.get('agent_id'))):
             self.reserve(signal,'SKIPPED_WEEKEND',dict(base,note=describe(self.cfg)))
             return
         if getattr(self,'duplicate_block',False):
@@ -449,7 +456,7 @@ class DemoExecutor:
                 if p['quote_fresh'] and not keeps_running(row['symbol'],self.cfg):
                     try:
                         info,tick=self.quote(row['symbol'])
-                        if closing_time(row['symbol'],tick.time,self.cfg):
+                        if closing_time(row['symbol'],tick.time,self.cfg,weekend_strategy(row['strategy'],p.get('agent_id'))):
                             close_position(self,row,p,pos,tick,info)
                             self.save(row['key'],'OPEN_PARTIAL' if p.get('partial') else 'OPEN',p)
                             continue                    # no early-exit / management on a position being closed
@@ -490,7 +497,7 @@ class DemoExecutor:
                 invalid=gate['blocked'] or analysis_fresh and analysis['condition'].get('side')!=p['side']
                 if not enabled(disabled, row['strategy'], row['symbol']):
                     reason = 'Pair disabled for this strategy; cancelling its pending entry.'
-                elif closing_time(row['symbol'],self.server_epoch(row['symbol']),self.cfg):
+                elif closing_time(row['symbol'],self.server_epoch(row['symbol']),self.cfg,weekend_strategy(row['strategy'],p.get('agent_id'))):
                     reason = 'Weekend rule: pending entry cancelled from Friday 20:00 MT5 time (no weekend holding).'
                 elif expired or invalid:
                     reason = 'Own pending order expired, news blocked, or strategy invalidated before fill.'

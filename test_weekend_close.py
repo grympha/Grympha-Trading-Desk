@@ -43,6 +43,17 @@ class Rule(unittest.TestCase):
         self.assertTrue(wc.settings({})['enabled'] or wc.DEFAULTS['enabled'] is False)     # on unless switched off
 
 
+    def test_b6_agents_may_hold_over_the_weekend(self):
+        from demo_execution import weekend_strategy
+        self.assertFalse(wc.closing_time('GBPUSD', SAT, ON, 'B6_GUIDE'))
+        self.assertTrue(wc.closing_time('GBPUSD', SAT, ON, 'SNR_ZONES'))
+        self.assertTrue(wc.closing_time('GBPUSD', SAT, ON))
+        self.assertTrue(wc.closing_time('GBPUSD', SAT, {'weekend_close': {'enabled': True, 'keep_open_strategies': []}},
+                                        'B6_GUIDE'))                                       # exemption removable
+        self.assertEqual(weekend_strategy('AGENT:4b3a3e53', 'B6_GUIDE|GBPUSD|6bc3c1eb2ca5'), 'B6_GUIDE')
+        self.assertEqual(weekend_strategy('CONFLUENCE'), 'CONFLUENCE')
+
+
 class Broker(demo_tests.FakeMT5):
     """Fake MT5 whose clock is set by the test and that can look up a position by ticket."""
     def __init__(self, clock):

@@ -83,6 +83,15 @@ class LiveRulesParity(unittest.TestCase):
         eng._run_agent(la, m, FRI_2005)
         self.assertEqual(len(la.open_positions), 1)
 
+    def test_b6_holds_and_enters_over_the_weekend_like_live(self):
+        eng, la, m = self.agent()
+        la.agent.strategy_id = 'B6_GUIDE'
+        m.set(100.0, 100.2, FRI_1900); la.state['next'] = signal()
+        eng._run_agent(la, m, FRI_1900)
+        m.set(101.0, 101.2, FRI_2005)
+        eng._run_agent(la, m, FRI_2005)
+        self.assertEqual(len(la.open_positions), 1)
+
     def test_weekend_rule_switched_off_in_config_is_followed(self):
         eng, la, m = self.agent(rules_cfg={'weekend_close': {'enabled': False}})
         m.set(100.0, 100.2, FRI_1900); la.state['next'] = signal()

@@ -8,10 +8,14 @@ the broker's summer/winter time is followed automatically):
   * no new entry is opened on those pairs until the market reopens.
 
 BTCUSD and ETHUSD (and broker variants such as BTCUSD.m) keep trading through the weekend.
+Strategies in `keep_open_strategies` (default: the B6 Live Test agent, an H4 strategy whose trades last
+up to 7 days) are exempt on every pair: they may enter and hold over the weekend. The Live Test / Quant
+simulation applies the same exemption, so simulated and live results follow one rule.
 Only the bot's own trades are touched (matched by magic number and ledger), never manual trades.
 
 config.json (optional):  "weekend_close": {"enabled": true, "friday_time": "20:00",
-                                           "keep_open": ["BTCUSD", "ETHUSD"]}
+                                           "keep_open": ["BTCUSD", "ETHUSD"],
+                                           "keep_open_strategies": ["B6_GUIDE"]}
 
 A close is sent once per position: an unconfirmed or ambiguous reply is never resent automatically
 (the dashboard shows it for checking in MT5), like the bot's other trade actions.
@@ -22,7 +26,7 @@ import re
 import time
 from datetime import datetime, timezone
 
-DEFAULTS = dict(enabled=True, friday_time='20:00', keep_open=['BTCUSD', 'ETHUSD'])
+DEFAULTS = dict(enabled=True, friday_time='20:00', keep_open=['BTCUSD', 'ETHUSD'], keep_open_strategies=['B6_GUIDE'])
 FRIDAY = 4
 
 
@@ -32,6 +36,7 @@ def settings(cfg):
     m = re.fullmatch(r'([01]\d|2[0-3]):([0-5]\d)', str(s['friday_time']))
     s['minute'] = int(m.group(1)) * 60 + int(m.group(2)) if m else 20 * 60
     s['keep_open'] = [str(x).upper() for x in (s['keep_open'] or []) if x]
+    s['keep_open_strategies'] = [str(x).upper() for x in (s['keep_open_strategies'] or []) if x]
     s['enabled'] = s['enabled'] is not False
     return s
 
@@ -47,10 +52,16 @@ def server_clock(server_epoch):
     return datetime.fromtimestamp(int(server_epoch), timezone.utc)
 
 
-def closing_time(symbol, server_epoch, cfg):
-    """True from Friday <friday_time> server time until the week ends, for a pair that must be flat."""
+def strategy_exempt(strategy_id, cfg):
+    """True for a strategy allowed to enter and hold over the weekend (e.g. 'B6_GUIDE')."""
+    return bool(strategy_id) and str(strategy_id).upper() in settings(cfg)['keep_open_strategies']
+
+
+def closing_time(symbol, server_epoch, cfg, strategy_id=None):
+    """True from Friday <friday_time> server time until the week ends, for a pair that must be flat.
+    `strategy_id`: the Live Test strategy (or BBMA / CONFLUENCE / ORB); exempt strategies never close."""
     s = settings(cfg)
-    if not s['enabled'] or keeps_running(symbol, cfg):
+    if not s['enabled'] or keeps_running(symbol, cfg) or strategy_exempt(strategy_id, cfg):
         return False
     t = server_clock(server_epoch)
     minute = t.hour * 60 + t.minute
@@ -59,8 +70,9 @@ def closing_time(symbol, server_epoch, cfg):
 
 def describe(cfg):
     s = settings(cfg)
+    keep = s['keep_open'] + [f'{x} agents' for x in s['keep_open_strategies']]
     return (f"Weekend rule: Friday {s['friday_time']} MT5 time, open trades are closed and no new entries until the "
-            f"market reopens (except {', '.join(s['keep_open']) or 'none'}).")
+            f"market reopens (except {', '.join(keep) or 'none'}).")
 
 
 def close_position(ex, row, p, pos, tick, info, *, state_key='weekend_close_order', label='weekend close',
