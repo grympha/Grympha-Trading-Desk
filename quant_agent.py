@@ -237,13 +237,17 @@ def load_history(mt5, symbol, start, end, timeframes, cfg):
 def registered_jobs(store, strategies=None, symbols=None, variant=None):
     """[(agent, symbol)] for the agents registered in Live Test right now (not removed), rebuilt from
     their saved config so each result lands on the same agent id the dashboard and Signal Agent use.
-    variant: keep only agents with this label (one setup / mode / filter of a strategy)."""
+    variant: keep only agents with this label (one setup / mode / filter of a strategy).
+    Live-strategy versions superseded by a settings change (paused, kept for their trades) are skipped:
+    a run tests the CURRENT live settings only; their earlier results stay in the Quant tab."""
+    from live_test import current_live_versions, is_superseded
+    current = current_live_versions(store)
     with store.connect() as db:
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         rows = db.execute('SELECT id, strategy_id, symbol, config, status FROM live_test_agents').fetchall()             if 'live_test_agents' in tables else []
     jobs = []
     for r in rows:
-        if r['status'] == 'REMOVED' or (strategies and r['strategy_id'] not in strategies)                 or (symbols and r['symbol'] not in symbols):
+        if r['status'] == 'REMOVED' or (strategies and r['strategy_id'] not in strategies)                 or (symbols and r['symbol'] not in symbols) or is_superseded(r['strategy_id'], r['id'], current):
             continue
         try:
             agent = build_agent(r['strategy_id'], json.loads(r['config'] or '{}'))

@@ -60,7 +60,8 @@ class LiveConfluence:
         return cls(extra)
 
     def label(self):
-        return f"Confluence live · score {self.config['min_score']}/5+"
+        skip = self.config.get('skip_extended_r')
+        return f"Confluence live · score {self.config['min_score']}/5+" + (f" · skip {skip:g}R" if skip else '')
 
 
     def _emit(self, state, event, **kw):

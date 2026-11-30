@@ -58,7 +58,25 @@ class Confluence(unittest.TestCase):
             off=LiveConfluence.from_live_config(CFG,dashboard_settings(store,CFG),'XAUUSD')
             self.assertNotIn('skip_extended_r',off.config)                   # off = the agent as before
             self.assertNotEqual(on.config_id,off.config_id)
+            self.assertTrue(on.label().endswith(' · skip 1.5R'))                    # told apart by name
+            self.assertNotIn('skip',off.label())
         self.assertNotIn('skip_extended_r',ConfluenceScore.for_score(CFG,3).config)  # score test agents unchanged
+
+    def test_quant_skips_superseded_live_versions(self):
+        from dashboard_store import Store
+        from live_test import LiveTestEngine, CURRENT_KEY
+        from live_test_confluence import LiveConfluence
+        from quant_agent import registered_jobs
+        with tempfile.TemporaryDirectory() as d:
+            store=Store(Path(d)/'db.sqlite3');eng=LiveTestEngine(store)
+            old=eng.register(LiveConfluence({'min_score':4}),'XAUUSD','PAUSED')
+            new=eng.register(LiveConfluence({'min_score':4,'skip_extended_r':1.5}),'XAUUSD','RUNNING')
+            self.assertEqual(len(registered_jobs(store,{'LIVE_CONFLUENCE'})),2)      # versions not known yet: both
+            with store.connect() as db:
+                db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',(CURRENT_KEY,json.dumps([new.id])))
+            jobs=registered_jobs(store,{'LIVE_CONFLUENCE'})
+            self.assertEqual([f"{a.strategy_id}|{s}|{a.config_id}" for a,s in jobs],[new.id])
+            self.assertNotEqual(old.id,new.id)
 
     def test_h4_direction_is_mandatory_even_when_other_indicators_align(self):
         m,h1,h4=frames();h4.loc[0,'close']=102.
