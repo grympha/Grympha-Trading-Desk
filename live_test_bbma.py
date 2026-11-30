@@ -111,7 +111,9 @@ def dashboard_settings(store, cfg) -> dict:
     return dict(
         management=management,
         bbma=dict(tp_mode=tp_mode, structural_runner=bool(tp_mode == 'structural' and t['partial_enabled'])),
-        confluence=dict(min_score=int(s['confluence']['min_score'])),
+        confluence=dict(min_score=int(s['confluence']['min_score']),
+                        **({'skip_extended_r': float(s['confluence']['skip_extended_r'])}
+                           if s['confluence'].get('skip_extended_r') else {})),
         confluence_pairs=dict(s['confluence'].get('pair_scores') or {}),
         orb=dict(skip_weekdays=list(orb['skip_weekdays']), skip_months=list(orb['skip_months']),
                  signals_per_day=int(orb['signals_per_day']), sl_multiplier=float(orb['sl_multiplier']),

@@ -40,7 +40,7 @@ class SettingsMapping(Base):
         self.assertEqual(s['management'], dict(partial_fraction=0.5, be_offset_points=50,
                                                trail_activation_r=1.0, trail_distance_r=1.0))
         self.assertEqual(s['bbma'], dict(tp_mode='structural', structural_runner=True))
-        self.assertEqual(s['confluence'], dict(min_score=4))
+        self.assertEqual(s['confluence'], dict(min_score=4, skip_extended_r=1.5))   # skip-if-extended default on
 
     def test_switched_off_management(self):
         set_meta(self.store, 'trade_controls', dict(LIVE_TODAY, partial_enabled=False, trailing_enabled=False))

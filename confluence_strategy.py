@@ -71,12 +71,22 @@ def evaluate(m15,h1,h4,bid,ask,point,digits,cfg,now):
     qualified=bool(side and score>=c['min_score'])
     analysis_id=f'{int(r15.time)}:{side or "HOLD"}'
     factors=[dict(name=name,passed=ok,detail=detail) for name,ok,detail in tests]
-    plan=None
+    plan=None;skipped=None
     if qualified:
         entry=float(ask if side=='BUY' else bid);sign=1 if side=='BUY' else -1
         atr=float(r15.atr)
         sl=entry-sign*c['sl_atr']*atr;tp1=entry+sign*c['tp1_atr']*atr;tp2=entry+sign*c['tp2_atr']*atr
         if min(sl,tp1,tp2)<=0: raise ValueError('Invalid Confluence SL/TP levels')
+        # Skip if extended: price already ran more than `skip_extended_r` stop distances in the signal's
+        # direction over the last hour (4 closed M15 candles) -> the usual pullback tends to hit the stop.
+        limit=float(c.get('skip_extended_r') or 0)
+        if limit>0 and len(m15)>=4:
+            moved=sign*(entry-float(m15.iloc[-4].open))/abs(entry-sl)
+            if moved>limit:
+                skipped=dict(reason='EXTENDED_MOVE',moved_r=round(moved,2),limit_r=limit,
+                             detail=f'Price already moved {moved:.2f}R {side} in the last hour (limit {limit:g}R)')
+                qualified=False
+    if qualified:
         plan=dict(id=analysis_id,side=side,order_idea='QUOTE_REFERENCE',signal_kind='REFERENCE',
                   entry=round(entry,digits),stop_loss=round(sl,digits),tp1=round(tp1,digits),tp2=round(tp2,digits),
                   setup='FIVE_FACTOR_CONFLUENCE',score=score,max_score=5,atr=atr,
@@ -91,8 +101,9 @@ def evaluate(m15,h1,h4,bid,ask,point,digits,cfg,now):
                 condition=dict(name='BULLISH' if side=='BUY' else 'BEARISH' if side=='SELL' else 'HOLD',side=side),
                 setup=dict(type='FIVE_FACTOR_CONFLUENCE',score=score) if qualified else None,
                 entry_plan=plan,score=score,max_score=5,min_score=c['min_score'],qualified=qualified,
-                factors=factors,support=support,resistance=resistance,atr=float(r15.atr),
-                reason=f'{score}/5 factors passed. '+('Quote reference only; no entry trigger.' if qualified else 'HOLD: insufficient confluence or no H4 direction.'),
+                factors=factors,support=support,resistance=resistance,atr=float(r15.atr),skipped=skipped,
+                reason=f'{score}/5 factors passed. '+('Quote reference only; no entry trigger.' if qualified else
+                       f"SKIP: {skipped['detail']}." if skipped else 'HOLD: insufficient confluence or no H4 direction.'),
                 quote=dict(bid=float(bid),ask=float(ask),spread=float(ask-bid),spread_points=spread_points,digits=int(digits)),
                 chart=[dict(time=int(r.time),open=float(r.open),high=float(r.high),low=float(r.low),close=float(r.close),
                             mid=float(r.mid),upper=float(r.upper),lower=float(r.lower)) for r in m15.tail(80).itertuples()],
@@ -148,7 +159,8 @@ class Runner:
         key=int(frames['M15'].iloc[-1].time)
         score=self.score_for(symbol)
         prior=self.cache['symbols'].get(symbol)
-        if prior and prior['candle']==key and prior['result'].get('min_score')==score:
+        skip=float(self.c.get('skip_extended_r') or 0)
+        if prior and prior['candle']==key and prior['result'].get('min_score')==score and prior.get('skip')==skip:
             result=json.loads(json.dumps(prior['result']))
             result.update(checked_utc=stamp(now),new_analysis=False)
             result['quote']=dict(bid=float(tick.bid),ask=float(tick.ask),spread=float(tick.ask-tick.bid),spread_points=float(spread),digits=int(info.digits),age_seconds=float(age))
@@ -156,7 +168,7 @@ class Runner:
             return result
         f={k:indicators(v) for k,v in frames.items()}
         # the dashboard score (default or this pair's own) decides qualification, not config.json
-        cfg=dict(self.cfg,confluence=dict(self.cfg.get('confluence') or {},min_score=score))
+        cfg=dict(self.cfg,confluence=dict(self.cfg.get('confluence') or {},min_score=score,skip_extended_r=skip))
         result=evaluate(f['M15'],f['H1'],f['H4'],tick.bid,tick.ask,info.point,info.digits,cfg,now)
         result.update(symbol=symbol,new_analysis=True)
         try:
@@ -165,7 +177,7 @@ class Runner:
         except Exception:
             logging.warning('Confluence research timeframe capture unavailable')
         result['quote']['age_seconds']=float(age)
-        self.cache['symbols'][symbol]=dict(candle=key,result=result)
+        self.cache['symbols'][symbol]=dict(candle=key,result=result,skip=skip)
         tmp=self.path.with_suffix('.tmp');tmp.write_text(json.dumps(self.cache,allow_nan=False));tmp.replace(self.path)
         return result
 

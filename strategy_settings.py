@@ -4,7 +4,10 @@ Stored in the dashboard database (meta key 'strategy_settings') and read by the 
 cycle, so changes apply without a restart. Defaults come from config.json until the first save.
 BBMA: CSA re-entry, Momentum re-entry, MHV reversal (experimental).
 Confluence: minimum five-factor score (H4 trend direction is always required), with an
-optional score per pair (`pair_scores`) that overrides the default for that pair.
+optional score per pair (`pair_scores`) that overrides the default for that pair, and
+`skip_extended_r` (default 1.5, 0 = off): skip a signal when price already moved more than that many
+stop distances in the signal's direction during the last hour (4 closed M15 candles). Added 30 Nov 2026
+after a 1-year replay: +28R over XAUUSD/XAGUSD/BTCUSD/ETHUSD (better on 3 of 4).
 ORB: trading on/off, trading days, skipped months, signals per day, stop-loss buffer/factor, take-profit mode.
 """
 from __future__ import annotations
@@ -14,6 +17,7 @@ import re
 KEY = 'strategy_settings'
 BBMA_SETUPS = {'csa_reentry': 'CSA_REENTRY', 'momentum_reentry': 'MOMENTUM_REENTRY', 'mhv': 'MHV_REVERSAL'}
 SCORES = (3, 4, 5)
+SKIP_EXTENDED_DEFAULT = 1.5
 PAIR = re.compile(r'[A-Za-z0-9._#+-]{1,32}')
 
 
@@ -21,7 +25,8 @@ def defaults(cfg: dict | None = None) -> dict:
     cfg = cfg or {}
     score = int((cfg.get('confluence') or {}).get('min_score', 4))
     return {'bbma': {'csa_reentry': True, 'momentum_reentry': True, 'mhv': bool(cfg.get('enable_mhv', False))},
-            'confluence': {'min_score': score if score in SCORES else 4, 'pair_scores': {}},
+            'confluence': {'min_score': score if score in SCORES else 4, 'pair_scores': {},
+                           'skip_extended_r': SKIP_EXTENDED_DEFAULT},
             'orb': orb_defaults(cfg)}
 
 
@@ -81,7 +86,7 @@ def validate(values) -> dict:
         raise ValueError('BBMA setups must be true/false for: ' + ', '.join(BBMA_SETUPS))
     if not any(bbma.values()):
         raise ValueError('Keep at least one BBMA setup on (or turn BBMA off per pair in Pairs on / off)')
-    if not isinstance(conf, dict) or 'min_score' not in conf or not set(conf) <= {'min_score', 'pair_scores'} \
+    if not isinstance(conf, dict) or 'min_score' not in conf or not set(conf) <= {'min_score', 'pair_scores', 'skip_extended_r'} \
             or type(conf['min_score']) is not int or conf['min_score'] not in SCORES:
         raise ValueError('Confluence minimum score must be 3, 4 or 5')
     pairs = conf.get('pair_scores') or {}
@@ -90,7 +95,10 @@ def validate(values) -> dict:
         raise ValueError('Confluence pair scores must be 3, 4 or 5 per pair')
     # a pair set to the default score is the same as no override; keep only real overrides
     pairs = {k: v for k, v in sorted(pairs.items()) if v != conf['min_score']}
-    return {'bbma': dict(bbma), 'confluence': {'min_score': conf['min_score'], 'pair_scores': pairs}, 'orb': dict(orb)}
+    skip = conf.get('skip_extended_r', SKIP_EXTENDED_DEFAULT)   # absent (saved before 30 Nov 2026) = default
+    skip = 0.0 if skip in (None, 0) else _number(skip, 0.5, 5.0, 'Confluence skip-if-extended limit (R)')
+    return {'bbma': dict(bbma), 'confluence': {'min_score': conf['min_score'], 'pair_scores': pairs,
+                                               'skip_extended_r': skip}, 'orb': dict(orb)}
 
 
 def confluence_score(settings: dict, symbol: str) -> int:

@@ -457,6 +457,7 @@ def _run(args):
             if confluence_runner:
                 confluence_runner.c['min_score']=strategy_settings['confluence']['min_score']
                 confluence_runner.pair_scores=dict(strategy_settings['confluence'].get('pair_scores') or {})
+                confluence_runner.c['skip_extended_r']=strategy_settings['confluence'].get('skip_extended_r',0)
             if orb_runner:orb_runner.apply(strategy_settings['orb'])
             def scan_bbma():
                 selected_tp_mode=tp_mode(store)

@@ -14,7 +14,7 @@ from dashboard_server import build_server
 from dashboard_store import Store
 from test_bbma import CFG
 
-GOOD = {'bbma': {'csa_reentry': True, 'momentum_reentry': False, 'mhv': True}, 'confluence': {'min_score': 5, 'pair_scores': {'XAUUSD': 3}}, 'orb': {'trade': False, 'skip_weekdays': [2, 3], 'skip_months': [12], 'signals_per_day': 1, 'sl_multiplier': 0.9, 'buy_sl_buffer_points': 60, 'sell_sl_buffer_points': 100, 'tp_mode': 'dynamic', 'fixed_rr': 2.0}}
+GOOD = {'bbma': {'csa_reentry': True, 'momentum_reentry': False, 'mhv': True}, 'confluence': {'min_score': 5, 'pair_scores': {'XAUUSD': 3}, 'skip_extended_r': 1.5}, 'orb': {'trade': False, 'skip_weekdays': [2, 3], 'skip_months': [12], 'signals_per_day': 1, 'sl_multiplier': 0.9, 'buy_sl_buffer_points': 60, 'sell_sl_buffer_points': 100, 'tp_mode': 'dynamic', 'fixed_rr': 2.0}}
 
 
 class StrategySettings(unittest.TestCase):
@@ -27,16 +27,25 @@ class StrategySettings(unittest.TestCase):
 
     def test_defaults_follow_config_until_saved(self):
         cfg = {'enable_mhv': True, 'confluence': {'min_score': 3}}
-        self.assertEqual(ss.load(self.store, cfg), {'bbma': {'csa_reentry': True, 'momentum_reentry': True, 'mhv': True}, 'confluence': {'min_score': 3, 'pair_scores': {}}, 'orb': {'trade': False, 'skip_weekdays': [2, 3], 'skip_months': [12], 'signals_per_day': 1, 'sl_multiplier': 0.9, 'buy_sl_buffer_points': 60, 'sell_sl_buffer_points': 100, 'tp_mode': 'dynamic', 'fixed_rr': 2.0}})
+        self.assertEqual(ss.load(self.store, cfg), {'bbma': {'csa_reentry': True, 'momentum_reentry': True, 'mhv': True}, 'confluence': {'min_score': 3, 'pair_scores': {}, 'skip_extended_r': 1.5}, 'orb': {'trade': False, 'skip_weekdays': [2, 3], 'skip_months': [12], 'signals_per_day': 1, 'sl_multiplier': 0.9, 'buy_sl_buffer_points': 60, 'sell_sl_buffer_points': 100, 'tp_mode': 'dynamic', 'fixed_rr': 2.0}})
         ss.save(self.store, GOOD)
         self.assertEqual(ss.load(self.store, cfg), GOOD)
 
+    def test_skip_if_extended(self):
+        on = ss.validate({**GOOD, 'confluence': {'min_score': 4, 'skip_extended_r': 2}})
+        self.assertEqual(on['confluence']['skip_extended_r'], 2.0)
+        for off in (0, None):
+            self.assertEqual(ss.validate({**GOOD, 'confluence': {'min_score': 4, 'skip_extended_r': off}})['confluence']['skip_extended_r'], 0.0)
+        for bad in (0.2, 9, '1.5', True):
+            with self.assertRaises(ValueError):
+                ss.validate({**GOOD, 'confluence': {'min_score': 4, 'skip_extended_r': bad}})
+
     def test_pair_scores(self):
         s = ss.validate({**GOOD, 'confluence': {'min_score': 4, 'pair_scores': {'XAUUSD': 3, 'XAGUSD': 5, 'EURUSD': 4}}})
-        self.assertEqual(s['confluence'], {'min_score': 4, 'pair_scores': {'XAGUSD': 5, 'XAUUSD': 3}})  # 4 = default, dropped
+        self.assertEqual(s['confluence'], {'min_score': 4, 'pair_scores': {'XAGUSD': 5, 'XAUUSD': 3}, 'skip_extended_r': 1.5})  # 4 = default, dropped
         self.assertEqual([ss.confluence_score(s, p) for p in ('XAUUSD', 'XAGUSD', 'EURUSD')], [3, 5, 4])
         old = ss.validate({**GOOD, 'confluence': {'min_score': 5}})     # saved before per-pair scores existed
-        self.assertEqual(old['confluence'], {'min_score': 5, 'pair_scores': {}})
+        self.assertEqual(old['confluence'], {'min_score': 5, 'pair_scores': {}, 'skip_extended_r': 1.5})  # saved before skip-if-extended: default 1.5
         for bad in ({'XAUUSD': 2}, {'XAUUSD': '3'}, {'XAU USD': 3}, {'': 3}, ['XAUUSD'], {'XAUUSD': True}):
             with self.assertRaises(ValueError):
                 ss.validate({**GOOD, 'confluence': {'min_score': 4, 'pair_scores': bad}})

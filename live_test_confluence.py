@@ -78,10 +78,17 @@ class LiveConfluence:
                                   c['bar_grace_seconds'], 'confluence', indicators)
         state['last_m15'] = candles[-1].time
         conf = {k: c[k] for k in LIVE_KEYS}
+        if c.get('skip_extended_r'):              # live "skip if extended" (absent = off, as before 30 Nov 2026)
+            conf['skip_extended_r'] = c['skip_extended_r']
         result = score(m15, h1, h4, quote.bid, quote.ask, point, quote.digits,
                        {'symbols': [symbol], 'confluence': dict(conf, symbols=[symbol])}, now)
         plan = result.get('entry_plan')
         if not plan:
+            sk = result.get('skipped')
+            if sk:
+                self._emit(state, 'SKIP', reason=sk['reason'], detail=sk['detail'], symbol=symbol,
+                           side=result['condition']['side'], epoch=now,
+                           signal_id=f"{symbol}:{result['analysis_id']}", setup=f"CONFLUENCE_{result['score']}of5")
             return None
         side = plan['side']
         log = dict(signal_id=f"{symbol}:{plan['id']}", symbol=symbol, side=side, epoch=now,

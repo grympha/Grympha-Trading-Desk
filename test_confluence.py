@@ -29,6 +29,37 @@ class Confluence(unittest.TestCase):
         self.assertEqual(p['signal_kind'],'REFERENCE')
         json.dumps(r,allow_nan=False)
 
+    def test_skip_if_extended(self):
+        # entry 100.2 (ask), stop 97.2 -> 1R = 3.0. The hour started (open of the 4th-last M15 candle) at `start`.
+        def run(start, limit=1.5):
+            m15,h1,h4=frames();row=m15.iloc[0].to_dict()
+            m15=pd.DataFrame([dict(row,time=900*i,open=start if i==0 else 99.) for i in range(4)])
+            cfg=dict(CFG,confluence=dict(CFG['confluence'],skip_extended_r=limit))
+            return evaluate(m15,h1,h4,100.,100.2,.01,2,cfg,1850)
+        r=run(95.0)                                     # moved 1.73R up in the hour > 1.5R
+        self.assertIsNone(r['entry_plan']);self.assertFalse(r['qualified'])
+        self.assertEqual((r['skipped']['reason'],r['skipped']['moved_r']),('EXTENDED_MOVE',1.73))
+        self.assertIn('SKIP',r['reason'])
+        self.assertIsNotNone(run(97.0)['entry_plan'])   # 1.07R: allowed
+        self.assertIsNotNone(run(95.0,0)['entry_plan']) # switched off
+        self.assertIsNone(run(95.0)['setup'])
+        json.dumps(r,allow_nan=False)
+
+    def test_live_test_agent_mirrors_the_dashboard_skip_setting(self):
+        from dashboard_store import Store
+        from live_test_bbma import dashboard_settings
+        from live_test_confluence import LiveConfluence, ConfluenceScore
+        import strategy_settings as ss
+        with tempfile.TemporaryDirectory() as d:
+            store=Store(Path(d)/'db.sqlite3')
+            on=LiveConfluence.from_live_config(CFG,dashboard_settings(store,CFG),'XAUUSD')
+            self.assertEqual(on.config['skip_extended_r'],1.5)               # default on
+            cur=ss.load(store,CFG);cur['confluence']['skip_extended_r']=0;ss.save(store,cur)
+            off=LiveConfluence.from_live_config(CFG,dashboard_settings(store,CFG),'XAUUSD')
+            self.assertNotIn('skip_extended_r',off.config)                   # off = the agent as before
+            self.assertNotEqual(on.config_id,off.config_id)
+        self.assertNotIn('skip_extended_r',ConfluenceScore.for_score(CFG,3).config)  # score test agents unchanged
+
     def test_h4_direction_is_mandatory_even_when_other_indicators_align(self):
         m,h1,h4=frames();h4.loc[0,'close']=102.
         r=evaluate(m,h1,h4,100.,100.2,.01,2,CFG,1850)
