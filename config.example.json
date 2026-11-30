@@ -12,7 +12,15 @@
     "NZDUSD",
     "BTCUSD",
     "ETHUSD",
-    "XAGUSD"
+    "XAGUSD",
+    "XAUEUR",
+    "GBPAUD",
+    "EURJPY",
+    "AUDJPY",
+    "EURAUD",
+    "EURNZD",
+    "CHFJPY",
+    "GBPCAD"
   ],
   "terminal_path": "",
   "poll_seconds": 15,
@@ -43,7 +51,15 @@
       "NZDUSD",
       "BTCUSD",
       "ETHUSD",
-      "XAGUSD"
+      "XAGUSD",
+      "XAUEUR",
+      "GBPAUD",
+      "EURJPY",
+      "AUDJPY",
+      "EURAUD",
+      "EURNZD",
+      "CHFJPY",
+      "GBPCAD"
     ],
     "check_seconds": 300,
     "min_score": 4
