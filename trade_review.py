@@ -132,6 +132,12 @@ class TradeReviewer:
                     if reviewed and reviewed['source_updated']==row['updated']:continue
                     report=analyse(row,p,samples)
                     db.execute('INSERT OR REPLACE INTO trade_reviews VALUES (?,?,?,?,?,?,?)',(row['key'],scope,row['strategy'],row['symbol'],row['updated'],report['closed_epoch'],json.dumps(report,allow_nan=False)))
+            if self.mt5 is not None:
+                try:                                   # loss reason: read-only M1 candles, ~4 h after each losing close
+                    from loss_reason import update as label_losses
+                    label_losses(db,self.mt5,scope,now+float(self.cfg.get('tick_timestamp_offset_hours') or 0)*3600)
+                except Exception as exc:
+                    import logging;logging.warning('Loss reason labelling skipped: %s',exc)
             db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',('trade_review_health',json.dumps(dict(updated_epoch=now,status='OBSERVING',automatic_changes=False))))
 
 
@@ -196,7 +202,11 @@ def summary(store,strategy='ALL',symbol='ALL',start_date=None,end_date=None,*,al
         sql = 'SELECT payload FROM trade_reviews WHERE ' + ' AND '.join(filters) + ' ORDER BY closed_epoch DESC'
         rows = db.execute(sql, parameters).fetchall() if scope else []
         health=db.execute("SELECT value FROM meta WHERE key='trade_review_health'").fetchone()
+        from loss_reason import load as load_reasons, weekly
+        reasons=load_reasons(db,scope) if scope else {}
     reports=[json.loads(row['payload']) for row in rows]
+    for r in reports:
+        if r['key'] in reasons:r['loss_reason']={k:reasons[r['key']].get(k) for k in ('reason','label','detail','metrics')}
     buckets=defaultdict(list);currencies={}
     for r in reports:
         buckets[(r['strategy'],r['symbol'],r['setup'],r['side'],r['currency'])].append(r)
@@ -221,5 +231,6 @@ def summary(store,strategy='ALL',symbol='ALL',start_date=None,end_date=None,*,al
                              evidence='Descriptive grouping only; 20 trades / 5 losses is a review threshold, not statistical proof. No rule approved.'))
     health=json.loads(health['value']) if health else {}
     return dict(status=health.get('status','COLLECTING DATA'),updated_epoch=health.get('updated_epoch'),total=len(reports),currencies=currencies,pairs=pair_summary(reports),
-                patterns=sorted(patterns,key=lambda p:(-p['losses'],-p['count'])),reviews=reports if all_reviews else reports[:200],
+                patterns=sorted(patterns,key=lambda p:(-p['losses'],-p['count'])),
+                loss_reasons_week=weekly({k:v for k,v in reasons.items() if strategy=='ALL' or v.get('strategy')==strategy},time.time()),reviews=reports if all_reviews else reports[:200],
                 automatic_changes=False,note='Confirmed closed bot-ledger trades for the current execution account. Latest 200 details; summaries use all reviewed trades. MAE/MFE are sampled lower bounds. No causal or profitability claim; no automatic changes.')

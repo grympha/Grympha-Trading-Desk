@@ -29,6 +29,7 @@ EVENTS = {  # key: (label, default)
     'health': ('Bot started/stopped, another bot on the account', True),
     'setup_board': ('Live setup board (one message per setup, edited as it progresses)', False),
     'signal_agent': ('Signal Agent: grade-A Live Test setup (simulated, never traded)', False),
+    'loss_reason': ('Loss review: why a losing trade lost (about 4 h after the close)', True),
 }
 OPEN = ('OPEN', 'OPEN_PARTIAL')
 PENDING = ('PENDING', 'SUBMITTED')

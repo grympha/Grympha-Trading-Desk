@@ -535,6 +535,15 @@ def _run(args):
             if notifier:
                 try:notifier.check()
                 except Exception as exc:logging.warning('Telegram alert check skipped: %s', exc)
+            if store:
+                try:   # loss reviews labelled by Trade Review: announce once (marked even when the alert is off)
+                    from loss_reason import telegram_messages
+                    from telegram_notify import load_prefs as telegram_prefs
+                    from trade_labels import strategy_name
+                    texts=telegram_messages(store,strategy_name)
+                    if notifier and texts and telegram_prefs(store).get('loss_reason'):
+                        for text in texts:notifier.push(text)
+                except Exception as exc:logging.warning('Loss review alert skipped: %s', exc)
             if store and not args.once:
                 try:
                     import db_backup
