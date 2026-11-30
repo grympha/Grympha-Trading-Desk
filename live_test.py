@@ -1207,6 +1207,9 @@ class LiveTestEngine:
             # account could not take is logged as SKIP instead of becoming a simulated trade.
             block = (('WEEKEND_RULE', 'Friday close: no new entries until the market reopens') if weekend
                      else self._live_entry_block(signal, q)) if signal else None
+            hours = getattr(getattr(self, 'management', None), 'entry_block', None)
+            if signal and not block and hours:          # a promoted agent's own trading hours (as live)
+                block = hours(la.id, now)
             if block:
                 la.state.setdefault('_emit', []).append(dict(
                     event='SKIP', reason=block[0], detail=block[1], side=signal['side'],

@@ -15,10 +15,13 @@ Same meaning as trade_management.manage for BBMA / Confluence / ORB:
 Settings are captured when the simulated trade opens ("applies to new entries; open positions keep
 their plan"), the same as the dashboard does for the strategies.
 
-Per-agent override (meta `agent_management`, set in the agent's Settings popup → Exit strategy):
-  {agent_id: {'breakeven_r': R or None, 'trailing': bool}} replaces the dashboard rules for that agent:
-  break-even at `breakeven_r` R (stop to entry + the dashboard breakeven_offset_points), trailing only if
-  `trailing` is true (dashboard start/distance). No entry = follow the dashboard.
+Per-agent settings (meta `agent_management`, set in the agent's Settings popup), each part optional:
+  * exits {'breakeven_r': R or None, 'trailing': bool} replace the dashboard rules for that agent:
+    break-even at `breakeven_r` R (stop to entry + the dashboard breakeven_offset_points), trailing only
+    if `trailing` is true (dashboard start/distance). Without them the agent follows the dashboard.
+  * 'window' {'enabled','start','end'} (HH:MM, MT5 server time, like the strategies' trade windows):
+    no NEW simulated entry outside it (SKIP OUTSIDE_TRADE_WINDOW), so no live entry either; open
+    trades are not affected.
 """
 from __future__ import annotations
 
@@ -26,23 +29,32 @@ import json
 import math
 
 import agent_execution
-from trade_controls import controls
+from trade_controls import controls, validate_windows, in_trade_window, server_minute
 
 KEY = 'agent_management'
 
 
 def validate_override(value) -> dict:
-    if not isinstance(value, dict) or set(value) - {'breakeven_r', 'trailing'}:
-        raise ValueError('Expected breakeven_r and trailing')
-    be = value.get('breakeven_r')
-    if be is not None:
-        if isinstance(be, bool) or not isinstance(be, (int, float)) or not math.isfinite(be) or not 0 < be <= 20:
-            raise ValueError('Break-even must be above 0R and up to 20R')
-        be = float(be)
-    trailing = value.get('trailing', False)
-    if not isinstance(trailing, bool):
-        raise ValueError('trailing must be true or false')
-    return dict(breakeven_r=be, trailing=trailing)
+    if not isinstance(value, dict) or not value or set(value) - {'breakeven_r', 'trailing', 'window'}:
+        raise ValueError('Expected breakeven_r / trailing and/or window')
+    out = {}
+    if 'breakeven_r' in value or 'trailing' in value:
+        be = value.get('breakeven_r')
+        if be is not None:
+            if isinstance(be, bool) or not isinstance(be, (int, float)) or not math.isfinite(be) or not 0 < be <= 20:
+                raise ValueError('Break-even must be above 0R and up to 20R')
+            be = float(be)
+        trailing = value.get('trailing', False)
+        if not isinstance(trailing, bool):
+            raise ValueError('trailing must be true or false')
+        out.update(breakeven_r=be, trailing=trailing)
+    if 'window' in value:
+        out['window'] = validate_windows({'BBMA': value['window']})['BBMA']   # same rules as the strategies
+    return out
+
+
+def has_custom_exits(o) -> bool:
+    return bool(o) and 'trailing' in o
 
 
 def load_overrides(store) -> dict:
@@ -85,7 +97,7 @@ def save_override(store, agent_id, value) -> dict:
 def position_fields(c: dict, pos: dict, override: dict | None = None) -> dict:
     """Extra simulated-position fields for dashboard management settings `c` (trade_controls), or for
     the agent's own override when it has one."""
-    if override is not None:
+    if has_custom_exits(override):
         return _override_fields(c, pos, override)
     out = {}
     if c.get('trailing_enabled'):
@@ -130,4 +142,21 @@ def planner(store, cfg):
             return position_fields(controls(store, cfg), pos, load_overrides(store).get(agent_id))
         except Exception:
             return {}
+
+    offset = (cfg or {}).get('tick_timestamp_offset_hours') or 0
+
+    def entry_block(agent_id, now):
+        """(reason, detail) when a promoted agent's own trading hours forbid a new entry now, else None."""
+        try:
+            if agent_id not in agent_execution.load(store):
+                return None
+            win = (load_overrides(store).get(agent_id) or {}).get('window')
+            if win and not in_trade_window({'A': win}, 'A', server_minute(now, offset)):
+                return ('OUTSIDE_TRADE_WINDOW',
+                        f"Outside this agent's trading hours ({win['start']}-{win['end']} MT5 server time)")
+        except Exception:
+            return None
+        return None
+
+    plan.entry_block = entry_block
     return plan

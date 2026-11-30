@@ -103,6 +103,54 @@ class EngineFollowsDashboardForPromotedAgents(unittest.TestCase):
         self.assertTrue(t['dashboard_management']['custom'])
 
 
+class TradingHours(unittest.TestCase):
+    """A promoted agent's own trading hours gate NEW simulated entries (so live entries too)."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(Path(tmp.name) / 'db.sqlite3')
+        with self.store.connect() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('trade_controls',?)", (json.dumps(DASH),))
+
+    def entries(self, window, promoted=True, offset=0):
+        eng = LiveTestEngine(self.store, rules_cfg=OFF,
+                             management=am.planner(self.store, {'tick_timestamp_offset_hours': offset}))
+        la = eng.register(Stub(), 'XAUUSD', 'RUNNING')
+        if promoted:
+            with self.store.connect() as db:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('agent_execution',?)",
+                           (json.dumps({la.id: dict(label='Stub', symbol='XAUUSD')}),))
+        if window:
+            am.save_override(self.store, la.id, {'window': window})
+        m = Market('XAUUSD')
+        m.set(99.9, 100.0, WED); la.state['next'] = signal(sl=95.0, tp=None)   # WED = 10:00 UTC
+        eng._run_agent(la, m, WED)
+        return la
+
+    def test_entry_inside_hours_opens(self):
+        self.assertEqual(len(self.entries({'enabled': True, 'start': '08:00', 'end': '12:00'}).open_positions), 1)
+
+    def test_entry_outside_hours_is_skipped(self):
+        la = self.entries({'enabled': True, 'start': '13:00', 'end': '20:00'})
+        self.assertEqual(la.open_positions, [])
+
+    def test_hours_are_mt5_server_time(self):
+        # broker UTC+2: 10:00 UTC = 12:00 server -> outside 08:00-12:00
+        self.assertEqual(self.entries({'enabled': True, 'start': '08:00', 'end': '12:00'}, offset=2).open_positions, [])
+
+    def test_hours_off_or_not_promoted_never_block(self):
+        self.assertEqual(len(self.entries({'enabled': False, 'start': '13:00', 'end': '20:00'}).open_positions), 1)
+
+    def test_agent_not_trading_live_ignores_hours(self):
+        la = self.entries({'enabled': True, 'start': '13:00', 'end': '20:00'}, promoted=False)
+        self.assertEqual(len(la.open_positions), 1)
+
+    def test_window_alone_keeps_dashboard_exits(self):
+        la = self.entries({'enabled': True, 'start': '08:00', 'end': '12:00'})
+        self.assertEqual(la.open_positions[0]['mgmt_trail_activation_r'], 1.0)   # dashboard trailing still on
+        self.assertNotIn('custom', la.open_positions[0]['dashboard_management'])
+
+
 class Overrides(unittest.TestCase):
     def test_fields_and_validation(self):
         f = am.position_fields(DASH, dict(side='BUY', entry_price=100.0, risk=5.0), {'breakeven_r': 1.0, 'trailing': False})

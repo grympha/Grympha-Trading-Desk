@@ -11,7 +11,7 @@ const CORE_STRATEGIES={
  BBMA:{name:'BBMA',sub:'H1 context · M15 setup · M5 entry',tabs:[['bbma-setups','Setups'],['pairs','Pairs & lot'],['exit','Exit strategy']]},
  CONFLUENCE:{name:'Confluence',sub:'H4 trend · H1 alignment · M15 RSI/MACD',tabs:[['conf-score','Minimum score'],['conf-pairs','Score per pair'],['pairs','Pairs & lot'],['exit','Exit strategy']]},
  ORB:{name:'ORB Breakout-Retest',sub:'XAUUSD · M5 · range 01:00–06:00 server',tabs:[['orb-rules','Rules'],['pairs','Pairs & lot'],['exit','Exit strategy']]}};
-const AGENT_TABS=[['agent','Agent'],['pairs','Lot'],['agent-exit','Exit strategy']];
+const AGENT_TABS=[['agent','Agent'],['pairs','Lot'],['agent-exit','Exit strategy'],['agent-hours','Trading hours']];
 const SRC_TAGS={LIVE_TEST:['lt','LIVE TEST'],QUANT:['qa','QUANT'],SCOUT:['ms','SCOUT'],SIGNAL:['sa','SIGNAL AGENT']};
 const realAccount=()=>document.body.classList.contains('real-account');
 const fmtR=v=>v==null?'—':`<span class="${v>=0?'buy':'sell'}">${v>=0?'+':''}${Number(v).toFixed(2)}R</span>`;
@@ -68,7 +68,7 @@ function renderStrategyList(s){
  for(const [id,a] of Object.entries(agents).sort((x,y)=>(x[1].symbol||'').localeCompare(y[1].symbol||''))){
   const adv=settingsAdvice?.agents?.[id],lt=adv?.live_test_status;
   const status=lt==='RUNNING'?'<span class="chip good">TRADING</span>':lt==='PAUSED'?'<span class="chip warn">PAUSED · no entries</span>':lt==='REMOVED'?'<span class="chip bad">REMOVED · no entries</span>':'<span class="chip good">ON</span>';
-  rows.push(`<tr><td><b>${esc(a.label||a.strategy_id)}</b><small>Live Test agent · trading live since ${a.enabled_epoch?esc(new Date(a.enabled_epoch*1000).toLocaleDateString()):'—'}${agentMgmt(id)?' · '+esc(mgmtText(agentMgmt(id))):''}</small></td><td><span class="chip blue">PROMOTED AGENT</span>${adv?.grade?` <span class="chip">GRADE ${esc(adv.grade)}</span>`:''}</td><td class="small">${lotText(s,a.ledger,[a.symbol])}</td><td>${status}</td><td>${firstTip(adv?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${esc(id)}">⚙ Settings</button></td></tr>`);
+  rows.push(`<tr><td><b>${esc(a.label||a.strategy_id)}</b><small>Live Test agent · trading live since ${a.enabled_epoch?esc(new Date(a.enabled_epoch*1000).toLocaleDateString()):'—'}${agentListNote(id)?' · '+esc(agentListNote(id)):''}</small></td><td><span class="chip blue">PROMOTED AGENT</span>${adv?.grade?` <span class="chip">GRADE ${esc(adv.grade)}</span>`:''}</td><td class="small">${lotText(s,a.ledger,[a.symbol])}</td><td>${status}</td><td>${firstTip(adv?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${esc(id)}">⚙ Settings</button></td></tr>`);
  }
  $('strat-rows').innerHTML=rows.join('')||'<tr><td colspan="6" class="empty">Waiting for bot data.</td></tr>';
 }
@@ -127,10 +127,26 @@ function renderAgentInfo(id){
   `<div class="sd-card"><h3>Strategy rules · read-only</h3><p class="small muted">The rules come from the agent's Live Test version. To change them, test a new version in Live Test first.</p><p class="small sd-config">${keys.map(([k,v])=>`<span>${esc(k)} <b>${esc(v)}</b></span>`).join('')||'—'}</p></div>`;
  renderAgentMgmt(id);
 }
-// Per-agent break-even / trailing (meta agent_management); none = follow the dashboard's Account & risk.
-const agentMgmt=id=>(data?.meta?.agent_management||{})[id]||null;
+// Per-agent settings (meta agent_management): own break-even / trailing (else the dashboard's Account &
+// risk) and own trading hours (window, MT5 server time; shown in local PC time like the strategies').
+const agentEntry=id=>(data?.meta?.agent_management||{})[id]||null;
+const agentMgmt=id=>{const e=agentEntry(id);return e&&'trailing' in e?{breakeven_r:e.breakeven_r??null,trailing:!!e.trailing}:null;};
+const agentWindow=id=>agentEntry(id)?.window||null;
 function mgmtText(m){return m?`${m.breakeven_r?'break-even at '+m.breakeven_r+'R':'no break-even'} · ${m.trailing?'trailing':'no trailing'}`:'dashboard break-even / trailing';}
+function hoursText(w){return w?.enabled&&w.start!==w.end?`trading ${twServerToLocal(w.start)}–${twServerToLocal(w.end)}`:'24 hours';}
+function agentListNote(id){return [agentMgmt(id)&&mgmtText(agentMgmt(id)),agentWindow(id)?.enabled&&hoursText(agentWindow(id))].filter(Boolean).join(' · ');}
+function renderAgentHours(id){
+ const w=agentWindow(id)||{enabled:false,start:'00:00',end:'00:00'};
+ $('sd-hours-on').checked=!!w.enabled;$('sd-hours-start').value=twServerToLocal(w.start);$('sd-hours-end').value=twServerToLocal(w.end);
+ for(const k of ['sd-hours-on','sd-hours-start','sd-hours-end'])$(k).disabled=demo;
+ $('sd-hours-zone').textContent=twZoneLabel();
+}
+function readAgentWindow(){
+ const w={enabled:$('sd-hours-on').checked,start:twLocalToServer($('sd-hours-start').value||'00:00'),end:twLocalToServer($('sd-hours-end').value||'00:00')};
+ return w.enabled||agentWindow(sdCurrent)?w:null;
+}
 function renderAgentMgmt(id){
+ renderAgentHours(id);
  const m=agentMgmt(id),tc=data?.meta?.trade_controls||{};
  for(const r of document.querySelectorAll('[name=sd-mgmt]')){r.checked=r.value===(m?'custom':'dashboard');r.disabled=demo;}
  $('sd-mgmt-be').value=m?.breakeven_r??'';$('sd-mgmt-trail').checked=!!m?.trailing;
@@ -227,8 +243,14 @@ async function saveStrategy(){
  if(!core){
   const m=readAgentMgmt(),cur=agentMgmt(id);
   if(m&&m.breakeven_r!=null&&!(m.breakeven_r>0&&m.breakeven_r<=20)){showTab('agent-exit');$('sd-message').textContent='Break-even must be above 0R and up to 20R (blank = none).';return;}
-  if(JSON.stringify(m)!==JSON.stringify(cur&&{breakeven_r:cur.breakeven_r,trailing:cur.trailing})){
-   changes.push(`• Break-even / trailing: ${mgmtText(cur)} → ${mgmtText(m)}`);posts.push(['api/agent-management',{agent_id:id,management:m}]);
+  const w=readAgentWindow(),curW=agentWindow(id);
+  if(w&&w.enabled&&w.start===w.end){showTab('agent-hours');$('sd-message').textContent='Trading hours: From and To must differ (or switch the hours OFF).';return;}
+  const exitsChanged=JSON.stringify(m)!==JSON.stringify(cur),hoursChanged=JSON.stringify(w)!==JSON.stringify(curW&&{enabled:curW.enabled,start:curW.start,end:curW.end});
+  if(exitsChanged)changes.push(`• Break-even / trailing: ${mgmtText(cur)} → ${mgmtText(m)}`);
+  if(hoursChanged)changes.push(`• Trading hours: ${hoursText(curW)} → ${hoursText(w)}`);
+  if(exitsChanged||hoursChanged){
+   const body={...(m||{}),...(w?{window:w}:{})};
+   posts.push(['api/agent-management',{agent_id:id,management:Object.keys(body).length?body:null}]);
   }
  }
  const owner=core?id:agent?.ledger;
