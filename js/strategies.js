@@ -55,7 +55,7 @@ function firstTip(tips){
 function renderStrategyList(s){
  fetchAdvice(false);
  const configs=s.meta.strategies||{},disabled=s.meta.disabled_pairs||{},agents=s.meta.agent_execution||{};
- const fp=JSON.stringify([configs,disabled,agents,s.meta.strategy_lots,s.meta.trade_controls?.pair_lots,s.meta.strategy_settings,s.meta.demo_execution?.status,settingsAdvice?.generated_epoch]);
+ const fp=JSON.stringify([configs,disabled,agents,s.meta.strategy_lots,s.meta.trade_controls?.pair_lots,s.meta.strategy_settings,s.meta.demo_execution?.status,s.meta.agent_management,settingsAdvice?.generated_epoch]);
  if(fp===strategyListRendered)return;strategyListRendered=fp;
  const exec=s.meta.demo_execution||{},trading=!!exec.enabled&&exec.status==='ENABLED',st=strategySettings(s);
  const rows=[];
@@ -68,7 +68,7 @@ function renderStrategyList(s){
  for(const [id,a] of Object.entries(agents).sort((x,y)=>(x[1].symbol||'').localeCompare(y[1].symbol||''))){
   const adv=settingsAdvice?.agents?.[id],lt=adv?.live_test_status;
   const status=lt==='RUNNING'?'<span class="chip good">TRADING</span>':lt==='PAUSED'?'<span class="chip warn">PAUSED · no entries</span>':lt==='REMOVED'?'<span class="chip bad">REMOVED · no entries</span>':'<span class="chip good">ON</span>';
-  rows.push(`<tr><td><b>${esc(a.label||a.strategy_id)}</b><small>Live Test agent · trading live since ${a.enabled_epoch?esc(new Date(a.enabled_epoch*1000).toLocaleDateString()):'—'}</small></td><td><span class="chip blue">PROMOTED AGENT</span>${adv?.grade?` <span class="chip">GRADE ${esc(adv.grade)}</span>`:''}</td><td class="small">${lotText(s,a.ledger,[a.symbol])}</td><td>${status}</td><td>${firstTip(adv?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${esc(id)}">⚙ Settings</button></td></tr>`);
+  rows.push(`<tr><td><b>${esc(a.label||a.strategy_id)}</b><small>Live Test agent · trading live since ${a.enabled_epoch?esc(new Date(a.enabled_epoch*1000).toLocaleDateString()):'—'}${agentMgmt(id)?' · '+esc(mgmtText(agentMgmt(id))):''}</small></td><td><span class="chip blue">PROMOTED AGENT</span>${adv?.grade?` <span class="chip">GRADE ${esc(adv.grade)}</span>`:''}</td><td class="small">${lotText(s,a.ledger,[a.symbol])}</td><td>${status}</td><td>${firstTip(adv?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${esc(id)}">⚙ Settings</button></td></tr>`);
  }
  $('strat-rows').innerHTML=rows.join('')||'<tr><td colspan="6" class="empty">Waiting for bot data.</td></tr>';
 }
@@ -125,6 +125,22 @@ function renderAgentInfo(id){
  $('sd-agent-info').innerHTML=`<div class="sd-grid"><div class="sd-card"><h3>Record</h3><p class="small">Live Test ${advRec(adv.forward)}<br>Quant ${adv.quant?advRec(adv.quant,false)+` <span class="muted small">· ${adv.quant.days} days · ${esc(adv.quant.verdict||'')}</span>`:'<span class="muted small">no backtest</span>'}<br>Signal Agent grade ${adv.grade?`<b>${esc(adv.grade)}</b>`:'<span class="muted small">—</span>'}</p></div>`+
   `<div class="sd-card"><h3>Trade live</h3><p class="small">${esc(a.label||'')} · ${esc(a.symbol||'')} · Live Test ${esc(adv.live_test_status||'—')}</p><button type="button" class="button" id="sd-agent-off" ${demo?'disabled':''}>Stop trading live</button><p class="small muted">The agent keeps running in Live Test. An open live trade keeps copying the simulation until it closes.</p></div></div>`+
   `<div class="sd-card"><h3>Strategy rules · read-only</h3><p class="small muted">The rules come from the agent's Live Test version. To change them, test a new version in Live Test first.</p><p class="small sd-config">${keys.map(([k,v])=>`<span>${esc(k)} <b>${esc(v)}</b></span>`).join('')||'—'}</p></div>`;
+ renderAgentMgmt(id);
+}
+// Per-agent break-even / trailing (meta agent_management); none = follow the dashboard's Account & risk.
+const agentMgmt=id=>(data?.meta?.agent_management||{})[id]||null;
+function mgmtText(m){return m?`${m.breakeven_r?'break-even at '+m.breakeven_r+'R':'no break-even'} · ${m.trailing?'trailing':'no trailing'}`:'dashboard break-even / trailing';}
+function renderAgentMgmt(id){
+ const m=agentMgmt(id),tc=data?.meta?.trade_controls||{};
+ for(const r of document.querySelectorAll('[name=sd-mgmt]')){r.checked=r.value===(m?'custom':'dashboard');r.disabled=demo;}
+ $('sd-mgmt-be').value=m?.breakeven_r??'';$('sd-mgmt-trail').checked=!!m?.trailing;
+ $('sd-mgmt-be').disabled=$('sd-mgmt-trail').disabled=demo||!m;
+ $('sd-mgmt-note').textContent=`Dashboard now: trailing ${tc.trailing_enabled?`from ${tc.trailing_start_r}R, ${tc.trailing_distance_r}R behind`:'off'} · break-even offset ${tc.breakeven_offset_points??0} points. The simulation and the live trade both follow this; it applies to new entries.`;
+}
+function readAgentMgmt(){
+ if(document.querySelector('[name=sd-mgmt]:checked')?.value!=='custom')return null;
+ const v=$('sd-mgmt-be').value.trim();
+ return {breakeven_r:v===''?null:Number(v),trailing:$('sd-mgmt-trail').checked};
 }
 function showTab(key){
  for(const b of document.querySelectorAll('#sd-tabs button'))b.classList.toggle('on',b.dataset.sdTab===key);
@@ -172,6 +188,7 @@ $('strategy-dialog').addEventListener('click',async e=>{
 $('strategy-dialog').addEventListener('change',e=>{
  if(e.target.name==='st-score'){for(const o of document.querySelectorAll('[data-pair-score] option[value=""]'))o.textContent=`Default (${e.target.value}/5)`;}
  if(e.target.dataset.pairScore)e.target.closest('tr')?.classList.toggle('own',e.target.value!=='');
+ if(e.target.name==='sd-mgmt')$('sd-mgmt-be').disabled=$('sd-mgmt-trail').disabled=demo||e.target.value!=='custom';
 });
 // "Use" fills the popup fields only; nothing is saved here.
 function applyTip(tip){
@@ -205,6 +222,13 @@ async function saveStrategy(){
   if(off.slice().sort().join()!==was.slice().sort().join()){
    for(const sym of [...new Set([...was,...off])].sort())if(was.includes(sym)!==off.includes(sym))changes.push(`• ${core.name} ${sym}: ${was.includes(sym)?'OFF':'ON'} → ${off.includes(sym)?'OFF':'ON'}`);
    posts.push(['api/pair-controls',Object.fromEntries(['BBMA','CONFLUENCE','ORB'].map(k=>[k,k===id?off:((s.meta.disabled_pairs||{})[k]||[])]))]);
+  }
+ }
+ if(!core){
+  const m=readAgentMgmt(),cur=agentMgmt(id);
+  if(m&&m.breakeven_r!=null&&!(m.breakeven_r>0&&m.breakeven_r<=20)){showTab('agent-exit');$('sd-message').textContent='Break-even must be above 0R and up to 20R (blank = none).';return;}
+  if(JSON.stringify(m)!==JSON.stringify(cur&&{breakeven_r:cur.breakeven_r,trailing:cur.trailing})){
+   changes.push(`• Break-even / trailing: ${mgmtText(cur)} → ${mgmtText(m)}`);posts.push(['api/agent-management',{agent_id:id,management:m}]);
   }
  }
  const owner=core?id:agent?.ledger;

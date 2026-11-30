@@ -73,7 +73,7 @@ def build_server(store, port=8765, remote=()):
             host=self.headers.get('Host','')
             if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}') or origin!='http://'+host or self.headers.get('X-Dashboard-Request')!='controls' or self.headers.get('Content-Type')!='application/json':
                 return self.send(b'Forbidden','text/plain',403)
-            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/strategy-lots'):return self.send(b'Not found','text/plain',404)
+            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots'):return self.send(b'Not found','text/plain',404)
             try:
                 size=int(self.headers.get('Content-Length','0'))
                 if not 0<size<=4096:raise ValueError('Invalid length')
@@ -143,6 +143,12 @@ def build_server(store, port=8765, remote=()):
                     if not isinstance(body,dict) or set(body)!={'agent_id','on'}:raise ValueError('Expected agent_id and on')
                     agent_execution.set_enabled(store,body['agent_id'],body['on'])
                     return self.send(json.dumps({'ok':True,'agents':agent_execution.view(store)}).encode(),'application/json')
+                if self.path=='/api/agent-management':
+                    from agent_management import save_override
+                    body=json.loads(self.rfile.read(size))
+                    if not isinstance(body,dict) or set(body)!={'agent_id','management'}:raise ValueError('Expected agent_id and management')
+                    saved=save_override(store,body['agent_id'],body['management'])
+                    return self.send(json.dumps({'ok':True,'agent_management':saved}).encode(),'application/json')
                 if self.path=='/api/live-test-control':
                     from live_test import LiveTestEngine, build_agent
                     body=json.loads(self.rfile.read(size))

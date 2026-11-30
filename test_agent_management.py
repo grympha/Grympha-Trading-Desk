@@ -78,6 +78,55 @@ class EngineFollowsDashboardForPromotedAgents(unittest.TestCase):
         eng, la = self.run_trade(promoted=True, own_trail=(2.0, 0.5))
         self.assertEqual(eng.trades(la.id)[0]['exit_price'], 108.5)
 
+    def test_agent_override_break_even_at_1r_and_no_trailing(self):
+        eng = LiveTestEngine(self.store, rules_cfg=OFF, management=am.planner(self.store, {}))
+        la = eng.register(Stub(), 'XAUUSD', 'RUNNING')
+        with self.store.connect() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('agent_execution',?)",
+                       (json.dumps({la.id: dict(label='Stub', symbol='XAUUSD')}),))
+        am.save_override(self.store, la.id, {'breakeven_r': 1.0, 'trailing': False})
+        m = Market('XAUUSD')
+        m.set(99.9, 100.0, WED); la.state['next'] = signal(sl=95.0, tp=None)
+        eng._run_agent(la, m, WED)
+        for i, bid in enumerate((106.0, 111.0, 104.0)):    # dashboard trail would exit at 106 here
+            m.set(bid, bid + 0.1, WED + 60 * (i + 1))
+            eng._run_agent(la, m, WED + 60 * (i + 1))
+        self.assertEqual(eng.trades(la.id), [])            # no trailing: still open at 104
+        pos = la.open_positions[0]
+        self.assertNotIn('mgmt_trail_activation_r', pos)
+        be = pos['stop']
+        self.assertGreater(be, 100.0)                      # break-even (+ offset) after 1R
+        self.assertLess(be, 101.0)
+        m.set(99.0, 99.1, WED + 300); eng._run_agent(la, m, WED + 300)
+        t = eng.trades(la.id)[0]
+        self.assertEqual((t['exit_reason'], t['exit_price']), ('BREAK_EVEN', be))
+        self.assertTrue(t['dashboard_management']['custom'])
+
+
+class Overrides(unittest.TestCase):
+    def test_fields_and_validation(self):
+        f = am.position_fields(DASH, dict(side='BUY', entry_price=100.0, risk=5.0), {'breakeven_r': 1.0, 'trailing': False})
+        self.assertEqual((f['mgmt_be_trigger_r'], f['mgmt_be_offset_points']), (1.0, 50.0))
+        self.assertNotIn('mgmt_trail_activation_r', f)
+        f = am.position_fields(DASH, dict(side='BUY', entry_price=100.0, risk=5.0), {'breakeven_r': None, 'trailing': True})
+        self.assertNotIn('mgmt_be_trigger_r', f)
+        self.assertEqual(f['mgmt_trail_activation_r'], 1.0)
+        for bad in ({'breakeven_r': 0, 'trailing': False}, {'breakeven_r': 25, 'trailing': False},
+                    {'breakeven_r': 1, 'trailing': 'no'}, {'tp': 1}, 'x'):
+            with self.assertRaises(ValueError):
+                am.validate_override(bad)
+
+    def test_save_and_clear(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        store = Store(Path(tmp.name) / 'db.sqlite3')
+        aid = LiveTestEngine(store).register(Stub(), 'XAUUSD', 'RUNNING').id
+        with self.assertRaises(ValueError):
+            am.save_override(store, 'NOPE|XAUUSD|1', {'breakeven_r': 1.0, 'trailing': False})
+        am.save_override(store, aid, {'breakeven_r': 1.0, 'trailing': False})
+        self.assertEqual(am.load_overrides(store), {aid: {'breakeven_r': 1.0, 'trailing': False}})
+        am.save_override(store, aid, None)
+        self.assertEqual(am.load_overrides(store), {})
+
 
 if __name__ == '__main__':
     unittest.main()
