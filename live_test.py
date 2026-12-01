@@ -1634,7 +1634,20 @@ def ensure_default_agents(engine, cfg=None):
     # Gold ORB 09:30 NY is XAUUSD-only (SELL baseline).
     _reg(build_agent('ORB_BREAKOUT_RETEST', cfg.get('orb') or {}), 'XAUUSD')
     # Ported XAUUSD paper desks (gold-tuned ATR/sizing), XAUUSD-only like ORB.
-    _reg(build_agent('MOMENTUM_M5_M1', cfg.get('momentum') or {}), 'XAUUSD')
+    mom_cfg = cfg.get('momentum') or {}
+    base_mom = build_agent('MOMENTUM_M5_M1', mom_cfg)
+    _reg(base_mom, 'XAUUSD')
+    # Momentum "NY only" variant (fills 13:00-21:00 UTC) beside the baseline, in the baseline's state, so a
+    # running baseline gets a running comparison (Live Test only; never trades live unless promoted).
+    if base_mom is not None:
+        var = build_agent('MOMENTUM_M5_M1', {**mom_cfg, **type(base_mom).NY_ONLY})
+        vid = f"{var.strategy_id}|XAUUSD|{var.config_id}"
+        if vid not in engine.agents:
+            with engine.store.connect() as db:     # once only: a variant the user removed stays removed
+                known = db.execute('SELECT 1 FROM live_test_agents WHERE id=?', (vid,)).fetchone()
+            if not known:
+                parent = engine.agents.get(f"{base_mom.strategy_id}|XAUUSD|{base_mom.config_id}")
+                engine.register(var, 'XAUUSD', parent.status if parent and parent.status == 'RUNNING' else 'PAUSED')
     adv_cfg = cfg.get('advocate') or {}
     base_adv = build_agent('ADVOCATE_EMA_PULLBACK', adv_cfg)
     _reg(base_adv, 'XAUUSD')

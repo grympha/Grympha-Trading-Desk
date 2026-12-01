@@ -119,6 +119,59 @@ class MomentumRules(unittest.TestCase):
                             for e in state.get('_emit', [])))
 
 
+class NyOnlyVariant(unittest.TestCase):
+    """Fills only 13:00-21:00 UTC. BASE is 22:13 UTC; BASE + 16 h is 14:13 UTC."""
+    IN_NY = BASE + 16 * 3600
+
+    def _armed(self, ag, now):
+        step = 0.10
+        m1 = with_pullback(ramp(80, 2000.0, step, 60), 1, step, 60)
+        fm = FakeMarket({'M5': ramp(80, 2000.0, step, 300), 'M1': m1})
+        state = {}
+        ag.evaluate(now, q(m1[-1].close - 0.02, m1[-1].close, now), [], POINT, state, market=fm, symbol='XAUUSD')
+        return fm, state, state['pending']['trigger']
+
+    def test_fill_outside_new_york_hours_is_skipped(self):
+        ag = MomentumM5M1(MomentumM5M1.NY_ONLY)
+        fm, state, trig = self._armed(ag, BASE)
+        sig = ag.evaluate(BASE + 1, q(trig, trig + 0.01, BASE + 1), [], POINT, state, market=fm, symbol='XAUUSD')
+        self.assertIsNone(sig)
+        self.assertIsNone(state.get('pending'))
+        self.assertTrue(any(e['event'] == 'SKIP' and e['reason'] == 'OUTSIDE_ENTRY_HOURS' for e in state['_emit']))
+
+    def test_fill_inside_new_york_hours_opens(self):
+        ag = MomentumM5M1(MomentumM5M1.NY_ONLY)
+        fm, state, trig = self._armed(ag, self.IN_NY)
+        sig = ag.evaluate(self.IN_NY + 1, q(trig, trig + 0.01, self.IN_NY + 1), [], POINT, state, market=fm, symbol='XAUUSD')
+        self.assertEqual(sig['side'], 'BUY')
+
+    def test_baseline_is_unchanged(self):
+        base = MomentumM5M1()
+        self.assertNotIn('entry_hours_utc', base.config)          # same config id as before the variant
+        self.assertEqual(base.label(), 'Momentum M5/M1 EMA pullback')
+        var = MomentumM5M1(MomentumM5M1.NY_ONLY)
+        self.assertEqual(var.label(), 'Momentum M5/M1 EMA pullback · NY 13-21 UTC')
+        self.assertNotEqual(var.config_id, base.config_id)
+
+    def test_variant_follows_a_running_baseline_once_and_stays_removed(self):
+        import tempfile
+        from pathlib import Path
+        from dashboard_store import Store
+        from live_test import LiveTestEngine, ensure_default_agents
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        store = Store(Path(tmp.name) / 'db.sqlite3')
+        eng = LiveTestEngine(store)
+        eng.register(MomentumM5M1(), 'XAUUSD', 'RUNNING')              # the baseline is running
+        ensure_default_agents(eng, {'symbols': ['XAUUSD']})
+        var = [la for la in eng.agents.values() if la.agent.config.get('entry_hours_utc')]
+        self.assertEqual([(la.base_symbol, la.status) for la in var], [('XAUUSD', 'RUNNING')])
+        with store.connect() as db:
+            db.execute("UPDATE live_test_agents SET status='REMOVED' WHERE id=?", (var[0].id,))
+        eng2 = LiveTestEngine(store)
+        ensure_default_agents(eng2, {'symbols': ['XAUUSD']})
+        self.assertNotIn(var[0].id, eng2.agents)
+
+
 class SimulatorExitManagement(unittest.TestCase):
     """break-even -> trailing -> stop-out, with no take-profit, scored in R off the initial SL."""
     def _pos(self, extra):

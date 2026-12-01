@@ -25,6 +25,7 @@ filled while `now` is at/after the trigger touch, so a mid-history reload cannot
 """
 from __future__ import annotations
 import hashlib
+from datetime import datetime, timezone
 
 from live_test import atr, ema_last, config_id, dist
 
@@ -47,13 +48,27 @@ class MomentumM5M1:
         pending_expiry_seconds=180, max_hold_seconds=900,
         max_gap_seconds=120, max_positions=1)
 
+    # Variant: fills only 13:00-21:00 UTC (New York). A 1-year tick replay (1 Dec 2026): +166.7R / 1713
+    # trades, max DD -21R, every month positive, vs +122R / DD -75R at all hours (window picked on that
+    # same year, so forward-test it). Not in DEFAULTS, so the baseline agent keeps its config id.
+    NY_ONLY = dict(entry_hours_utc=[13, 21])
+
     def __init__(self, config: dict | None = None):
         self.config = {**self.DEFAULTS, **(config or {})}
         self.config_id = config_id(self.config)
         self.timeframe = self.config['entry_timeframe']
 
     def label(self):
-        return "Momentum M5/M1 EMA pullback"
+        hours = self.config.get('entry_hours_utc')
+        return "Momentum M5/M1 EMA pullback" + (f" · NY {hours[0]:02d}-{hours[1]:02d} UTC" if hours else '')
+
+    def _in_hours(self, now):
+        hours = self.config.get('entry_hours_utc')
+        if not hours:
+            return True
+        h = datetime.fromtimestamp(now, timezone.utc).hour
+        a, b = int(hours[0]), int(hours[1])
+        return a <= h < b if a < b else (h >= a or h < b)
 
     def _emit(self, state, event, **kw):
         state.setdefault('_emit', []).append(dict(event=event, **kw))
@@ -151,6 +166,10 @@ class MomentumM5M1:
             return None                                   # trigger not reached yet
         if d * (side_px - pend['trigger']) > c['max_fill_gap_atr'] * pend['atr']:
             self._emit(state, 'CANCELLED', reason='TRIGGER_GAP_TOO_LARGE', **self._log_fields(pend, symbol, now))
+            state['pending'] = None
+            return None
+        if not self._in_hours(now):                       # NY-only variant: no fill outside its hours
+            self._emit(state, 'SKIP', reason='OUTSIDE_ENTRY_HOURS', **self._log_fields(pend, symbol, now))
             state['pending'] = None
             return None
         entry = side_px
