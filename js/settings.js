@@ -99,6 +99,7 @@ function renderStrategySettings(s){
  $('st-csa').checked=st.bbma.csa_reentry;$('st-mom').checked=st.bbma.momentum_reentry;$('st-mhv').checked=st.bbma.mhv;
  for(const r of document.querySelectorAll('[name=st-score]'))r.checked=Number(r.value)===st.confluence.min_score;
  const sk=skipExtR(st);$('st-skip-ext').checked=sk>0;$('st-skip-ext-r').value=sk>0?sk:1.5;
+ const lt=skipLateAtr(st);$('st-skip-late').checked=lt>0;$('st-skip-late-atr').value=lt>0?lt:3;
  renderPairScores(s,st);
  $('st-orb-trade').checked=!!st.orb.trade;renderOrbControls(st.orb);
  $('bbma-tp-mode').value=s.meta.bbma_tp_mode||'existing';
@@ -109,14 +110,19 @@ function renderStrategySettings(s){
 // being edited are re-filled from the saved settings each time a popup opens, so they send unchanged values).
 // Confluence "skip if extended" limit in R (0 = off). Saved settings from before 30 Nov 2026 have none: the bot uses 1.5.
 const skipExtR=st=>{const v=st?.confluence?.skip_extended_r;return v==null?1.5:Number(v)||0;};
+// BBMA "skip if late in trend" limit in H1 ATRs beyond the H1 EMA50 (absent / 0 = off, the default).
+const skipLateAtr=st=>Number(st?.bbma?.skip_late_atr)||0;
 function strategySettingsBody(){
  const score=Number(document.querySelector('[name=st-score]:checked')?.value||4);
  const skip=$('st-skip-ext').checked?Number($('st-skip-ext-r').value):0;
- return {bbma:{csa_reentry:$('st-csa').checked,momentum_reentry:$('st-mom').checked,mhv:$('st-mhv').checked},confluence:{min_score:score,pair_scores:Object.fromEntries(Object.entries(readPairScores()).filter(([,v])=>v!==score)),skip_extended_r:skip},orb:readOrbControls()};
+ const late=$('st-skip-late').checked?Number($('st-skip-late-atr').value):0;
+ return {bbma:{csa_reentry:$('st-csa').checked,momentum_reentry:$('st-mom').checked,mhv:$('st-mhv').checked,...(late>0?{skip_late_atr:late}:{})},confluence:{min_score:score,pair_scores:Object.fromEntries(Object.entries(readPairScores()).filter(([,v])=>v!==score)),skip_extended_r:skip},orb:readOrbControls()};
 }
 function strategySettingsChanges(body){
  const cur=strategySettings(data),names={csa_reentry:'CSA re-entry',momentum_reentry:'Momentum re-entry',mhv:'MHV reversal'},changes=[],score=body.confluence.min_score;
  for(const k of Object.keys(names))if(cur.bbma[k]!==body.bbma[k])changes.push(`• BBMA ${names[k]}: ${cur.bbma[k]?'ON':'OFF'} → ${body.bbma[k]?'ON':'OFF'}`);
+ const ltOld=skipLateAtr(cur),ltNew=Number(body.bbma.skip_late_atr)||0,ltTxt=v=>v>0?`skip if H1 is > ${v} ATR beyond its EMA50`:'OFF';
+ if(ltOld!==ltNew)changes.push(`• BBMA skip if late in trend: ${ltTxt(ltOld)} → ${ltTxt(ltNew)}`);
  if(cur.confluence.min_score!==score)changes.push(`• Confluence minimum score: ${cur.confluence.min_score}/5 → ${score}/5`);
  const skOld=skipExtR(cur),skNew=body.confluence.skip_extended_r,skTxt=v=>v>0?`skip if moved > ${v}R in the last hour`:'OFF';
  if(skOld!==skNew)changes.push(`• Confluence skip if extended: ${skTxt(skOld)} → ${skTxt(skNew)}`);

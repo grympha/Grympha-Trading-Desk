@@ -189,6 +189,22 @@ def make_plan(setup, entry, bid, ask, point, digits, cfg):
             'status': 'PENDING_ENTRY_IDEA_NOT_EXECUTED'}, 'Confirmed'
 
 
+def late_in_trend(h, side, cfg):
+    """Skip if late in trend (dashboard BBMA setting `skip_late_atr`, 0/absent = off): the last closed
+    H1 candle closed more than that many H1 ATRs beyond the H1 EMA50 in the trade's direction, i.e. the
+    H1 trend is already stretched. 1 Dec 2026 study of 1-year BBMA trades: entries beyond 3 ATR averaged
+    +0.02R (gold/silver/ETH) vs +0.12-0.19R at 1-3 ATR. Returns the skip record or None."""
+    limit = float(cfg.get('skip_late_atr') or 0)
+    r = h.iloc[-1]
+    if limit <= 0 or not (r.atr > 0) or r.ema50 != r.ema50:
+        return None
+    ext = (1 if side == 'BUY' else -1) * (r.close - r.ema50) / r.atr
+    if ext <= limit:
+        return None
+    return {'reason': 'LATE_IN_TREND', 'ext_atr': round(float(ext), 2),
+            'detail': f'late in trend: H1 close {ext:.1f} ATR beyond its EMA50 (limit {limit:g})'}
+
+
 def assess(h, s, e, bid, ask, point, digits, cfg):
     c = condition(h, cfg)
     result = {'condition': c, 'setup': None, 'entry_plan': None}
@@ -212,6 +228,11 @@ def assess(h, s, e, bid, ask, point, digits, cfg):
             result['setup'] = setup
             result['entry_plan'], result['reason'] = make_plan(
                 setup, e, bid, ask, point, digits, cfg)
+            late = late_in_trend(h, c['side'], cfg) if result['entry_plan'] else None
+            if late:
+                result['skipped'], result['entry_plan'] = late, None
+                result['reason'] = f"SKIP: {late['detail']}"
+                return result
             if result['entry_plan'] and cfg.get('_bbma_tp_mode') == 'structural':
                 from structural_tp import target_plan
                 result['entry_plan'] = target_plan(result['entry_plan'],s.iloc[-1],cfg,digits,point)
@@ -550,6 +571,10 @@ def _run(args):
                     import db_backup
                     db_backup.start(store,ROOT,cfg)  # daily verified copy in backups/, runs in the background
                 except Exception as exc:logging.warning('Database backup check skipped: %s', exc)
+                try:   # read-only daily data pack for the user's outside AI agents (reports/daily_pack, after 06:00 MYT)
+                    import daily_pack
+                    daily_pack.maybe_write(store,cfg)
+                except Exception as exc:logging.warning('Daily data pack skipped: %s', exc)
             if args.once:
                 break
             time.sleep(cfg['poll_seconds'])

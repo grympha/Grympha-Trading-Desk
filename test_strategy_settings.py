@@ -100,6 +100,29 @@ class StrategySettings(unittest.TestCase):
         self.assertIsNone(find_setup(s, 'BUY', off))
         self.assertEqual(ss.bbma_overrides(GOOD), {'enable_mhv': True, '_allowed_setups': ['CSA_REENTRY', 'MHV_REVERSAL']})
 
+    def test_bbma_skip_if_late_is_optional_and_validated(self):
+        on = ss.validate({**GOOD, 'bbma': {**GOOD['bbma'], 'skip_late_atr': 3}})
+        self.assertEqual(on['bbma']['skip_late_atr'], 3.0)
+        self.assertEqual(ss.bbma_overrides(on)['skip_late_atr'], 3.0)
+        for off in (0, None):                                     # off is not stored: settings as before
+            self.assertNotIn('skip_late_atr', ss.validate({**GOOD, 'bbma': {**GOOD['bbma'], 'skip_late_atr': off}})['bbma'])
+        self.assertNotIn('skip_late_atr', ss.validate(GOOD)['bbma'])
+        self.assertNotIn('skip_late_atr', ss.defaults()['bbma'])
+        for bad in (0.5, 11, '3', True):
+            with self.assertRaises(ValueError):
+                ss.validate({**GOOD, 'bbma': {**GOOD['bbma'], 'skip_late_atr': bad}})
+
+    def test_live_bbma_agent_mirrors_skip_if_late(self):
+        from live_test_bbma import LiveBBMA, dashboard_settings
+        off = LiveBBMA.from_live_config({}, 'CSA_REENTRY', dashboard_settings(self.store, {}))
+        self.assertNotIn('skip_late_atr', off.config)
+        self.assertNotIn('skip_late_atr', off.analysis_config(.01))
+        cur = ss.load(self.store, {}); cur['bbma']['skip_late_atr'] = 3; ss.save(self.store, cur)
+        on = LiveBBMA.from_live_config({}, 'CSA_REENTRY', dashboard_settings(self.store, {}))
+        self.assertEqual(on.analysis_config(.01)['skip_late_atr'], 3.0)
+        self.assertTrue(on.label().endswith(' · skip late 3 ATR'))
+        self.assertNotEqual(on.config_id, off.config_id)
+
     def test_dashboard_endpoint_saves_and_rejects(self):
         server = build_server(self.store, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()

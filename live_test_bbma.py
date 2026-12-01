@@ -110,7 +110,8 @@ def dashboard_settings(store, cfg) -> dict:
     orb = s['orb']
     return dict(
         management=management,
-        bbma=dict(tp_mode=tp_mode, structural_runner=bool(tp_mode == 'structural' and t['partial_enabled'])),
+        bbma=dict(tp_mode=tp_mode, structural_runner=bool(tp_mode == 'structural' and t['partial_enabled']),
+                  **({'skip_late_atr': float(s['bbma']['skip_late_atr'])} if s['bbma'].get('skip_late_atr') else {})),
         confluence=dict(min_score=int(s['confluence']['min_score']),
                         **({'skip_extended_r': float(s['confluence']['skip_extended_r'])}
                            if s['confluence'].get('skip_extended_r') else {})),
@@ -154,7 +155,8 @@ class LiveBBMA:
                     **(s.get('bbma') or {}), **(s.get('management') or {}), 'setup': setup})
 
     def label(self):
-        return f"BBMA live · {SETUP_LABELS[self.config['setup']]}"
+        late = self.config.get('skip_late_atr')
+        return f"BBMA live · {SETUP_LABELS[self.config['setup']]}" + (f" · skip late {late:g} ATR" if late else '')
 
     def _emit(self, state, event, **kw):
         state.setdefault('_emit', []).append(dict(event=event, **kw))
@@ -166,6 +168,8 @@ class LiveBBMA:
                    _allowed_setups=[] if setup == 'MHV_REVERSAL' else [setup],
                    _tick_size=tick_size, _bbma_tp_mode=c['tp_mode'],
                    _structural_partial=bool(c['structural_runner']), _minimum_stop_distance=0.0)
+        if c.get('skip_late_atr'):               # live "skip if late in trend" (absent = off, as before 1 Dec 2026)
+            cfg['skip_late_atr'] = c['skip_late_atr']
         return cfg
 
     def _tick_size(self, market, symbol, point):
@@ -205,6 +209,13 @@ class LiveBBMA:
         result = assess(h1, m15, m5, quote.bid, quote.ask, point, quote.digits,
                         self.analysis_config(self._tick_size(market, symbol, point)))
         plan = result.get('entry_plan')
+        sk = result.get('skipped')
+        if sk and not plan and result.get('setup'):
+            sid = f"{result['setup']['type']}:{result['setup']['bar_time']}"
+            if sid != state.get('last_skip'):            # log each skipped setup once
+                state['last_skip'] = sid
+                self._emit(state, 'SKIP', reason=sk['reason'], detail=sk['detail'], symbol=symbol,
+                           side=result['setup']['side'], epoch=now, setup=result['setup']['type'])
         if not plan or plan['id'] == state.get('last_plan'):
             return None
         state['last_plan'] = plan['id']

@@ -2,7 +2,9 @@
 
 Stored in the dashboard database (meta key 'strategy_settings') and read by the bot every
 cycle, so changes apply without a restart. Defaults come from config.json until the first save.
-BBMA: CSA re-entry, Momentum re-entry, MHV reversal (experimental).
+BBMA: CSA re-entry, Momentum re-entry, MHV reversal (experimental), and optional `skip_late_atr`
+(off when absent; 1-10): skip an entry when the last closed H1 candle is more than that many H1 ATRs
+beyond the H1 EMA50 in the trade's direction (bbma_bot.late_in_trend). Added 1 Dec 2026.
 Confluence: minimum five-factor score (H4 trend direction is always required), with an
 optional score per pair (`pair_scores`) that overrides the default for that pair, and
 `skip_extended_r` (default 1.5, 0 = off): skip a signal when price already moved more than that many
@@ -82,10 +84,16 @@ def validate(values) -> dict:
         raise ValueError('Expected bbma, confluence and orb settings')
     bbma, conf, orb = values['bbma'], values['confluence'], values['orb']
     orb = validate_orb(orb)
+    late = bbma.get('skip_late_atr', 0) if isinstance(bbma, dict) else 0
+    if isinstance(bbma, dict):
+        bbma = {k: v for k, v in bbma.items() if k != 'skip_late_atr'}
     if not isinstance(bbma, dict) or set(bbma) != set(BBMA_SETUPS) or not all(isinstance(v, bool) for v in bbma.values()):
         raise ValueError('BBMA setups must be true/false for: ' + ', '.join(BBMA_SETUPS))
     if not any(bbma.values()):
         raise ValueError('Keep at least one BBMA setup on (or turn BBMA off per pair in Pairs on / off)')
+    late = 0.0 if late in (None, 0) else _number(late, 1.0, 10.0, 'BBMA skip-if-late limit (ATR)')
+    if late:                                     # stored only when on: off keeps the settings as before
+        bbma['skip_late_atr'] = late
     if not isinstance(conf, dict) or 'min_score' not in conf or not set(conf) <= {'min_score', 'pair_scores', 'skip_extended_r'} \
             or type(conf['min_score']) is not int or conf['min_score'] not in SCORES:
         raise ValueError('Confluence minimum score must be 3, 4 or 5')
@@ -135,4 +143,7 @@ def save(store, values) -> dict:
 def bbma_overrides(settings: dict) -> dict:
     """Extra keys for the BBMA analysis config: MHV switch and the allowed re-entry setup types."""
     b = settings['bbma']
-    return {'enable_mhv': b['mhv'], '_allowed_setups': [t for k, t in BBMA_SETUPS.items() if b[k]]}
+    out = {'enable_mhv': b['mhv'], '_allowed_setups': [t for k, t in BBMA_SETUPS.items() if b[k]]}
+    if b.get('skip_late_atr'):
+        out['skip_late_atr'] = float(b['skip_late_atr'])
+    return out

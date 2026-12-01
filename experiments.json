@@ -1,0 +1,22 @@
+[
+ {"name": "IFVG XAUUSD fixed 200-point stop",
+  "start": "2026-12-01", "review": "2026-12-22",
+  "change": "Promoted agent Inverse FVG Retest XAUUSD: stop 200 points from the fill (was the zone edge, then 150), break-even at 1R, no trailing",
+  "success": "after >= 30 new trades: average >= +0.08R per trade and fewer 'Stop too tight / noise' losses (1-year tick backtest: +0.105R, max DD -68R)"},
+ {"name": "Confluence 4/5 on BTCUSD, ETHUSD, XAGUSD",
+  "start": "2026-12-01", "review": "2026-12-29",
+  "change": "Confluence minimum score 4/5 on BTCUSD, ETHUSD and XAGUSD (XAUUSD stays 3/5); 14 forex pairs off",
+  "success": "each pair's average R stays positive after >= 20 trades (1-year backtest at 4/5: XAG +43R, BTC +71R, ETH +28R)"},
+ {"name": "Confluence skip if extended 1.5R",
+  "start": "2026-12-01", "review": "2026-12-29",
+  "change": "Skip a Confluence signal when price already moved > 1.5 x the stop distance in the signal's direction in the last hour",
+  "success": "fewer 'Entered too early (chased)' Confluence losses; Live Test skip version not worse than the old one"},
+ {"name": "Momentum M5/M1 NY-only (Live Test)",
+  "start": "2026-12-01", "review": "2026-12-29",
+  "change": "Live Test variant 'Momentum M5/M1 EMA pullback · NY 13-21 UTC' beside the all-hours agent (simulation only)",
+  "success": "after >= 60 trades: average >= +0.08R and better than the all-hours agent over the same weeks (1-year tick backtest: +0.10R, all months positive)"},
+ {"name": "BBMA skip if late in trend (tested, NOT adopted)",
+  "start": "2026-12-01", "review": "2026-12-01",
+  "change": "Option exists in the BBMA popup but stays OFF. 1-year tick backtest on XAUUSD/XAUEUR/BTCUSD/ETHUSD: off +83R (951 trades, +0.087R/trade); 2.5 ATR +35R; 3 ATR +40R; 4 ATR +65R",
+  "success": "closed: the filter cut total R and did not raise average R; do not propose it again without new evidence"}
+]
