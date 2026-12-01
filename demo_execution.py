@@ -260,11 +260,17 @@ class DemoExecutor:
             self.max_positions=_controls['max_positions']  # dashboard setting, read per entry
         except Exception:pass  # keep the last valid cap
         if _controls is not None:
-            from trade_controls import in_trade_window,server_minute
-            windows=_controls.get('trade_windows') or {}
-            if not in_trade_window(windows,signal['strategy'],server_minute(now,self.cfg.get('tick_timestamp_offset_hours') or 0)):
-                win=windows.get(signal['strategy'],{})
-                self.reserve(signal,'SKIPPED_WINDOW',dict(base,note=f"Outside the {signal['strategy']} trade window ({win.get('start','?')}–{win.get('end','?')} MT5 server time). No new entry is opened; open positions keep running."))
+            from trade_controls import in_trade_window,server_minute,entry_window
+            pair_hours={}
+            if signal['strategy']=='CONFLUENCE':   # a Confluence pair's own hours replace the strategy window
+                try:
+                    from strategy_settings import load as load_strategy_settings
+                    pair_hours=load_strategy_settings(self.store,self.cfg)['confluence'].get('pair_hours') or {}
+                except Exception:pair_hours={}
+            win=entry_window(_controls.get('trade_windows') or {},signal['strategy'],signal['symbol'],pair_hours)
+            if not in_trade_window({'W':win} if win else {},'W',server_minute(now,self.cfg.get('tick_timestamp_offset_hours') or 0)):
+                whose=f"{signal['symbol']} Confluence hours" if signal['symbol'] in pair_hours else f"{signal['strategy']} trade window"
+                self.reserve(signal,'SKIPPED_WINDOW',dict(base,note=f"Outside the {whose} ({win.get('start','?')}–{win.get('end','?')} MT5 server time). No new entry is opened; open positions keep running."))
                 return
         until=policy.news_until(signal,now)
         def recheck():

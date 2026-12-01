@@ -86,10 +86,19 @@ async function setAgentLive(agentId,on){
 // Confluence score per pair: '' = follow the default score. Columns: Live Test forward + Quant backtest per score.
 function renderPairScores(s,st){
  const pairs=s?.meta?.strategies?.CONFLUENCE?.symbols||[],own=st.confluence.pair_scores||{},adv=settingsAdvice?.strategies?.CONFLUENCE?.pairs||{};
- $('st-pair-scores').innerHTML=pairs.length?pairs.map(p=>{const v=own[p]??'',a=adv[p],sug=a?.suggested;
+ const hrs=st.confluence.pair_hours||{},dis=demo?'disabled':'';
+ $('st-pair-scores').innerHTML=pairs.length?pairs.map(p=>{const v=own[p]??'',a=adv[p],sug=a?.suggested,h=hrs[p];
   const cells=[3,4,5].map(n=>`<td>${advPair(a?.scores?.[n])}</td>`).join('');
-  return `<tr class="${v?'own':''}"><td><b>${esc(p)}</b></td><td><select data-pair-score="${esc(p)}" aria-label="${esc(p)} Confluence minimum score" ${demo?'disabled':''}><option value="" ${v===''?'selected':''}>Default (${st.confluence.min_score}/5)</option>${[3,4,5].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}/5</option>`).join('')}</select></td>${cells}<td>${sug?`<span class="chip good">${sug}/5</span>${(v===''?st.confluence.min_score:v)===sug?' <span class="muted small">current</span>':` <button type="button" class="button use-btn" data-use-score="${esc(p)}" data-score="${sug}">Use</button>`}`:a?'<span class="chip">none positive</span>':'<span class="muted small">no data</span>'}</td></tr>`;}).join(''):'<tr><td colspan="6" class="small">Waiting for Confluence pairs.</td></tr>';
+  const hoursCell=`<td class="pair-hours" style="white-space:nowrap"><label><input type="checkbox" data-ph-on="${esc(p)}" ${h?'checked':''} ${dis} aria-label="${esc(p)} own Confluence hours"> own</label> <input type="time" data-ph-start="${esc(p)}" value="${esc(twServerToLocal(h?.start||'10:00'))}" ${dis} style="width:7.5em" aria-label="${esc(p)} hours from"> – <input type="time" data-ph-end="${esc(p)}" value="${esc(twServerToLocal(h?.end||'19:00'))}" ${dis} style="width:7.5em" aria-label="${esc(p)} hours to"></td>`;
+  return `<tr class="${v?'own':''}"><td><b>${esc(p)}</b></td><td><select data-pair-score="${esc(p)}" aria-label="${esc(p)} Confluence minimum score" ${demo?'disabled':''}><option value="" ${v===''?'selected':''}>Default (${st.confluence.min_score}/5)</option>${[3,4,5].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}/5</option>`).join('')}</select></td>${cells}<td>${sug?`<span class="chip good">${sug}/5</span>${(v===''?st.confluence.min_score:v)===sug?' <span class="muted small">current</span>':` <button type="button" class="button use-btn" data-use-score="${esc(p)}" data-score="${sug}">Use</button>`}`:a?'<span class="chip">none positive</span>':'<span class="muted small">no data</span>'}</td>${hoursCell}</tr>`;}).join(''):'<tr><td colspan="7" class="small">Waiting for Confluence pairs.</td></tr>';
+ const z=$('st-pair-hours-zone');if(z)z.textContent=twZoneLabel();
 }
+// A Confluence pair's own entry hours (shown in PC time, stored in MT5 server time); ticked = own hours.
+function readPairHours(){
+ return Object.fromEntries([...document.querySelectorAll('[data-ph-on]')].filter(el=>el.checked).map(el=>{const p=el.dataset.phOn;
+  return [p,{start:twLocalToServer(document.querySelector(`[data-ph-start="${CSS.escape(p)}"]`)?.value||'00:00'),end:twLocalToServer(document.querySelector(`[data-ph-end="${CSS.escape(p)}"]`)?.value||'00:00')}];}));
+}
+function pairHoursText(h){return h?`${twServerToLocal(h.start)}–${twServerToLocal(h.end)}`:'Confluence window';}
 function readPairScores(){
  return Object.fromEntries([...document.querySelectorAll('[data-pair-score]')].filter(el=>el.value!=='').map(el=>[el.dataset.pairScore,Number(el.value)]));
 }
@@ -116,7 +125,7 @@ function strategySettingsBody(){
  const score=Number(document.querySelector('[name=st-score]:checked')?.value||4);
  const skip=$('st-skip-ext').checked?Number($('st-skip-ext-r').value):0;
  const late=$('st-skip-late').checked?Number($('st-skip-late-atr').value):0;
- return {bbma:{csa_reentry:$('st-csa').checked,momentum_reentry:$('st-mom').checked,mhv:$('st-mhv').checked,...(late>0?{skip_late_atr:late}:{})},confluence:{min_score:score,pair_scores:Object.fromEntries(Object.entries(readPairScores()).filter(([,v])=>v!==score)),skip_extended_r:skip},orb:readOrbControls()};
+ return {bbma:{csa_reentry:$('st-csa').checked,momentum_reentry:$('st-mom').checked,mhv:$('st-mhv').checked,...(late>0?{skip_late_atr:late}:{})},confluence:{min_score:score,pair_scores:Object.fromEntries(Object.entries(readPairScores()).filter(([,v])=>v!==score)),skip_extended_r:skip,...(()=>{const h=readPairHours();return Object.keys(h).length?{pair_hours:h}:{};})()},orb:readOrbControls()};
 }
 function strategySettingsChanges(body){
  const cur=strategySettings(data),names={csa_reentry:'CSA re-entry',momentum_reentry:'Momentum re-entry',mhv:'MHV reversal'},changes=[],score=body.confluence.min_score;
@@ -126,6 +135,8 @@ function strategySettingsChanges(body){
  if(cur.confluence.min_score!==score)changes.push(`• Confluence minimum score: ${cur.confluence.min_score}/5 → ${score}/5`);
  const skOld=skipExtR(cur),skNew=body.confluence.skip_extended_r,skTxt=v=>v>0?`skip if moved > ${v}R in the last hour`:'OFF';
  if(skOld!==skNew)changes.push(`• Confluence skip if extended: ${skTxt(skOld)} → ${skTxt(skNew)}`);
+ const hOld=cur.confluence.pair_hours||{},hNew=body.confluence.pair_hours||{};
+ for(const p of [...new Set([...Object.keys(hOld),...Object.keys(hNew)])].sort())if(JSON.stringify(hOld[p]||null)!==JSON.stringify(hNew[p]||null))changes.push(`• Confluence ${p} hours (your PC time): ${pairHoursText(hOld[p])} → ${pairHoursText(hNew[p])}`);
  const was=cur.confluence.pair_scores||{},now_=body.confluence.pair_scores;
  for(const p of [...new Set([...Object.keys(was),...Object.keys(now_)])].sort())if(was[p]!==now_[p])changes.push(`• Confluence ${p}: ${was[p]?was[p]+'/5':'default'} → ${now_[p]?now_[p]+'/5':'default ('+score+'/5)'}`);
  changes.push(...orbChanges(cur.orb,body.orb));

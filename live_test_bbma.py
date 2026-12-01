@@ -116,6 +116,7 @@ def dashboard_settings(store, cfg) -> dict:
                         **({'skip_extended_r': float(s['confluence']['skip_extended_r'])}
                            if s['confluence'].get('skip_extended_r') else {})),
         confluence_pairs=dict(s['confluence'].get('pair_scores') or {}),
+        confluence_pair_hours=dict(s['confluence'].get('pair_hours') or {}),
         orb=dict(skip_weekdays=list(orb['skip_weekdays']), skip_months=list(orb['skip_months']),
                  signals_per_day=int(orb['signals_per_day']), sl_multiplier=float(orb['sl_multiplier']),
                  buy_sl_buffer_points=int(orb['buy_sl_buffer_points']),

@@ -37,6 +37,24 @@ def in_trade_window(windows,strategy,minute_of_day):
     if start<end:return start<=minute_of_day<end
     return minute_of_day>=start or minute_of_day<end  # window wraps past midnight
 
+def validate_pair_hours(hours):
+    """Per-pair entry hours {symbol: {'start','end'}} (HH:MM, MT5 server time; start != end). A pair listed
+    here uses these hours INSTEAD of its strategy's trade window (Confluence pairs, Settings popup)."""
+    if not isinstance(hours,dict) or len(hours)>60:raise ValueError('Invalid pair hours')
+    clean={}
+    for sym,win in hours.items():
+        if not isinstance(sym,str) or not re.fullmatch(r'[A-Za-z0-9._#+-]{1,32}',sym):raise ValueError('Invalid pair for hours')
+        if not isinstance(win,dict) or set(win)-{'start','end'}:raise ValueError('Pair hours need start and end')
+        start,end=_hhmm(win.get('start')),_hhmm(win.get('end'))
+        if start==end:raise ValueError(f'{sym}: From and To hours must differ')
+        clean[sym]={'start':_fmt_min(start),'end':_fmt_min(end)}
+    return dict(sorted(clean.items()))
+
+def entry_window(windows,strategy,symbol,pair_hours=None):
+    """The window that gates a NEW entry: the pair's own hours when set, else the strategy's window."""
+    own=(pair_hours or {}).get(symbol)
+    return dict(own,enabled=True) if own else (windows or {}).get(strategy)
+
 def server_minute(utc_epoch,offset_hours):
     """Minute-of-day on the broker wall clock for a UTC epoch (offset_hours = broker ahead of UTC)."""
     server=datetime.datetime.utcfromtimestamp(utc_epoch+float(offset_hours)*3600)

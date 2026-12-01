@@ -117,6 +117,37 @@ class WindowGate(unittest.TestCase):
         ex=self.arm({'BBMA':{'enabled':True,'start':'09:00','end':'10:00'}})
         with patch('trade_controls.server_minute',return_value=11*60):self.submit(ex,self.result())
         self.assertNotEqual(self.latest()['status'],'SKIPPED_WINDOW')
+    def own_hours(self,hours):
+        import strategy_settings as ss
+        cur=ss.load(self.store,self.cfg);cur['confluence']['pair_hours']=hours;ss.save(self.store,cur)
+    def test_pair_hours_replace_the_strategy_window(self):
+        ex=self.arm({'CONFLUENCE':{'enabled':True,'start':'09:00','end':'10:00'}})
+        self.own_hours({'AUDUSD':{'start':'10:00','end':'12:00'}})            # 11:00 is inside the pair's own hours
+        with patch('trade_controls.server_minute',return_value=11*60):self.submit(ex,self.result())
+        self.assertNotEqual(self.latest()['status'],'SKIPPED_WINDOW')
+    def test_entry_blocked_outside_pair_hours(self):
+        ex=self.arm({})
+        self.own_hours({'AUDUSD':{'start':'22:00','end':'03:00'}})            # crosses midnight
+        with patch('trade_controls.server_minute',return_value=11*60):self.submit(ex,self.result())
+        row=self.latest();self.assertEqual(row['status'],'SKIPPED_WINDOW');self.assertEqual(self.mt5.sent,[])
+        self.assertIn('AUDUSD Confluence hours',row['note'])
+    def test_other_pairs_hours_do_not_block(self):
+        ex=self.arm({})
+        self.own_hours({'XAUUSD':{'start':'22:00','end':'03:00'}})
+        with patch('trade_controls.server_minute',return_value=11*60):self.submit(ex,self.result())
+        self.assertNotEqual(self.latest()['status'],'SKIPPED_WINDOW')
+
+class PairHours(unittest.TestCase):
+    def test_validate_and_pick(self):
+        from trade_controls import validate_pair_hours,entry_window
+        self.assertEqual(validate_pair_hours({'XAUUSD':{'start':'8:00'.zfill(5),'end':'17:00'}}),{'XAUUSD':{'start':'08:00','end':'17:00'}})
+        for bad in ({'XAUUSD':{'start':'08:00','end':'08:00'}},{'XAUUSD':{'start':'8:00','end':'17:00'}},
+                    {'XAU USD':{'start':'08:00','end':'17:00'}},{'XAUUSD':{'start':'08:00'}},'x'):
+            with self.assertRaises(ValueError):validate_pair_hours(bad)
+        w={'CONFLUENCE':{'enabled':True,'start':'09:00','end':'10:00'}}
+        self.assertEqual(entry_window(w,'CONFLUENCE','EURUSD',{'XAUUSD':{'start':'08:00','end':'17:00'}}),w['CONFLUENCE'])
+        self.assertEqual(entry_window(w,'CONFLUENCE','XAUUSD',{'XAUUSD':{'start':'08:00','end':'17:00'}}),
+                         {'start':'08:00','end':'17:00','enabled':True})
 
 class ManagedBroker(FakeMT5):
     TRADE_ACTION_SLTP=6

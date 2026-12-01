@@ -62,6 +62,30 @@ class Confluence(unittest.TestCase):
             self.assertNotIn('skip',off.label())
         self.assertNotIn('skip_extended_r',ConfluenceScore.for_score(CFG,3).config)  # score test agents unchanged
 
+    def test_live_test_agent_follows_the_pairs_own_hours(self):
+        from dashboard_store import Store
+        from live_test_bbma import dashboard_settings
+        from live_test_confluence import LiveConfluence
+        import strategy_settings as ss
+        cfg = dict(CFG, tick_timestamp_offset_hours=2)
+        with tempfile.TemporaryDirectory() as d:
+            store = Store(Path(d)/'db.sqlite3')
+            before = LiveConfluence.from_live_config(cfg, dashboard_settings(store, cfg), 'XAUUSD')
+            self.assertNotIn('entry_hours_utc', before.config)                     # no own hours = all hours, same id
+            cur = ss.load(store, cfg); cur['confluence']['pair_hours'] = {'XAUUSD': {'start': '10:00', 'end': '19:00'}}
+            ss.save(store, cur)
+            a = LiveConfluence.from_live_config(cfg, dashboard_settings(store, cfg), 'XAUUSD')
+            self.assertEqual(a.config['entry_hours_utc'], [8 * 60, 17 * 60])     # server UTC+2 -> 08:00-17:00 UTC
+            self.assertIn('hours 08:00-17:00 UTC', a.label())
+            self.assertNotEqual(a.config_id, before.config_id)
+            other = LiveConfluence.from_live_config(cfg, dashboard_settings(store, cfg), 'EURUSD')
+            self.assertNotIn('entry_hours_utc', other.config)
+        day = 86400 * 20000
+        self.assertTrue(a._in_hours(day + 9 * 3600)); self.assertFalse(a._in_hours(day + 18 * 3600))
+        wrap = LiveConfluence({'entry_hours_utc': [22 * 60, 3 * 60]})
+        self.assertTrue(wrap._in_hours(day + 23 * 3600)); self.assertTrue(wrap._in_hours(day + 2 * 3600))
+        self.assertFalse(wrap._in_hours(day + 12 * 3600))
+
     def test_quant_skips_superseded_live_versions(self):
         from dashboard_store import Store
         from live_test import LiveTestEngine, CURRENT_KEY

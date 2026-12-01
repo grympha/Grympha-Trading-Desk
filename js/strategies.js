@@ -230,6 +230,8 @@ async function saveStrategy(){
  if(core){
   const body=strategySettingsBody();
   if(!body.bbma.csa_reentry&&!body.bbma.momentum_reentry&&!body.bbma.mhv){showTab('bbma-setups');$('sd-message').textContent='Keep at least one BBMA setup on (or switch BBMA pairs off in Pairs & lot).';return;}
+  const badHours=Object.entries(body.confluence.pair_hours||{}).find(([,h])=>h.start===h.end);
+  if(badHours){showTab('conf-pairs');$('sd-message').textContent=`${badHours[0]}: own hours From and To must differ (or untick "own").`;return;}
   const ch=strategySettingsChanges(body);
   if(ch.length){changes.push(...ch);posts.push(['api/strategy-settings',body]);}
   if(id==='BBMA'){const mode=$('bbma-tp-mode').value,cur=s.meta.bbma_tp_mode||'existing';if(mode!==cur){changes.push(`• BBMA take-profit mode: ${cur} → ${mode}`);posts.push(['api/bbma-tp-mode',{mode}]);}}

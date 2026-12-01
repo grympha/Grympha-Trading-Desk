@@ -57,11 +57,26 @@ class LiveConfluence:
         own = (s.get('confluence_pairs') or {}).get(symbol)
         if own is not None:
             extra['min_score'] = int(own)
+        hours = (s.get('confluence_pair_hours') or {}).get(symbol)
+        if hours:   # the pair's own entry hours (MT5 server time) as UTC minutes; absent = all hours, as before
+            off = int(round(float((cfg or {}).get('tick_timestamp_offset_hours') or 0) * 60))
+            to_utc = lambda t: (int(t[:2]) * 60 + int(t[3:5]) - off) % 1440
+            extra['entry_hours_utc'] = [to_utc(hours['start']), to_utc(hours['end'])]
         return cls(extra)
 
     def label(self):
-        skip = self.config.get('skip_extended_r')
-        return f"Confluence live · score {self.config['min_score']}/5+" + (f" · skip {skip:g}R" if skip else '')
+        skip, hours = self.config.get('skip_extended_r'), self.config.get('entry_hours_utc')
+        fmt = lambda m: f'{m // 60:02d}:{m % 60:02d}'
+        return (f"Confluence live · score {self.config['min_score']}/5+" + (f" · skip {skip:g}R" if skip else '')
+                + (f" · hours {fmt(hours[0])}-{fmt(hours[1])} UTC" if hours else ''))
+
+    def _in_hours(self, now):
+        hours = self.config.get('entry_hours_utc')
+        if not hours:
+            return True
+        m = int(now // 60) % 1440
+        a, b = hours
+        return a <= m < b if a < b else (m >= a or m < b)
 
 
     def _emit(self, state, event, **kw):
@@ -94,6 +109,9 @@ class LiveConfluence:
         side = plan['side']
         log = dict(signal_id=f"{symbol}:{plan['id']}", symbol=symbol, side=side, epoch=now,
                    setup=f"CONFLUENCE_{result['score']}of5")
+        if not self._in_hours(now):              # the pair's own Confluence hours (as live)
+            self._emit(state, 'SKIP', reason='OUTSIDE_PAIR_HOURS', **log)
+            return None
         fill = quote.ask if side == 'BUY' else quote.bid
         sl, tp1, tp2 = plan['stop_loss'], plan['tp1'], plan['tp2']
         risk = abs(fill - sl)
