@@ -151,6 +151,51 @@ class TradingHours(unittest.TestCase):
         self.assertNotIn('custom', la.open_positions[0]['dashboard_management'])
 
 
+class FixedStop(unittest.TestCase):
+    """A promoted agent's fixed stop (points from the fill) replaces its own stop on NEW entries."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(Path(tmp.name) / 'db.sqlite3')
+        with self.store.connect() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('trade_controls',?)", (json.dumps(DASH),))
+
+    def entry(self, sig, override={'stop_points': 150}, promoted=True):
+        eng = LiveTestEngine(self.store, rules_cfg=OFF, management=am.planner(self.store, {}))
+        la = eng.register(Stub(), 'XAUUSD', 'RUNNING')
+        if promoted:
+            with self.store.connect() as db:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('agent_execution',?)",
+                           (json.dumps({la.id: dict(label='Stub', symbol='XAUUSD')}),))
+        am.save_override(self.store, la.id, override)
+        m = Market('XAUUSD')                                 # point 0.01: 150 points = 1.50
+        m.set(99.9, 100.0, WED); la.state['next'] = sig
+        eng._run_agent(la, m, WED)
+        return la
+
+    def test_buy_stop_150_points_below_the_ask(self):
+        pos = self.entry(signal(sl=95.0, tp=120.0)).open_positions[0]
+        self.assertEqual((pos['initial_sl'], pos['stop'], round(pos['risk'], 6)), (98.5, 98.5, 1.5))
+        self.assertEqual((pos['agent_stop_loss'], pos['fixed_stop_points']), (95.0, 150.0))
+
+    def test_sell_stop_150_points_above_the_bid(self):
+        pos = self.entry(signal(side='SELL', sl=105.0, tp=80.0)).open_positions[0]
+        self.assertEqual(pos['initial_sl'], 101.4)
+
+    def test_target_under_1r_with_the_fixed_stop_is_skipped(self):
+        la = self.entry(signal(sl=95.0, tp=101.0))          # 1.0 away < 1.5 stop
+        self.assertEqual(la.open_positions, [])
+
+    def test_break_even_is_measured_on_the_fixed_stop(self):
+        pos = self.entry(signal(sl=95.0, tp=120.0), {'stop_points': 150, 'breakeven_r': 1.0, 'trailing': False}).open_positions[0]
+        self.assertEqual((pos['initial_sl'], pos['mgmt_be_trigger_r']), (98.5, 1.0))
+
+    def test_agent_not_trading_live_keeps_its_own_stop(self):
+        pos = self.entry(signal(sl=95.0, tp=120.0), promoted=False).open_positions[0]
+        self.assertEqual(pos['initial_sl'], 95.0)
+        self.assertNotIn('fixed_stop_points', pos)
+
+
 class Overrides(unittest.TestCase):
     def test_fields_and_validation(self):
         f = am.position_fields(DASH, dict(side='BUY', entry_price=100.0, risk=5.0), {'breakeven_r': 1.0, 'trailing': False})
@@ -160,7 +205,8 @@ class Overrides(unittest.TestCase):
         self.assertNotIn('mgmt_be_trigger_r', f)
         self.assertEqual(f['mgmt_trail_activation_r'], 1.0)
         for bad in ({'breakeven_r': 0, 'trailing': False}, {'breakeven_r': 25, 'trailing': False},
-                    {'breakeven_r': 1, 'trailing': 'no'}, {'tp': 1}, 'x'):
+                    {'breakeven_r': 1, 'trailing': 'no'}, {'tp': 1}, 'x',
+                    {'stop_points': 0}, {'stop_points': True}, {'stop_points': '150'}, {'stop_points': float('nan')}):
             with self.assertRaises(ValueError):
                 am.validate_override(bad)
 
@@ -172,6 +218,8 @@ class Overrides(unittest.TestCase):
             am.save_override(store, 'NOPE|XAUUSD|1', {'breakeven_r': 1.0, 'trailing': False})
         am.save_override(store, aid, {'breakeven_r': 1.0, 'trailing': False})
         self.assertEqual(am.load_overrides(store), {aid: {'breakeven_r': 1.0, 'trailing': False}})
+        am.save_override(store, aid, {'breakeven_r': 1.0, 'trailing': False, 'stop_points': 150})
+        self.assertEqual(am.load_overrides(store)[aid]['stop_points'], 150.0)
         am.save_override(store, aid, None)
         self.assertEqual(am.load_overrides(store), {})
 

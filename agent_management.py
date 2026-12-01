@@ -22,6 +22,9 @@ Per-agent settings (meta `agent_management`, set in the agent's Settings popup),
   * 'window' {'enabled','start','end'} (HH:MM, MT5 server time, like the strategies' trade windows):
     no NEW simulated entry outside it (SKIP OUTSIDE_TRADE_WINDOW), so no live entry either; open
     trades are not affected.
+  * 'stop_points' (MT5 points): a fixed stop that distance from the fill replaces the agent's own stop
+    on NEW entries (simulation, so also the live trade, which copies the simulated stop). R is measured
+    on that stop. A trade whose own target is then less than 1R away is skipped (RR_TOO_LOW_FIXED_STOP).
 """
 from __future__ import annotations
 
@@ -35,9 +38,14 @@ KEY = 'agent_management'
 
 
 def validate_override(value) -> dict:
-    if not isinstance(value, dict) or not value or set(value) - {'breakeven_r', 'trailing', 'window'}:
-        raise ValueError('Expected breakeven_r / trailing and/or window')
+    if not isinstance(value, dict) or not value or set(value) - {'breakeven_r', 'trailing', 'window', 'stop_points'}:
+        raise ValueError('Expected breakeven_r / trailing, window and/or stop_points')
     out = {}
+    if 'stop_points' in value:
+        sp = value['stop_points']
+        if isinstance(sp, bool) or not isinstance(sp, (int, float)) or not math.isfinite(sp) or not 1 <= sp <= 1_000_000:
+            raise ValueError('Fixed stop must be 1 to 1,000,000 points')
+        out['stop_points'] = float(sp)
     if 'breakeven_r' in value or 'trailing' in value:
         be = value.get('breakeven_r')
         if be is not None:
@@ -158,5 +166,33 @@ def planner(store, cfg):
             return None
         return None
 
+    def entry_signal(agent_id, signal, quote):
+        """(signal, block): the signal with a promoted agent's fixed stop applied, and a (reason, detail)
+        SKIP when that stop leaves the target under 1R. Unchanged (signal, None) otherwise."""
+        try:
+            if agent_id not in agent_execution.load(store):
+                return signal, None
+            pts = (load_overrides(store).get(agent_id) or {}).get('stop_points')
+            return (apply_fixed_stop(signal, quote, pts) if pts else (signal, None))
+        except Exception:
+            return signal, None
+
     plan.entry_block = entry_block
+    plan.entry_signal = entry_signal
     return plan
+
+
+def apply_fixed_stop(signal, quote, points):
+    """Replace the signal's stop with one `points` MT5 points from the fill (BUY Ask / SELL Bid, or the
+    agent's own entry_price). Returns (signal, block)."""
+    buy = signal['side'] == 'BUY'
+    sign = 1 if buy else -1
+    entry = float(signal.get('entry_price') or (quote.ask if buy else quote.bid))
+    dist = float(points) * quote.point
+    sl = round(entry - sign * dist, quote.digits)
+    tp = signal.get('initial_tp')
+    if tp is not None and sign * (float(tp) - entry) < dist:
+        return signal, ('RR_TOO_LOW_FIXED_STOP',
+                        f'target {sign * (float(tp) - entry) / dist:.2f}R away with the fixed {points:g}-point stop')
+    extra = dict(signal.get('extra') or {}, fixed_stop_points=float(points), agent_stop_loss=signal['initial_sl'])
+    return dict(signal, initial_sl=sl, extra=extra), None

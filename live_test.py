@@ -1205,8 +1205,12 @@ class LiveTestEngine:
                 la.state['_eval_note'] = str(exc)
             # The agent still evaluates every cycle (its own state stays in step); a signal the live
             # account could not take is logged as SKIP instead of becoming a simulated trade.
+            adjust = getattr(getattr(self, 'management', None), 'entry_signal', None)
+            stop_block = None
+            if signal and adjust:                       # a promoted agent's own fixed stop (as live)
+                signal, stop_block = adjust(la.id, signal, q)
             block = (('WEEKEND_RULE', 'Friday close: no new entries until the market reopens') if weekend
-                     else self._live_entry_block(signal, q)) if signal else None
+                     else stop_block or self._live_entry_block(signal, q)) if signal else None
             hours = getattr(getattr(self, 'management', None), 'entry_block', None)
             if signal and not block and hours:          # a promoted agent's own trading hours (as live)
                 block = hours(la.id, now)

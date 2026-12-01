@@ -132,9 +132,11 @@ function renderAgentInfo(id){
 const agentEntry=id=>(data?.meta?.agent_management||{})[id]||null;
 const agentMgmt=id=>{const e=agentEntry(id);return e&&'trailing' in e?{breakeven_r:e.breakeven_r??null,trailing:!!e.trailing}:null;};
 const agentWindow=id=>agentEntry(id)?.window||null;
+const agentStop=id=>agentEntry(id)?.stop_points??null;
 function mgmtText(m){return m?`${m.breakeven_r?'break-even at '+m.breakeven_r+'R':'no break-even'} · ${m.trailing?'trailing':'no trailing'}`:'dashboard break-even / trailing';}
 function hoursText(w){return w?.enabled&&w.start!==w.end?`trading ${twServerToLocal(w.start)}–${twServerToLocal(w.end)}`:'24 hours';}
-function agentListNote(id){return [agentMgmt(id)&&mgmtText(agentMgmt(id)),agentWindow(id)?.enabled&&hoursText(agentWindow(id))].filter(Boolean).join(' · ');}
+function stopText(p){return p?`fixed ${p}-point stop`:"agent's own stop";}
+function agentListNote(id){return [agentMgmt(id)&&mgmtText(agentMgmt(id)),agentStop(id)&&stopText(agentStop(id)),agentWindow(id)?.enabled&&hoursText(agentWindow(id))].filter(Boolean).join(' · ');}
 function renderAgentHours(id){
  const w=agentWindow(id)||{enabled:false,start:'00:00',end:'00:00'};
  $('sd-hours-on').checked=!!w.enabled;$('sd-hours-start').value=twServerToLocal(w.start);$('sd-hours-end').value=twServerToLocal(w.end);
@@ -151,6 +153,7 @@ function renderAgentMgmt(id){
  for(const r of document.querySelectorAll('[name=sd-mgmt]')){r.checked=r.value===(m?'custom':'dashboard');r.disabled=demo;}
  $('sd-mgmt-be').value=m?.breakeven_r??'';$('sd-mgmt-trail').checked=!!m?.trailing;
  $('sd-mgmt-be').disabled=$('sd-mgmt-trail').disabled=demo||!m;
+ $('sd-stop-pts').value=agentStop(id)??'';$('sd-stop-pts').disabled=demo;
  $('sd-mgmt-note').textContent=`Dashboard now: trailing ${tc.trailing_enabled?`from ${tc.trailing_start_r}R, ${tc.trailing_distance_r}R behind`:'off'} · break-even offset ${tc.breakeven_offset_points??0} points. The simulation and the live trade both follow this; it applies to new entries.`;
 }
 function readAgentMgmt(){
@@ -245,11 +248,15 @@ async function saveStrategy(){
   if(m&&m.breakeven_r!=null&&!(m.breakeven_r>0&&m.breakeven_r<=20)){showTab('agent-exit');$('sd-message').textContent='Break-even must be above 0R and up to 20R (blank = none).';return;}
   const w=readAgentWindow(),curW=agentWindow(id);
   if(w&&w.enabled&&w.start===w.end){showTab('agent-hours');$('sd-message').textContent='Trading hours: From and To must differ (or switch the hours OFF).';return;}
+  const sv=$('sd-stop-pts').value.trim(),stop=sv===''?null:Number(sv),curStop=agentStop(id);
+  if(stop!==null&&!(Number.isFinite(stop)&&stop>=1&&stop<=1000000)){showTab('agent-exit');$('sd-message').textContent='Fixed stop must be 1 to 1,000,000 points (blank = the agent\'s own stop).';return;}
   const exitsChanged=JSON.stringify(m)!==JSON.stringify(cur),hoursChanged=JSON.stringify(w)!==JSON.stringify(curW&&{enabled:curW.enabled,start:curW.start,end:curW.end});
+  const stopChanged=Number(stop||0)!==Number(curStop||0);
   if(exitsChanged)changes.push(`• Break-even / trailing: ${mgmtText(cur)} → ${mgmtText(m)}`);
+  if(stopChanged)changes.push(`• Stop loss: ${stopText(curStop)} → ${stopText(stop)}`);
   if(hoursChanged)changes.push(`• Trading hours: ${hoursText(curW)} → ${hoursText(w)}`);
-  if(exitsChanged||hoursChanged){
-   const body={...(m||{}),...(w?{window:w}:{})};
+  if(exitsChanged||hoursChanged||stopChanged){
+   const body={...(m||{}),...(w?{window:w}:{}),...(stop?{stop_points:stop}:{})};
    posts.push(['api/agent-management',{agent_id:id,management:Object.keys(body).length?body:null}]);
   }
  }
