@@ -27,5 +27,15 @@ class AgentTradeOnChart(unittest.TestCase):
         self.assertNotIn('d.strategy===agent.ledger', src)
 
 
+class ConfluencePopupRedraw(unittest.TestCase):
+    def test_redraw_keeps_pair_hours(self):
+        # 1 Dec 2026: the pair table is redrawn when suggestions load; that redraw dropped pair_hours,
+        # so a saved "own hours" tick looked unticked when the popup was reopened
+        src = (ROOT / 'js' / 'strategies.js').read_text(encoding='utf-8')
+        body = re.search(r'function currentDialogStrategySettings\(\)\{(.*?)\n\}', src, re.S).group(1)
+        self.assertIn('pair_hours', body)
+        self.assertIn('readPairHours()', body)
+
+
 if __name__ == '__main__':
     unittest.main()

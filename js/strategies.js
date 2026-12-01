@@ -93,11 +93,13 @@ function renderDialogAdvice(){
  if(sdCurrent==='CONFLUENCE')renderPairScores(data,currentDialogStrategySettings());
  renderDialogPairs(true);
 }
-// Confluence pair-score table keeps the popup's own (unsaved) default score and per-pair picks.
+// Confluence pair-score table keeps the popup's own (unsaved) default score, per-pair picks and own hours
+// when it is redrawn (e.g. after the suggestions load). Bug 1 Dec 2026: the redraw dropped pair_hours.
 function currentDialogStrategySettings(){
  const st=strategySettings(data),score=Number(document.querySelector('[name=st-score]:checked')?.value||st.confluence.min_score);
- const picks=readPairScores();
- return {...st,confluence:{min_score:score,pair_scores:document.querySelector('[data-pair-score]')?picks:st.confluence.pair_scores}};
+ const shown=!!document.querySelector('[data-pair-score]');
+ return {...st,confluence:{...st.confluence,min_score:score,pair_scores:shown?readPairScores():st.confluence.pair_scores,
+  pair_hours:shown?readPairHours():(st.confluence.pair_hours||{})}};
 }
 function renderDialogPairs(keepInputs){
  const s=data;if(!s||!sdCurrent)return;
