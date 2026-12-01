@@ -170,6 +170,19 @@ class VersionSync(Base):
         self.assertEqual({cid.split('|')[0] for cid in changed}, {'LIVE_CONFLUENCE'})
         self.assertEqual(len(changed), 4)                       # 2 new Confluence versions + 2 paused
 
+    def test_switching_back_to_an_existing_version_keeps_the_slot_running(self):
+        # 1 Dec 2026: going back to settings whose version already existed (paused) left the slot all paused
+        set_meta(self.store, 'trade_controls', LIVE_TODAY)
+        ensure_default_agents(self.eng, CFG)
+        self.start_all()
+        first = {la.id for la in self.live('RUNNING')}
+        set_meta(self.store, 'trade_controls', dict(LIVE_TODAY, breakeven_offset_points=20))
+        sync_live_strategy_agents(self.eng, CFG)                # new versions run, the first ones pause
+        set_meta(self.store, 'trade_controls', LIVE_TODAY)      # back to the first settings
+        sync_live_strategy_agents(self.eng, CFG)
+        self.assertEqual({la.id for la in self.live('RUNNING')}, first)
+        self.assertEqual(len(self.live('RUNNING')), 9)
+
     def test_a_paused_slot_stays_paused(self):
         set_meta(self.store, 'trade_controls', LIVE_TODAY)
         ensure_default_agents(self.eng, CFG)                    # all paused

@@ -1767,10 +1767,16 @@ def sync_live_strategy_agents(engine, cfg):
     current = [la for la in engine.agents.values() if la.agent.strategy_id in LIVE_STRATEGY_IDS]
     changed = []
     for aid, (agent, base) in wanted.items():
-        if aid in engine.agents:
-            continue
         slot = _live_slot(agent.strategy_id, base, agent.config)
         versions = [la for la in current if _live_slot(la.agent.strategy_id, la.base_symbol, la.agent.config) == slot]
+        if aid in engine.agents:
+            # Settings switched back to a version that already exists (paused earlier): it takes over the
+            # slot's running state, like a new version would (bug 1 Dec 2026: the slot was left all paused).
+            la = engine.agents[aid]
+            if la.status != 'RUNNING' and any(v.status == 'RUNNING' for v in versions if v.id not in wanted):
+                engine.set_status(aid, 'RUNNING')
+                changed.append(aid)
+            continue
         if versions:
             running = any(la.status == 'RUNNING' for la in versions)
         else:
