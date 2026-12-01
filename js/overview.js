@@ -191,8 +191,10 @@ function agentSymbolData(s,sym){
  return rows.find(x=>chartFrames(x)&&Object.keys(chartFrames(x)).length)||rows[0];
 }
 // The agent's newest live trade (ledger strategy AGENT:<hash>): active first, else the last one.
+// The server shows agent trades as strategy "LT · <label>" and keeps the ledger id in ledger_strategy.
+const isAgentLedger=(d,ledger)=>(d.ledger_strategy||d.strategy)===ledger;
 function agentTrade(s,agent){
- const rows=(s.demo_orders||[]).filter(d=>d.strategy===agent.ledger).sort((a,b)=>(b.created||0)-(a.created||0));
+ const rows=(s.demo_orders||[]).filter(d=>isAgentLedger(d,agent.ledger)).sort((a,b)=>(b.created||0)-(a.created||0));
  const active=new Set(['PRECHECK','SENDING','UNCERTAIN','SUBMITTED','PENDING','OPEN','OPEN_PARTIAL','CANCEL_UNCERTAIN','REVIEW_UNKNOWN']);
  return {active:rows.find(d=>active.has(d.status))||null,last:rows[0]||null};
 }
