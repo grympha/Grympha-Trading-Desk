@@ -11,8 +11,12 @@ replacing only two things:
     the dashboard database.
 Results are therefore the same R-based records as Live Test, available in minutes instead of weeks.
 
-Limits (shown in every report): fills come from M1 candles, not ticks; the spread is the M1
-candle's recorded spread (often the minimum of that minute), plus optional `extra_spread_points`;
+Tick mode (default for agents entering on M1/M5, `--ticks` / `--no-ticks` to force): the quotes are
+real MT5 ticks polled every 15 s like Live Test's cycle, because the four fixed quotes per minute
+mis-order fills and stops that sit inside one-minute ranges (1 Dec 2026 parity check vs Live Test).
+
+Limits (shown in every report): in M1 mode fills come from M1 candles, not ticks, and the spread is
+the M1 candle's recorded spread (often the minimum of that minute); plus optional `extra_spread_points`;
 history depth is whatever the terminal holds (Tools > Options > Charts > Max bars in chart).
 
 It never imports the executor and never calls an order API; a guard test enforces it.
@@ -43,6 +47,7 @@ ROOT = Path(__file__).resolve().parent
 DAY_SECONDS = 86400
 TF_SECONDS = {'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'D1': 86400}
 SAMPLE_OFFSETS = (1, 20, 40, 59)          # seconds into each M1 candle: open, extreme, extreme, close
+TICK_STEP_SECONDS = 15                    # tick mode: Live Test's poll interval
 WARMUP_BARS = {'M1': 600, 'M5': 2100, 'M15': 600, 'M30': 400, 'H1': 600, 'H4': 600, 'D1': 200}
 
 
@@ -151,6 +156,40 @@ class ReplayEngine(LiveTestEngine):
                     self._run_agent(la, market, t)
             if progress and time.time() - last_report > 5:
                 progress((k - i0) / max(1, i1 - i0))
+                last_report = time.time()
+        return {la.id: (self.closed_by_agent.get(la.id, []), la.open_positions) for la in las}
+
+    def replay_ticks(self, agents, market: HistoricalMarket, tick_parts, start, end, step=TICK_STEP_SECONDS,
+                     progress=None):
+        """Tick mode: poll real MT5 ticks every `step` seconds like Live Test's cycle (the quote is the last
+        tick at or before the poll). `tick_parts` yields [(epoch, bid, ask)] chunks in time order (one day
+        each, so a year of gold never sits in memory). No call while the last tick is over 60 s old
+        (closed market), the same as the M1 mode has no candle then. Returns the same as replay_many."""
+        self._closed_ids, self.closed_by_agent = set(), {}
+        las = [LiveAgent(a, market.symbol, 'RUNNING') for a in agents]
+        self.agents = {la.id: la for la in las}
+        parts, chunk, i, last = iter(tick_parts), [], 0, None
+        t = start
+        last_report = time.time()
+        while t < end:
+            while True:                                  # advance to the last tick <= t
+                if i < len(chunk) and chunk[i][0] <= t:
+                    last, i = chunk[i], i + 1
+                    continue
+                if i >= len(chunk):
+                    nxt = next(parts, None)
+                    if nxt is None:
+                        break
+                    chunk, i = nxt, 0
+                    continue
+                break
+            if last is not None and t - last[0] <= 60:
+                market.set_quote(last[1], last[2], last[0])
+                for la in las:
+                    self._run_agent(la, market, t)
+            t += step
+            if progress and time.time() - last_report > 5:
+                progress((t - start) / max(1.0, end - start))
                 last_report = time.time()
         return {la.id: (self.closed_by_agent.get(la.id, []), la.open_positions) for la in las}
 
@@ -318,8 +357,12 @@ def run_tick_agents(agents, symbol, start, end, cfg, mt5, extra_spread_points=0.
     return {a: (r['trades'], r['pos'], first) for a, r in runs.items()}
 
 
-def run(jobs, start, end, cfg, mt5, extra_spread_points=0.0, log=print, management=None):
-    """Backtest every (agent, symbol). History is loaded once per symbol and shared."""
+def run(jobs, start, end, cfg, mt5, extra_spread_points=0.0, log=print, management=None, ticks=None):
+    """Backtest every (agent, symbol). History is loaded once per symbol and shared.
+    Tick mode: quotes come from real MT5 ticks polled every 15 s (as Live Test) instead of four quotes
+    per M1 candle. Needed for agents whose entries / stops sit inside one-minute ranges (M1/M5 scalps):
+    the M1 mode's fixed open-low-high-close order mis-orders fills and stops there.
+    ticks: None = auto (M1/M5 agents in tick mode, see uses_ticks), True / False = force for all."""
     by_symbol = defaultdict(list)
     for agent, symbol in jobs:
         by_symbol[symbol].append(agent)
@@ -358,23 +401,49 @@ def run(jobs, start, end, cfg, mt5, extra_spread_points=0.0, log=print, manageme
             log(f'PROGRESS {done}/{total}')
             continue
         first = bars['M1'][0][0] if bars['M1'] else end
-        t0 = time.time()
-        market = HistoricalMarket(symbol, bars, point, digits, tick, extra_spread_points)
-        outcome = ReplayEngine(rules_cfg=cfg, management=management).replay_many(agents, market, max(start, first), end)
-        seconds = round((time.time() - t0) / max(1, len(agents)), 1)
-        for agent in agents:
-            trades, still_open = outcome[f"{agent.strategy_id}|{symbol}|{agent.config_id}"]
-            s = summarise(trades)
-            row = dict(strategy_id=agent.strategy_id, label=agent.label(), symbol=symbol,
-                       config_id=agent.config_id, setup=agent.config.get('setup', ''),
-                       start=max(start, first), end=end, open_at_end=len(still_open), stats=s,
-                       verdict=verdict(s), seconds=seconds, trades=trades)
-            results.append(row)
-            log(f"{symbol:11s} {agent.label()[:46]:46s} {s['trades']:4d} trades  "
-                f"net {s['net_r']:+7.2f}R  avg {s['avg_r'] if s['avg_r'] is not None else 0:+.3f}R  "
-                f"{row['verdict']}  ({row['seconds']}s)")
+        groups = ((True, [a for a in agents if uses_ticks(a, ticks)]),
+                  (False, [a for a in agents if not uses_ticks(a, ticks)]))
+        for by_tick, group in groups:
+            if not group:
+                continue
+            t0 = time.time()
+            market = HistoricalMarket(symbol, bars, point, digits, tick, extra_spread_points)
+            engine = ReplayEngine(rules_cfg=cfg, management=management)
+            try:
+                if by_tick:
+                    parts = load_ticks(mt5, symbol, max(start, first), end, cfg, extra_spread_points * point)
+                    outcome = engine.replay_ticks(group, market, parts, max(start, first), end)
+                else:
+                    outcome = engine.replay_many(group, market, max(start, first), end)
+            except Exception as exc:
+                log(f'{symbol}: skipped ({exc})')
+                continue
+            seconds = round((time.time() - t0) / max(1, len(group)), 1)
+            for agent in group:
+                trades, still_open = outcome[f"{agent.strategy_id}|{symbol}|{agent.config_id}"]
+                s = summarise(trades)
+                row = dict(strategy_id=agent.strategy_id, label=agent.label(), symbol=symbol,
+                           config_id=agent.config_id, setup=agent.config.get('setup', ''),
+                           start=max(start, first), end=end, open_at_end=len(still_open), stats=s,
+                           verdict=verdict(s), seconds=seconds, trades=trades, mode='ticks' if by_tick else 'm1')
+                results.append(row)
+                log(f"{symbol:11s} {agent.label()[:46]:46s} {s['trades']:4d} trades  "
+                    f"net {s['net_r']:+7.2f}R  avg {s['avg_r'] if s['avg_r'] is not None else 0:+.3f}R  "
+                    f"{row['verdict']}  ({row['seconds']}s{', MT5 ticks 15 s' if by_tick else ''})")
         log(f'PROGRESS {done}/{total}')
     return results
+
+
+FAST_TIMEFRAMES = ('M1', 'M5')
+
+
+def uses_ticks(agent, ticks=None) -> bool:
+    """ticks True/False forces the mode; None (auto) = tick mode for agents entering on M1/M5, whose
+    entries and stops sit inside one-minute ranges (the M1 mode mis-orders them: 1 Dec 2026 parity check
+    vs Live Test: Momentum M1 mode -43R vs Live Test +23.5R, tick mode +20.9R)."""
+    if ticks is not None:
+        return bool(ticks)
+    return getattr(agent, 'timeframe', None) in FAST_TIMEFRAMES
 
 
 # --------------------------------------------------------------------------- results store
@@ -528,6 +597,11 @@ def write_reports(results, folder: Path, start, end, extra_spread_points):
 
 
 def render_html(results, start, end, extra_spread_points):
+    modes = {r.get('mode', 'm1') for r in results}
+    tick_text = 'real MT5 ticks polled every 15 s (as Live Test), recorded bid/ask'
+    m1_text = 'MT5 M1 history (four quotes per minute), recorded M1 spread'
+    source = (tick_text if modes == {'ticks'} else m1_text if modes <= {'m1'} else
+              f'{tick_text} for M1/M5 agents ("Ticks" in the Data column), else {m1_text}')
     day = lambda e: datetime.fromtimestamp(e, timezone.utc).strftime('%d %b %Y')
     def f(v, d=2, pct=False):
         if v is None:
@@ -542,7 +616,8 @@ def render_html(results, start, end, extra_spread_points):
         rows.append(f"<tr><td>{html.escape(r['label'])}</td><td>{html.escape(r['symbol'])}</td><td>{s['trades']}</td>"
                     f"<td>{f(s['win_rate'], pct=True)}</td><td>{f(s['net_r'])}</td><td>{f(s['avg_r'], 3)}</td>"
                     f"<td>{f(s['profit_factor'])}</td><td>{f(s['max_dd_r'])}</td><td>{f(s.get('net_r_without_best'))}</td>"
-                    f"<td>{f(s['out_of_sample']['net_r'])}</td><td class='{cls}'>{html.escape(r['verdict'])}</td></tr>")
+                    f"<td>{f(s['out_of_sample']['net_r'])}</td><td class='{cls}'>{html.escape(r['verdict'])}</td>"
+                    f"<td>{'Ticks' if r.get('mode') == 'ticks' else 'M1'}</td></tr>")
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quant Agent report</title><style>
 :root{{color-scheme:dark;--bg:#0b1b17;--panel:#112822;--line:#24423b;--text:#e8f5f2;--muted:#89ada4;--gold:#ccae76;--good:#5ee0be;--bad:#f28c99}}
@@ -553,11 +628,10 @@ th,td{{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;whi
 td:first-child,th:first-child,td:nth-child(2),th:nth-child(2),td:last-child,th:last-child{{text-align:left}}
 .good{{color:var(--good)}}.bad{{color:var(--bad)}}.muted{{color:var(--muted)}}</style></head><body>
 <h1>Quant Agent backtest</h1>
-<p>{day(start)} – {day(end)} · {len(results)} agent × pair runs · simulated with the Live Test engine on MT5 M1 history (four quotes per minute),
-recorded M1 spread{f' + {extra_spread_points:g} points' if extra_spread_points else ''}. Valid trades only. "Without best" removes the single biggest win;
+<p>{day(start)} – {day(end)} · {len(results)} agent × pair runs · simulated with the Live Test engine on {source}{f' + {extra_spread_points:g} points' if extra_spread_points else ''}. Valid trades only. "Without best" removes the single biggest win;
 "Out-of-sample" is the last 30% of trades. Backtests are optimistic versus live — confirm in Live Test before switching anything on.</p>
 <div class="wrap"><table><thead><tr><th>Agent</th><th>Pair</th><th>Trades</th><th>Win</th><th>Net R</th><th>Avg R</th><th>PF</th>
-<th>Max DD R</th><th>Without best</th><th>Out-of-sample R</th><th>Verdict</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
+<th>Max DD R</th><th>Without best</th><th>Out-of-sample R</th><th>Verdict</th><th>Data</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
 </body></html>"""
 
 
@@ -577,6 +651,12 @@ def main(argv=None):
     p.add_argument('--symbols', help='comma-separated filter for --live/--all')
     p.add_argument('--days', type=float, default=30)
     p.add_argument('--extra-spread-points', type=float, default=0.0, help='added to every quote (stress test)')
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--ticks', dest='ticks', action='store_const', const=True, default=None,
+                      help='every agent on real MT5 ticks polled every 15 s (as Live Test). '
+                           'Default: automatic, tick mode only for agents entering on M1/M5')
+    mode.add_argument('--no-ticks', dest='ticks', action='store_const', const=False,
+                      help='every agent on four quotes per M1 candle (the older, faster mode)')
     a = p.parse_args(argv)
     try:
         sys.stdout.reconfigure(errors='replace')
@@ -602,10 +682,13 @@ def main(argv=None):
     if not mt5.initialize(**({'path': cfg['terminal_path']} if cfg.get('terminal_path') else {})):
         raise SystemExit('Cannot connect to MT5.')
     try:
-        print(f'Quant Agent: {len(jobs)} runs, {a.days:g} days. Read-only; no order is sent.', flush=True)
+        how = {True: 'all on MT5 ticks every 15 s', False: 'all on M1 candles',
+               None: 'M1/M5 agents on MT5 ticks every 15 s, the rest on M1 candles'}[a.ticks]
+        print(f'Quant Agent: {len(jobs)} runs, {a.days:g} days ({how}). '
+              'Read-only; no order is sent.', flush=True)
         from agent_management import planner      # promoted agents: dashboard break-even / trailing, as live
         results = run(jobs, start, end, cfg, mt5, a.extra_spread_points, log=lambda m: print(m, flush=True),
-                      management=planner(store, cfg))
+                      management=planner(store, cfg), ticks=a.ticks)
     finally:
         mt5.shutdown()
     for r in results:

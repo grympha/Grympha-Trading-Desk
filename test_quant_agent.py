@@ -116,6 +116,110 @@ class SameAsLiveTestEngine(unittest.TestCase):
         self.assertEqual([key(t) for t in replay_trades], [key(t) for t in live_trades])
 
 
+def ticks_from(m1, every=5, spread=0.002):
+    """Synthetic ticks: every `every` s, straight from each M1 candle's open to its close."""
+    out = []
+    for t, o, h, l, c, _ in m1:
+        for k in range(0, 60, every):
+            p = round(o + (c - o) * k / 60, 6)
+            out.append((t + k + 0.5, p, round(p + spread, 6)))
+    return out
+
+
+class OnceAt:
+    """BUY once at the first poll at/after `at`, with the given stop / target distance."""
+    strategy_id, version, needs_market, timeframe = 'TEST_ONCE', 'once@1', False, 'M1'
+
+    def __init__(self, at, sl, tp):
+        self.at, self.sl, self.tp = at, sl, tp
+        self.config = dict(max_gap_seconds=120, max_positions=1, at=at, sl=sl, tp=tp)
+        self.config_id = config_id(self.config)
+        self.calls = []
+
+    def label(self):
+        return 'Once'
+
+    def evaluate(self, now, quote, candles, point, state):
+        self.calls.append(now)
+        if now < self.at or state.get('done'):
+            return None
+        state['done'] = True
+        return dict(side='BUY', signal_reason='t', signal_time=now, trigger_price=quote.ask,
+                    initial_sl=round(quote.ask - self.sl, 3), initial_tp=round(quote.ask + self.tp, 3),
+                    session='t', timeframe='M1', entry_candle_end=None, config_snapshot={})
+
+
+class TickMode(unittest.TestCase):
+    """Quant tick mode: real ticks polled every 15 s, the Live Test cycle."""
+    def test_same_trades_as_the_live_engine_polling_the_same_ticks(self):
+        m1 = m1_bars(400)
+        ticks = ticks_from(m1)
+        start, end = T0 + 600, T0 + 330 * 60
+        parts = [ticks[i:i + 700] for i in range(0, len(ticks), 700)]         # chunk borders anywhere
+        out = qa.ReplayEngine().replay_ticks([EveryTenMinutes()], market(), iter(parts), start, end)
+        (replay_trades, _), = out.values()
+
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        eng = LiveTestEngine(Store(Path(tmp.name) / 'db.sqlite3'))
+        eng.register(EveryTenMinutes(), 'TESTPAIR', 'RUNNING')
+        m = market()
+        times = [x[0] for x in ticks]
+        import bisect
+        t = start
+        while t < end:
+            _, bid, ask = ticks[bisect.bisect_right(times, t) - 1]
+            m.set_quote(bid, ask, ticks[bisect.bisect_right(times, t) - 1][0])
+            eng.run(m, now=t)
+            t += 15
+        live = sorted(eng.trades(), key=lambda t: t['entry_time'])
+        key = lambda t: (t['entry_time'], t['entry_price'], t['exit_time'], t['exit_price'], t['exit_reason'])
+        self.assertGreater(len(replay_trades), 10)
+        self.assertEqual([key(t) for t in replay_trades], [key(t) for t in live])
+
+    def test_ticks_decide_which_of_stop_and_target_comes_first(self):
+        # one UP M1 candle 100.00 -> 100.05 whose real path goes UP first (target) and only then
+        # dips to the low (stop). The M1 mode assumes low-first on an up candle and stops out.
+        t1 = T0 + 1200
+        m1 = [b for b in m1_bars(30) if b[0] < t1] + [(t1, 100.0, 100.1, 99.9, 100.05, 0)]
+        m1 += [(t1 + 60 * (i + 1), 100.05, 100.06, 100.04, 100.05, 0) for i in range(5)]
+        bars = {'M1': m1}
+        mk = lambda: qa.HistoricalMarket('TESTPAIR', bars, point=0.001, digits=3)
+        ticks = [(t1 + 1, 100.0, 100.0), (t1 + 20, 100.1, 100.1), (t1 + 40, 99.9, 99.9),
+                 (t1 + 59, 100.05, 100.05)] + [(t1 + 60 * (i + 1) + 1, 100.05, 100.05) for i in range(5)]
+        agent = lambda: OnceAt(t1, sl=0.05, tp=0.05)
+        (tick_trades, _), = qa.ReplayEngine().replay_ticks([agent()], mk(), [ticks], t1, t1 + 300, step=5).values()
+        (m1_trades, _), = qa.ReplayEngine().replay_many([agent()], mk(), t1, t1 + 300).values()
+        self.assertEqual(tick_trades[0]['exit_reason'], 'TP')
+        self.assertEqual(m1_trades[0]['exit_reason'], 'SL')
+
+    def test_no_poll_while_the_last_tick_is_over_60_seconds_old(self):
+        m1 = m1_bars(200)
+        ticks = [x for x in ticks_from(m1) if not (T0 + 3600 <= x[0] < T0 + 7200)]   # an hour without ticks
+        a = OnceAt(10 ** 12, 1, 1)
+        qa.ReplayEngine().replay_ticks([a], market(), [ticks], T0 + 600, T0 + 3 * 3600)
+        self.assertFalse([t for t in a.calls if T0 + 3660 < t < T0 + 7200])
+        self.assertTrue([t for t in a.calls if t >= T0 + 7200])
+        self.assertTrue(all((t - T0) % 15 == 0 for t in a.calls))
+
+    def test_auto_mode_uses_ticks_for_m1_m5_agents_only(self):
+        fast, slow = EveryTenMinutes(), EveryTenMinutes()
+        slow.timeframe = 'M15'
+        self.assertTrue(qa.uses_ticks(fast))                      # M5 entry
+        self.assertFalse(qa.uses_ticks(slow))
+        self.assertTrue(qa.uses_ticks(slow, True))
+        self.assertFalse(qa.uses_ticks(fast, False))
+
+    def test_report_says_which_data_each_row_used(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        s = qa.summarise([])
+        row = lambda mode: dict(strategy_id='X', setup='', symbol='XAUUSD', label='X', config_id='c', stats=s,
+                                verdict='TOO FEW TRADES', trades=[], mode=mode)
+        text = qa.write_reports([row('ticks'), row('m1')], Path(tmp.name), T0, T0 + 86400, 0.0)[1].read_text(encoding='utf-8')
+        self.assertIn('real MT5 ticks polled every 15 s', text)
+        self.assertIn('<td>Ticks</td>', text)
+        self.assertIn('<td>M1</td>', text)
+
+
 class Statistics(unittest.TestCase):
     def trades(self, rs):
         return [dict(entry_time=T0 + i * 3600, pnl_r=r, data_quality_status=VALID) for i, r in enumerate(rs)]
