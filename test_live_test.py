@@ -102,7 +102,7 @@ class ReadOnlyGuard(unittest.TestCase):
                      'live_test_ifvg.py', 'live_test_momentum.py', 'live_test_advocate.py',
                      'live_test_amd.py', 'live_test_bbma.py', 'live_test_confluence.py',
                      'live_test_live_orb.py', 'quant_agent.py', 'signal_agent.py', 'market_scout.py',
-                     'quant_runner.py', 'home_view.py', 'live_test_trailflip.py', 'signal_calibration.py', 'live_test_snr.py', 'live_test_elliott.py', 'settings_advice.py', 'live_test_b6.py'):
+                     'quant_runner.py', 'home_view.py', 'signal_calibration.py', 'live_test_snr.py', 'live_test_elliott.py', 'settings_advice.py', 'live_test_b6.py'):
             code = self._code_only(name)
             for tok in self.FORBIDDEN:
                 self.assertNotIn(tok, code, f'{name} code must not reference {tok!r} (read-only Live Test)')
@@ -603,6 +603,23 @@ class CmsRegistration(unittest.TestCase):
         amd = {la.agent.config.get('model') for la in eng.agents.values()
                if la.agent.strategy_id == 'AMD_PO3'}
         self.assertEqual(amd, {'C1', 'A1', 'B1'})
+
+
+class TrailFlipRemoved(unittest.TestCase):
+    def test_any_trailflip_version_is_retired_and_never_built(self):
+        # TrailFlip was removed from the desk on 2 Dec 2026; old rows keep their trades but never run again
+        self.assertIsNone(build_agent('TRAILFLIP', {}))
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        store = Store(Path(tmp.name) / 'db.sqlite3')
+        eng = LiveTestEngine(store)
+        with store.connect() as db:
+            db.execute("INSERT INTO live_test_agents (id, strategy_id, symbol, config, status, state, updated) "
+                       "VALUES ('TRAILFLIP|XAUUSD|x', 'TRAILFLIP', 'XAUUSD', '{}', 'RUNNING', '{}', 0)")
+        ensure_default_agents(eng, {'symbols': ['XAUUSD']})
+        with store.connect() as db:
+            self.assertEqual(db.execute("SELECT status FROM live_test_agents WHERE id='TRAILFLIP|XAUUSD|x'").fetchone()[0],
+                             'REMOVED')
+        self.assertFalse([la for la in eng.agents.values() if la.agent.strategy_id == 'TRAILFLIP'])
 
 
 class AtrSizing(unittest.TestCase):
