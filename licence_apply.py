@@ -5,7 +5,9 @@ issued — setups, Confluence scores / own hours / skip filter, ORB rules, pairs
 break-even, trailing, BBMA TP mode and Auto Early Exit.
 User PC: `apply(store, cfg, strategies, desk)` writes them at every bot start (the User cannot change
 them in the dashboard). Strategies not in the licence trade nothing: all their pairs are switched off
-(and ORB trading is off). The User keeps their own lots, risk %, position cap and trading hours.
+(and ORB trading is off). The User keeps their own lots, risk %, position cap and trading hours, and the
+pairs on/off and Confluence score / own hours per pair they chose (meta licence_user_choices; until
+they choose, Admin's apply).
 To give a User new settings, Admin renews (re-issues) their licence.
 """
 from __future__ import annotations
@@ -54,13 +56,24 @@ def apply(store, cfg, strategies, desk) -> dict:
     settings = json.loads(json.dumps(settings))
     if 'ORB' not in licensed:
         settings.setdefault('orb', {})['trade'] = False
-    ss.save(store, settings)
+    choices = _meta(store, 'licence_user_choices', {}) or {}     # the User's own picks (dashboard_access)
+    if 'CONFLUENCE' in licensed:
+        for k in ('pair_scores', 'pair_hours'):
+            if k in choices:
+                settings.setdefault('confluence', {})[k] = choices[k]
+    try:
+        ss.save(store, settings)
+    except ValueError:                                             # a stale pick never blocks Admin's settings
+        settings['confluence'] = json.loads(json.dumps((desk.get('strategy_settings') or ss.load(store, cfg))['confluence']))
+        ss.save(store, settings)
     configured = _meta(store, 'strategies', {}) or {}
     admin_off = desk.get('disabled_pairs') or {}
+    user_off = choices.get('disabled_pairs') or {}
     off = {}
     for s in STRATEGIES:
         mine = list((configured.get(s) or {}).get('symbols', []))
-        off[s] = mine if s not in licensed else [p for p in admin_off.get(s, []) if p in mine]
+        chosen = user_off[s] if s in user_off else admin_off.get(s, [])
+        off[s] = mine if s not in licensed else [p for p in chosen if p in mine]
     save_pairs(store, off)
     if desk.get('management'):
         cur = {k: v for k, v in controls(store, cfg).items() if k != 'strategy_lots'}

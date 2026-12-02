@@ -3,15 +3,19 @@ every request, not only by hiding tabs: a User's browser cannot read Admin-only 
 changes with a hand-made request.
 
 User may change (Settings): lots per pair and per strategy, risk-based sizing and risk %, the position
-cap, the strategy trading hours and the portfolio risk limits; Telegram alerts; plus the safety actions (acknowledge a duplicate
-bot, back up the database). Everything else that changes trading is Admin only: strategy setups,
-scores, pairs on/off, trade management, early exit, TP mode, agent rules, live agents, Live Test,
-Quant runs, Research Lab settings and the Users tab.
+cap, the strategy trading hours and the portfolio risk limits; for their licensed live strategies the
+pairs on/off and Confluence score and own hours per pair (default = Admin's, kept in meta
+licence_user_choices so a licence update does not undo them); Telegram alerts; plus the safety actions
+(acknowledge a duplicate bot, back up the database). Everything else that changes trading is Admin only:
+strategy setups, default score, skip filters, ORB rules, trade management, early exit, TP mode, agent
+rules, live agents, Live Test, Quant runs, Research Lab settings and the Users tab.
 """
 from __future__ import annotations
 
 USER_POSTS = frozenset({'/api/controls', '/api/strategy-lots', '/api/portfolio-controls', '/api/telegram-prefs',
-                        '/api/telegram-test', '/api/duplicate-ack', '/api/backup-now'})
+                        '/api/telegram-test', '/api/duplicate-ack', '/api/backup-now',
+                        '/api/strategy-settings', '/api/pair-controls'})   # merged: only the User's own choices
+CHOICES_KEY = 'licence_user_choices'   # meta: what the User chose; kept when the licence is applied again
 USER_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'max_positions', 'trade_windows')
 # Data a tab needs; a User without the tab cannot read it.
 TAB_GETS = {
@@ -51,11 +55,50 @@ def user_controls(current: dict, body: dict) -> dict:
     return merged
 
 
+def user_strategy_settings(current: dict, body: dict, licensed) -> tuple[dict, dict]:
+    """A User's strategy save: only Confluence per-pair score and own hours (when Confluence is licensed);
+    setups, default score, skip filter and ORB rules stay as Admin set them. Returns (settings, choices)."""
+    merged = json_copy(current)
+    choices = {}
+    conf = (body or {}).get('confluence') if isinstance(body, dict) else None
+    if 'CONFLUENCE' in set(licensed or ()) and isinstance(conf, dict):
+        for k in ('pair_scores', 'pair_hours'):
+            if k in conf:
+                merged['confluence'][k] = conf[k] or {}
+                choices[k] = conf[k] or {}
+    return merged, choices
+
+
+def user_pairs(current: dict, body: dict, licensed, configured: dict) -> tuple[dict, dict]:
+    """A User's pairs on/off: their licensed strategies only; the others stay fully off.
+    Returns (disabled_pairs for every strategy, the User's choices)."""
+    if not isinstance(body, dict):
+        raise ValueError('Expected a list for every strategy')
+    licensed = set(licensed or ())
+    out, choices = {}, {}
+    for s in ('BBMA', 'CONFLUENCE', 'ORB'):
+        mine = list((configured.get(s) or {}).get('symbols', []))
+        if s in licensed and isinstance(body.get(s), list):
+            out[s] = body[s]
+            choices[s] = list(body[s])
+        elif s in licensed:
+            out[s] = list((current or {}).get(s, []))
+        else:
+            out[s] = mine
+    return out, choices
+
+
+def json_copy(value):
+    import json
+    return json.loads(json.dumps(value))
+
+
 def public_view(access) -> dict:
     """What the page needs to know (no password data)."""
     a = access or {}
     out = dict(role=a.get('role', 'none'), name=a.get('name'), acct=a.get('acct'), expires=a.get('expires'),
-               tabs=list(a.get('tabs') or []), agents=a.get('agents'), reason=a.get('reason'))
+               tabs=list(a.get('tabs') or []), agents=a.get('agents'), reason=a.get('reason'),
+               strategies=a.get('strategies'))
     if is_admin(a):
         out['tabs'] = out['tabs'] + ['users']
     return out

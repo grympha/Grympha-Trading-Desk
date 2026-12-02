@@ -53,10 +53,23 @@ def remote_hosts(cfg):
 
 def build_server(store, port=8765, remote=(), access=None):
     view_hosts=('127.0.0.1','localhost')+tuple(remote)
-    if access is None:            # Admin PC or a licensed User (licence.py); decided once at start
-        import licence
-        access=licence.access()
-    from dashboard_access import get_allowed,post_allowed,user_controls,public_view,is_admin
+    fixed=access is not None      # tests pass it; otherwise Admin PC or a licensed User (licence.py)
+    held={'access':access,'at':0.0}
+    def acc():
+        # a User's licence can change while the dashboard runs (Admin's update fetched by the launcher)
+        if not fixed and time.time()-held['at']>60:
+            import licence
+            held['access']=licence.access();held['at']=time.time()
+        return held['access']
+    from dashboard_access import get_allowed,post_allowed,user_controls,public_view,is_admin,CHOICES_KEY
+    def user_choices(update):
+        """Remember a User's own strategy choices so applying the licence again keeps them."""
+        with store.connect() as db:
+            row=db.execute('SELECT value FROM meta WHERE key=?',(CHOICES_KEY,)).fetchone()
+            cur=json.loads(row['value']) if row else {}
+            if 'disabled_pairs' in update:cur['disabled_pairs']={**(cur.get('disabled_pairs') or {}),**update.pop('disabled_pairs')}
+            cur.update(update)
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',(CHOICES_KEY,json.dumps(cur)))
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
@@ -79,7 +92,7 @@ def build_server(store, port=8765, remote=(), access=None):
             if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}') or origin!='http://'+host or self.headers.get('X-Dashboard-Request')!='controls' or self.headers.get('Content-Type')!='application/json':
                 return self.send(b'Forbidden','text/plain',403)
             if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots','/api/users-issue'):return self.send(b'Not found','text/plain',404)
-            if not post_allowed(access,self.path):return self.send(b'Admin only: this change is not available on a User licence','text/plain',403)
+            if not post_allowed(acc(),self.path):return self.send(b'Admin only: this change is not available on a User licence','text/plain',403)
             try:
                 size=int(self.headers.get('Content-Length','0'))
                 if not 0<size<=4096:raise ValueError('Invalid length')
@@ -151,7 +164,16 @@ def build_server(store, port=8765, remote=(), access=None):
                     return self.send(json.dumps({'ok':True,'acknowledged':acknowledge(store,body['tickets'])}).encode(),'application/json')
                 if self.path=='/api/strategy-settings':
                     from strategy_settings import save as save_strategy
-                    saved=save_strategy(store,json.loads(self.rfile.read(size)))
+                    body=json.loads(self.rfile.read(size))
+                    if not is_admin(acc()):        # a User: Confluence score / own hours per pair only
+                        import strategy_settings,dashboard_access as da
+                        try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
+                        except Exception:cfg={}
+                        body,mine=da.user_strategy_settings(strategy_settings.load(store,cfg),body,acc().get('strategies'))
+                        saved=save_strategy(store,body)
+                        user_choices(mine)
+                        return self.send(json.dumps({'ok':True,'settings':saved}).encode(),'application/json')
+                    saved=save_strategy(store,body)
                     return self.send(json.dumps({'ok':True,'settings':saved}).encode(),'application/json')
                 if self.path=='/api/quant-run':
                     import quant_runner
@@ -218,8 +240,17 @@ def build_server(store, port=8765, remote=(), access=None):
                     set_auto(store,json.loads(self.rfile.read(size)))
                     return self.send(b'{"ok":true}','application/json')
                 if self.path=='/api/pair-controls':
-                    from pair_controls import save
-                    save(store,json.loads(self.rfile.read(size)))
+                    from pair_controls import save,disabled_pairs
+                    body=json.loads(self.rfile.read(size))
+                    if not is_admin(acc()):        # a User: pairs of their licensed strategies only
+                        import dashboard_access as da
+                        with store.connect() as db:
+                            row=db.execute("SELECT value FROM meta WHERE key='strategies'").fetchone()
+                        body,mine=da.user_pairs(disabled_pairs(store),body,acc().get('strategies'),json.loads(row['value']) if row else {})
+                        save(store,body)
+                        user_choices({'disabled_pairs':mine})
+                        return self.send(b'{"ok":true}','application/json')
+                    save(store,body)
                     return self.send(b'{"ok":true}','application/json')
                 if self.path=='/api/portfolio-controls':
                     from portfolio_guard import save_settings
@@ -227,7 +258,7 @@ def build_server(store, port=8765, remote=(), access=None):
                     return self.send(json.dumps({'ok':True,'controls':values}).encode(),'application/json')
                 from trade_controls import validate
                 body=json.loads(self.rfile.read(size))
-                if not is_admin(access):       # a User changes only lots, risk, position cap and trading hours
+                if not is_admin(acc()):       # a User changes only lots, risk, position cap and trading hours
                     from trade_controls import controls as current_controls
                     try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
                     except Exception:cfg={}
@@ -243,7 +274,7 @@ def build_server(store, port=8765, remote=(), access=None):
             if host not in view_hosts:                 # remote Tailscale names: read-only (do_POST is PC-only)
                 return self.send(b'Invalid host','text/plain',403)
             path=urlsplit(self.path).path
-            if not get_allowed(access,path):return self.send(b'Not available on this licence','text/plain',403)
+            if not get_allowed(acc(),path):return self.send(b'Not available on this licence','text/plain',403)
             if path=='/api/users':
                 import licence,agent_execution
                 with store.connect() as db:
@@ -361,7 +392,7 @@ def build_server(store, port=8765, remote=(), access=None):
                 except (ValueError,TypeError):return self.send(b'Invalid date; use YYYY-MM-DD through today','text/plain',400)
             if path=='/api/status':
                 snap=light_snapshot(store.snapshot())
-                snap.setdefault('meta',{})['access']=public_view(access)
+                snap.setdefault('meta',{})['access']=public_view(acc())
                 return self.send(json.dumps(snap,allow_nan=False).encode(),'application/json')
             if path=='/api/trade':
                 key=parse_qs(urlsplit(self.path).query).get('key',[''])[0]

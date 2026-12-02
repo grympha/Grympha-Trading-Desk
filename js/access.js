@@ -20,14 +20,16 @@ function applyAccess(){
  const home=document.querySelector('a[href="home"]');if(home)home.hidden=!pageAllowed('home');
  for(const link of document.querySelectorAll('main a[href^="#"]')){const target=link.getAttribute('href').slice(1);if(pageNames.includes(target))link.hidden=!pageAllowed(target);}
  const admin=isAdminView();
- // Settings: strategies (setups, scores, pairs, live agents) and trade management are Admin only.
- const strat=$('set-strategies');if(strat)strat.hidden=!admin;
- const jump=document.querySelector('[data-jump="set-strategies"]');if(jump)jump.hidden=!admin;
+ // Settings → Strategies: a User sees their licensed live strategies and may change pairs on/off, lots and
+ // the Confluence score / own hours per pair (strategies.js lockStrategyDialogForUser); trade management is Admin's.
+ const strat=$('set-strategies');if(strat)strat.hidden=!admin&&!(a?.strategies||[]).length;
+ const jump=document.querySelector('[data-jump="set-strategies"]');if(jump)jump.hidden=!!strat?.hidden;
+ if(typeof strategyListRendered!=='undefined')strategyListRendered='';
  for(const id of USER_LOCKED_CONTROLS){const el=$(id);if(el){el.disabled=!admin;el.title=admin?'':'Set by Admin';}}
  let note=$('access-note');
  if(!admin){
   if(!note){note=document.createElement('p');note.id='access-note';note.className='small muted';$('controls-form')?.prepend(note);}
-  note.textContent=`Logged in: ${a.name||''} · account ${a.acct||''}${a.expires?' · licence valid until '+new Date(a.expires*1000).toLocaleDateString():''}. Partial close, break-even and trailing are set by Admin; you can change lots, risk, the position limit and trading hours.`;
+  note.textContent=`Logged in: ${a.name||''} · account ${a.acct||''}${a.expires?' · licence valid until '+new Date(a.expires*1000).toLocaleDateString():''}. Partial close, break-even and trailing are set by Admin; you can change lots, risk, the position limit and trading hours, and in Strategies the pairs on/off and the Confluence score and own hours per pair.`;
  }else if(note)note.remove();
  const page=currentPage();
  if(!pageAllowed(page))location.hash='#overview';

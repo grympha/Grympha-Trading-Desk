@@ -33,7 +33,7 @@ function scoutCell(sym){
  return `<span class="chip ${tone}">${esc(r.regime_name||'—')}</span>${r.spread_x!=null?` <span class="chip ${wide?'warn':''}">spread ${Number(r.spread_x).toFixed(1)}×</span>`:''}`;
 }
 function fetchAdvice(force){
- if(demo||adviceLoading||(!force&&Date.now()-adviceFetched<60000))return;
+ if(demo||!isAdminView()||adviceLoading||(!force&&Date.now()-adviceFetched<60000))return;   // suggestions: Admin only
  adviceLoading=true;adviceFetched=Date.now();
  fetch('api/settings-advice',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{
   if(!j)return;settingsAdvice=j;strategyListRendered='';
@@ -55,17 +55,18 @@ function firstTip(tips){
 function renderStrategyList(s){
  fetchAdvice(false);
  const configs=s.meta.strategies||{},disabled=s.meta.disabled_pairs||{},agents=s.meta.agent_execution||{};
- const fp=JSON.stringify([configs,disabled,agents,s.meta.strategy_lots,s.meta.trade_controls?.pair_lots,s.meta.strategy_settings,s.meta.demo_execution?.status,s.meta.agent_management,settingsAdvice?.generated_epoch]);
+ const user=!isAdminView(),licensed=accessInfo()?.strategies||[];
+ const fp=JSON.stringify([user,licensed,configs,disabled,agents,s.meta.strategy_lots,s.meta.trade_controls?.pair_lots,s.meta.strategy_settings,s.meta.demo_execution?.status,s.meta.agent_management,settingsAdvice?.generated_epoch]);
  if(fp===strategyListRendered)return;strategyListRendered=fp;
  const exec=s.meta.demo_execution||{},trading=!!exec.enabled&&exec.status==='ENABLED',st=strategySettings(s);
  const rows=[];
  for(const [k,d] of Object.entries(CORE_STRATEGIES)){
-  const c=configs[k];if(!c)continue;
+  const c=configs[k];if(!c||(user&&!licensed.includes(k)))continue;   // a User sees only their licensed strategies
   const on=(c.symbols||[]).filter(sym=>!(disabled[k]||[]).includes(sym));
   const status=c.enabled===false?'<span class="chip bad">OFF</span>':!trading?'<span class="chip warn">ANALYSIS ONLY</span>':k==='ORB'&&!st.orb.trade?'<span class="chip warn">ANALYSIS ONLY</span>':'<span class="chip good">TRADING</span>';
-  rows.push(`<tr><td><b>${d.name}</b><small>${d.sub}</small></td><td><span class="chip">LIVE STRATEGY</span></td><td class="small">${lotText(s,k,on)}</td><td>${status}</td><td>${firstTip(settingsAdvice?.strategies?.[k]?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${k}">⚙ Settings</button></td></tr>`);
+  rows.push(`<tr><td><b>${d.name}</b><small>${d.sub}</small></td><td><span class="chip">LIVE STRATEGY</span></td><td class="small">${lotText(s,k,on)}</td><td>${status}</td><td>${user?'<span class="muted small">—</span>':firstTip(settingsAdvice?.strategies?.[k]?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${k}">⚙ Settings</button></td></tr>`);
  }
- for(const [id,a] of Object.entries(agents).sort((x,y)=>(x[1].symbol||'').localeCompare(y[1].symbol||''))){
+ for(const [id,a] of Object.entries(user?{}:agents).sort((x,y)=>(x[1].symbol||'').localeCompare(y[1].symbol||''))){
   const adv=settingsAdvice?.agents?.[id],lt=adv?.live_test_status;
   const status=lt==='RUNNING'?'<span class="chip good">TRADING</span>':lt==='PAUSED'?'<span class="chip warn">PAUSED · no entries</span>':lt==='REMOVED'?'<span class="chip bad">REMOVED · no entries</span>':'<span class="chip good">ON</span>';
   rows.push(`<tr><td><b>${esc(a.label||a.strategy_id)}</b><small>Live Test agent · trading live since ${a.enabled_epoch?esc(new Date(a.enabled_epoch*1000).toLocaleDateString()):'—'}${agentListNote(id)?' · '+esc(agentListNote(id)):''}</small></td><td><span class="chip blue">PROMOTED AGENT</span>${adv?.grade?` <span class="chip">GRADE ${esc(adv.grade)}</span>`:''}</td><td class="small">${lotText(s,a.ledger,[a.symbol])}</td><td>${status}</td><td>${firstTip(adv?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${esc(id)}">⚙ Settings</button></td></tr>`);
@@ -84,6 +85,7 @@ function currentTips(){
 }
 function renderDialogAdvice(){
  const tips=currentTips();
+ if(!isAdminView()){$('sd-advice-top').innerHTML=$('sd-advice-all').innerHTML='';if(sdCurrent==='CONFLUENCE')renderPairScores(data,currentDialogStrategySettings());renderDialogPairs(true);return;}
  const foot='<p class="sd-src">From the Live Test forward record, Quant Agent backtests and Market Scout\'s latest hourly report'+(settingsAdvice?.generated_epoch?' · read '+esc(new Date(settingsAdvice.generated_epoch*1000).toLocaleTimeString()):'')+'. Use only fills the field; nothing changes until you Save and confirm.</p>';
  $('sd-advice-top').innerHTML=`<div class="sd-advice-box"><h3>💡 Suggestions</h3>${settingsAdvice?tipList(tips.slice(0,2),true):'<p class="small muted">Loading…</p>'}</div>`;
  $('sd-advice-all').innerHTML=`<div class="sd-advice-box"><h3>💡 Suggestions</h3>${settingsAdvice?tipList(tips,true):'<p class="small muted">Loading…</p>'}${foot}</div>`;
@@ -177,7 +179,7 @@ function openStrategy(id){
  $('sd-eyebrow').textContent=core?'LIVE STRATEGY · SETTINGS':'PROMOTED LIVE TEST AGENT · SETTINGS';
  $('sd-title').textContent=core?core.name:(agent.label||agent.strategy_id);
  $('sd-sub').textContent=core?core.sub:`${agent.symbol} · trades live with the same checks as the strategies`;
- const tabs=[...(core?core.tabs:AGENT_TABS),['advice','💡 Suggestions']];
+ const tabs=[...(core?core.tabs:AGENT_TABS),...(isAdminView()?[['advice','💡 Suggestions']]:[])];
  $('sd-tabs').innerHTML=tabs.map(([k,n])=>`<button type="button" role="tab" data-sd-tab="${k}">${n}</button>`).join('');
  for(const el of document.querySelectorAll('[data-sd-only]'))el.hidden=el.dataset.sdOnly!==id;
  if(!core)renderAgentInfo(id);
@@ -185,9 +187,20 @@ function openStrategy(id){
  renderDialogAdvice();
  $('sd-message').textContent=realAccount()?'⚠ REAL account: changes apply to new entries after you confirm.':'Changes apply to new entries after you confirm.';
  $('sd-save').textContent='Save '+(core?core.name:'agent');$('sd-save').disabled=demo;
+ lockStrategyDialogForUser(id);
  showTab(tabs[0][0]);
  $('strategy-dialog').showModal();
  fetchAdvice(false);
+}
+// A licensed User changes only pairs on/off, lots and (Confluence) score and own hours per pair; the rest
+// is shown greyed (the server also refuses it, dashboard_access.user_strategy_settings / user_pairs).
+const USER_STRATEGY_FIELDS='[data-pair-score],[data-ph-on],[data-ph-start],[data-ph-end],[data-sd-pair],[data-sd-lot]';
+function lockStrategyDialogForUser(id){
+ if(isAdminView())return;
+ const dlg=$('strategy-dialog');
+ for(const el of dlg.querySelectorAll('input,select,textarea'))if(!el.matches(USER_STRATEGY_FIELDS)){el.disabled=true;el.title='Set by Admin';}
+ for(const b of dlg.querySelectorAll('[data-use-tip],[data-use-score],#sd-agent-off'))b.hidden=true;
+ $('sd-message').textContent=`Greyed settings are set by Admin. You can switch pairs on or off and set lots${id==='CONFLUENCE'?', and the score and own hours per pair (Score per pair)':''}; until you change them, Admin's choices apply.`;
 }
 function closeStrategy(){if($('strategy-dialog').open)$('strategy-dialog').close();}
 $('strategy-dialog').addEventListener('close',()=>{sdCurrent=null;strategyDirty=false;if(data)renderStrategySettings(data);});

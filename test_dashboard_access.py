@@ -28,9 +28,10 @@ class Rules(unittest.TestCase):
         self.assertTrue(all(da.get_allowed(ADMIN, p) for p in ('/api/live-test', '/api/users', '/home')))
 
     def test_posts(self):
-        for path in ('/api/controls', '/api/telegram-prefs', '/api/strategy-lots', '/api/portfolio-controls'):
+        for path in ('/api/controls', '/api/telegram-prefs', '/api/strategy-lots', '/api/portfolio-controls',
+                     '/api/strategy-settings', '/api/pair-controls'):          # the last two are merged per User
             self.assertTrue(da.post_allowed(USER, path), path)
-        for path in ('/api/strategy-settings', '/api/pair-controls', '/api/agent-execution', '/api/agent-management',
+        for path in ('/api/agent-execution', '/api/agent-management',
                      '/api/live-test-control', '/api/quant-run', '/api/early-exit', '/api/bbma-tp-mode', '/api/users-issue'):
             self.assertFalse(da.post_allowed(USER, path), path)
         self.assertFalse(da.post_allowed(dict(role='none'), '/api/controls'))
@@ -73,7 +74,7 @@ class Server(unittest.TestCase):
         url = self.serve(USER)
         self.assertEqual(self.code(lambda: urllib.request.urlopen(url + '/api/live-test')), 403)
         self.assertEqual(self.code(lambda: urllib.request.urlopen(url + '/home')), 403)
-        self.assertEqual(self.code(lambda: self.post(url, '/api/strategy-settings', {})), 403)
+        self.assertEqual(self.code(lambda: self.post(url, '/api/bbma-tp-mode', {'mode': 'structural'})), 403)
         self.assertEqual(self.code(lambda: self.post(url, '/api/agent-execution', {'agent_id': 'x', 'on': True})), 403)
         with urllib.request.urlopen(url + '/api/status') as r:
             access = json.load(r)['meta']['access']
@@ -93,6 +94,54 @@ class Server(unittest.TestCase):
         self.assertEqual(self.code(lambda: urllib.request.urlopen(url + '/api/live-test')), 200)
         with urllib.request.urlopen(url + '/api/status') as r:
             self.assertIn('users', json.load(r)['meta']['access']['tabs'])
+
+
+class UserStrategyChoices(unittest.TestCase):
+    """A User sets pairs on/off and the Confluence score / own hours per pair; nothing else."""
+    def serve(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(Path(tmp.name) / 'db.sqlite3')
+        with self.store.connect() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('strategies',?)",
+                       (json.dumps({s: {'symbols': ['XAUUSD', 'BTCUSD']} for s in ('BBMA', 'CONFLUENCE', 'ORB')}),))
+        server = build_server(self.store, 0, access=dict(USER, strategies=['CONFLUENCE']))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close()))
+        return f'http://127.0.0.1:{server.server_port}'
+
+    def post(self, url, path, body):
+        req = urllib.request.Request(url + path, data=json.dumps(body).encode(),
+                                     headers={'Origin': url, 'Content-Type': 'application/json', 'X-Dashboard-Request': 'controls'})
+        with urllib.request.urlopen(req) as r:
+            return r.status
+
+    def choices(self):
+        with self.store.connect() as db:
+            return json.loads(db.execute("SELECT value FROM meta WHERE key=?", (da.CHOICES_KEY,)).fetchone()[0])
+
+    def test_score_and_hours_only(self):
+        import strategy_settings as ss
+        url = self.serve()
+        body = ss.load(self.store, {})
+        body['confluence'].update(min_score=3, skip_extended_r=0, pair_scores={'XAUUSD': 5},
+                                  pair_hours={'BTCUSD': {'start': '10:00', 'end': '19:00'}})
+        body['bbma']['mhv'] = True
+        self.assertEqual(self.post(url, '/api/strategy-settings', body), 200)
+        got = ss.load(self.store, {})
+        self.assertEqual(got['confluence']['pair_scores'], {'XAUUSD': 5})
+        self.assertEqual(got['confluence']['pair_hours'], {'BTCUSD': {'start': '10:00', 'end': '19:00'}})
+        self.assertEqual((got['confluence']['min_score'], got['confluence']['skip_extended_r']), (4, 1.5))   # Admin's
+        self.assertFalse(got['bbma']['mhv'])
+        self.assertEqual(self.choices()['pair_scores'], {'XAUUSD': 5})
+
+    def test_pairs_of_licensed_strategies_only(self):
+        from pair_controls import disabled_pairs
+        url = self.serve()
+        self.assertEqual(self.post(url, '/api/pair-controls', {'BBMA': [], 'CONFLUENCE': ['BTCUSD'], 'ORB': []}), 200)
+        self.assertEqual(disabled_pairs(self.store), {'BBMA': ['XAUUSD', 'BTCUSD'], 'CONFLUENCE': ['BTCUSD'],
+                                                      'ORB': ['XAUUSD', 'BTCUSD']})   # BBMA / ORB not licensed: stay off
+        self.assertEqual(self.choices()['disabled_pairs'], {'CONFLUENCE': ['BTCUSD']})
 
 
 class LicenceAgentSync(unittest.TestCase):
@@ -154,6 +203,22 @@ class LicenceDeskSettings(unittest.TestCase):
         c = controls(user, cfg)
         self.assertTrue(c['trailing_enabled'] and c['partial_enabled'])   # Admin's management
         self.assertEqual(c['max_positions'], 3)                      # the User's own cap kept
+
+    def test_user_choices_survive_a_licence_update(self):
+        import licence_apply as la
+        import strategy_settings as ss
+        user = self.store(['XAUUSD', 'EURUSD'])
+        cur = ss.load(user, {})
+        cur['confluence']['pair_scores'] = {'XAUUSD': 4}
+        desk = dict(strategy_settings=dict(cur, confluence=dict(cur['confluence'], min_score=3, pair_scores={'XAUUSD': 3})),
+                    disabled_pairs={'CONFLUENCE': ['EURUSD']})
+        with user.connect() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (da.CHOICES_KEY, json.dumps(
+                {'pair_scores': {'XAUUSD': 5}, 'disabled_pairs': {'CONFLUENCE': ['XAUUSD']}})))
+        out = la.apply(user, {}, ['CONFLUENCE'], desk)
+        got = ss.load(user, {})
+        self.assertEqual((got['confluence']['min_score'], got['confluence']['pair_scores']), (3, {'XAUUSD': 5}))
+        self.assertEqual(out['pairs_on']['CONFLUENCE'], ['EURUSD'])     # the User's on/off, not Admin's
 
     def test_no_strategies_switches_every_pair_off(self):
         import licence_apply as la
