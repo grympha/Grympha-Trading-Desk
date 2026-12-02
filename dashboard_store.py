@@ -113,6 +113,11 @@ class Store:
     def stop(self):
         with self.connect() as db:db.execute("INSERT OR REPLACE INTO meta VALUES ('running','false')")
 
+    def beat(self,now=None):
+        """The bot loop is alive. Written every cycle: scanner records alone left the heartbeat stale when
+        every BBMA pair was off (Confluence records only every check_seconds). Fixed 2 Dec 2026."""
+        with self.connect() as db:db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',('heartbeat',json.dumps(time.time() if now is None else now)))
+
     def record(self,result,now=None):
         now=time.time() if now is None else now
         symbol=result['symbol'];strategy=result.get('strategy','BBMA')

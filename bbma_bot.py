@@ -623,6 +623,9 @@ def _run(args):
                 except Exception as exc:logging.warning('Daily data pack skipped: %s', exc)
             if args.once:
                 break
+            if store:
+                try:store.beat()   # alive even when no scanner recorded this cycle (all pairs off)
+                except Exception as exc:logging.warning('Heartbeat not written: %s', exc)
             time.sleep(cfg['poll_seconds'])
     finally:
         if 'journal' in locals():
