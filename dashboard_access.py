@@ -1,0 +1,61 @@
+"""Who may do what in the dashboard (Admin vs licensed User; see licence.py). Enforced by the server on
+every request, not only by hiding tabs: a User's browser cannot read Admin-only data or send Admin-only
+changes with a hand-made request.
+
+User may change (Settings): lots per pair and per strategy, risk-based sizing and risk %, the position
+cap, the strategy trading hours and the portfolio risk limits; Telegram alerts; plus the safety actions (acknowledge a duplicate
+bot, back up the database). Everything else that changes trading is Admin only: strategy setups,
+scores, pairs on/off, trade management, early exit, TP mode, agent rules, live agents, Live Test,
+Quant runs, Research Lab settings and the Users tab.
+"""
+from __future__ import annotations
+
+USER_POSTS = frozenset({'/api/controls', '/api/strategy-lots', '/api/portfolio-controls', '/api/telegram-prefs',
+                        '/api/telegram-test', '/api/duplicate-ack', '/api/backup-now'})
+USER_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'max_positions', 'trade_windows')
+# Data a tab needs; a User without the tab cannot read it.
+TAB_GETS = {
+    'livetest': ('/api/live-test', '/api/live-test.csv', '/api/live-test-signals.csv', '/api/signal-agent',
+                 '/api/signal-calibration'),
+    'quant': ('/api/quant-agent', '/api/quant-run'),
+    'lab': ('/api/replay', '/api/ai-shadow'),
+    'scout': ('/api/market-scout',),
+    'home': ('/home', '/api/home'),
+}
+ADMIN_GETS = frozenset({'/api/settings-advice', '/api/users', '/api/users-licence'})
+
+
+def is_admin(access) -> bool:
+    return bool(access) and access.get('role') == 'admin'
+
+
+def get_allowed(access, path) -> bool:
+    if is_admin(access):
+        return True
+    if path in ADMIN_GETS:
+        return False
+    tabs = set((access or {}).get('tabs') or ())
+    return all(path not in paths or tab in tabs for tab, paths in TAB_GETS.items())
+
+
+def post_allowed(access, path) -> bool:
+    return is_admin(access) or ((access or {}).get('role') == 'user' and path in USER_POSTS)
+
+
+def user_controls(current: dict, body: dict) -> dict:
+    """A User's Settings save: only the keys a User may change; the rest stays as Admin set it."""
+    merged = dict(current or {})
+    for k in USER_CONTROL_KEYS:
+        if k in (body or {}):
+            merged[k] = body[k]
+    return merged
+
+
+def public_view(access) -> dict:
+    """What the page needs to know (no password data)."""
+    a = access or {}
+    out = dict(role=a.get('role', 'none'), name=a.get('name'), acct=a.get('acct'), expires=a.get('expires'),
+               tabs=list(a.get('tabs') or []), agents=a.get('agents'), reason=a.get('reason'))
+    if is_admin(a):
+        out['tabs'] = out['tabs'] + ['users']
+    return out

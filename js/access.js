@@ -1,0 +1,35 @@
+// Grympha Trading Desk dashboard · js/access.js
+// Admin vs licensed User (licence.py / dashboard_access.py). The SERVER enforces every rule; this file only
+// shows the tabs the licence allows and greys out the settings a User cannot change.
+// Load order: after the page scripts, before app.js. Shares the global scope.
+'use strict';
+const USER_LOCKED_CONTROLS=['partial_enabled','partial_percent','breakeven_enabled','breakeven_offset_points','trailing_enabled','trailing_start_r','trailing_distance_r'];
+function accessInfo(){return data?.meta?.access||null;}
+function isAdminView(){const a=accessInfo();return !a||a.role==='admin';}   // sample view / older backend: unchanged page
+function pageAllowed(page){
+ const a=accessInfo();
+ if(!a)return page!=='users';
+ if(a.role==='admin')return true;
+ return (a.tabs||[]).includes(page);
+}
+let accessSig='';
+function applyAccess(){
+ const a=accessInfo(),sig=JSON.stringify(a);
+ if(sig===accessSig)return;accessSig=sig;
+ for(const name of pageNames){const tab=$('tab-'+name);if(tab)tab.hidden=!pageAllowed(name);}
+ const home=document.querySelector('a[href="home"]');if(home)home.hidden=!pageAllowed('home');
+ for(const link of document.querySelectorAll('main a[href^="#"]')){const target=link.getAttribute('href').slice(1);if(pageNames.includes(target))link.hidden=!pageAllowed(target);}
+ const admin=isAdminView();
+ // Settings: strategies (setups, scores, pairs, live agents) and trade management are Admin only.
+ const strat=$('set-strategies');if(strat)strat.hidden=!admin;
+ const jump=document.querySelector('[data-jump="set-strategies"]');if(jump)jump.hidden=!admin;
+ for(const id of USER_LOCKED_CONTROLS){const el=$(id);if(el){el.disabled=!admin;el.title=admin?'':'Set by Admin';}}
+ let note=$('access-note');
+ if(!admin){
+  if(!note){note=document.createElement('p');note.id='access-note';note.className='small muted';$('controls-form')?.prepend(note);}
+  note.textContent=`Logged in: ${a.name||''} · account ${a.acct||''}${a.expires?' · licence valid until '+new Date(a.expires*1000).toLocaleDateString():''}. Partial close, break-even and trailing are set by Admin; you can change lots, risk, the position limit and trading hours.`;
+ }else if(note)note.remove();
+ const page=currentPage();
+ if(!pageAllowed(page))location.hash='#overview';
+ else if($('panel-'+page)?.hidden)showPage();     // the first load decided before the access info arrived
+}

@@ -1,0 +1,77 @@
+"""The live strategies (BBMA / Confluence / ORB) on a User PC follow the Admin's settings.
+
+Admin PC: `snapshot(store, cfg)` copies the current strategy settings into a licence when it is
+issued — setups, Confluence scores / own hours / skip filter, ORB rules, pairs on/off, partial close,
+break-even, trailing, BBMA TP mode and Auto Early Exit.
+User PC: `apply(store, cfg, strategies, desk)` writes them at every bot start (the User cannot change
+them in the dashboard). Strategies not in the licence trade nothing: all their pairs are switched off
+(and ORB trading is off). The User keeps their own lots, risk %, position cap and trading hours.
+To give a User new settings, Admin renews (re-issues) their licence.
+"""
+from __future__ import annotations
+
+import json
+
+STRATEGIES = ('BBMA', 'CONFLUENCE', 'ORB')
+MGMT_KEYS = ('partial_enabled', 'partial_percent', 'breakeven_enabled', 'breakeven_offset_points',
+             'trailing_enabled', 'trailing_start_r', 'trailing_distance_r')
+
+
+def _meta(store, key, default=None):
+    with store.connect() as db:
+        row = db.execute('SELECT value FROM meta WHERE key=?', (key,)).fetchone()
+    return json.loads(row['value']) if row else default
+
+
+def snapshot(store, cfg) -> dict:
+    from pair_controls import disabled_pairs
+    from strategy_settings import load
+    from structural_tp import mode
+    from trade_controls import controls
+    t = controls(store, cfg)
+    return dict(strategy_settings=load(store, cfg), disabled_pairs=disabled_pairs(store),
+                management={k: t[k] for k in MGMT_KEYS}, bbma_tp_mode=mode(store),
+                auto_early_exit=_meta(store, 'auto_early_exit'))
+
+
+def summary(store, cfg) -> dict:
+    """{strategy: pairs switched on} for the Users tab."""
+    from pair_controls import disabled_pairs
+    configured = _meta(store, 'strategies', {}) or {}
+    off = disabled_pairs(store)
+    return {s: [p for p in (configured.get(s) or {}).get('symbols', []) if p not in off.get(s, [])] for s in STRATEGIES}
+
+
+def apply(store, cfg, strategies, desk) -> dict:
+    """User PC: the licensed strategies with the Admin's settings; the others switched off."""
+    import strategy_settings as ss
+    from pair_controls import save as save_pairs
+    from structural_tp import save_mode
+    from trade_controls import controls, validate
+    licensed = set(strategies or [])
+    desk = desk or {}
+    settings = desk.get('strategy_settings') or ss.load(store, cfg)
+    settings = json.loads(json.dumps(settings))
+    if 'ORB' not in licensed:
+        settings.setdefault('orb', {})['trade'] = False
+    ss.save(store, settings)
+    configured = _meta(store, 'strategies', {}) or {}
+    admin_off = desk.get('disabled_pairs') or {}
+    off = {}
+    for s in STRATEGIES:
+        mine = list((configured.get(s) or {}).get('symbols', []))
+        off[s] = mine if s not in licensed else [p for p in admin_off.get(s, []) if p in mine]
+    save_pairs(store, off)
+    if desk.get('management'):
+        cur = {k: v for k, v in controls(store, cfg).items() if k != 'strategy_lots'}
+        cur.update({k: desk['management'][k] for k in MGMT_KEYS if k in desk['management']})
+        values = validate(cur)
+        with store.connect() as db:
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('trade_controls', json.dumps(values)))
+    if desk.get('bbma_tp_mode') in ('existing', 'structural'):
+        save_mode(store, {'mode': desk['bbma_tp_mode']})
+    if desk.get('auto_early_exit') is not None:
+        with store.connect() as db:
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('auto_early_exit', json.dumps(desk['auto_early_exit'])))
+    return dict(strategies=sorted(licensed), pairs_on={s: [p for p in (configured.get(s) or {}).get('symbols', []) if p not in off[s]]
+                                                       for s in STRATEGIES})

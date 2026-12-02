@@ -7,7 +7,7 @@ async function refresh(){if(fetching||paused)return;fetching=true;try{
  const obj=await res.json();if(!Array.isArray(obj.symbols)||!Array.isArray(obj.signals))throw Error('Invalid response');
  $('build-version').textContent='UI v1.29 · Backend v'+(obj.version||'unknown');data=demo?rebaseDemo(obj):obj;serverDelta=data.server_epoch-Date.now()/1000;apiOnline=true;$('error-banner').classList.add('hidden');lastStatusFetch=Date.now();showDeskName(((data.meta||{}).desk_name)||'');
  if(document.hidden){checkAlerts();return;} // hidden tab: keep alerts, skip drawing (redrawn on return)
- render();chart();checkAlerts();refreshPageData(currentPage());
+ applyAccess();render();chart();checkAlerts();refreshPageData(currentPage());
  }catch(err){apiOnline=false;$('error-banner').textContent='Dashboard connection lost. Displayed data may be old; entry ideas are withheld until updates resume.';$('error-banner').classList.remove('hidden');render();chart();checkAlerts();}finally{fetching=false;}}
 // Several desks on one PC: the desk name (launcher setting, else MT5 server · account type) in the header and tab title.
 function showDeskName(name){const el=$('desk-name');if(!el)return;el.textContent=name;el.hidden=!name;document.title=(name?name+' — ':'')+'Grympha Trading Desk';}
@@ -47,13 +47,14 @@ function refreshPageData(page,now=false){
  if(page==='livetest')refreshLiveTest();
  if(page==='scout'&&(now||due('scout',60000)))refreshScout();
  if(page==='quant'&&(now||due('quant',60000)))refreshQuant();
+ if(page==='users'&&(now||due('users',60000)))refreshUsers();
 }
 refresh();
 
 // Page tabs preserve filters, current strategy and background polling.
-const pageNames=['overview','positions','ledger','trades','history','review','lab','livetest','scout','quant','monitor','settings'];
+const pageNames=['overview','positions','ledger','trades','history','review','lab','livetest','scout','quant','monitor','settings','users'];
 function showPage(){
- const requested=location.hash.slice(1),page=pageNames.includes(requested)?requested:'overview';
+ const requested=location.hash.slice(1),page=pageNames.includes(requested)&&pageAllowed(requested)?requested:'overview';
  for(const name of pageNames){const active=name===page,tab=$('tab-'+name);$('panel-'+name).hidden=!active;tab.classList.toggle('selected',active);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
  if(page==='overview')chart();
  render();refreshPageData(page,true);

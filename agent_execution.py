@@ -77,6 +77,43 @@ def set_enabled(store, agent_id, on) -> dict:
     return current
 
 
+def sync_licence(store, agents, rules=None) -> dict:
+    """User PCs: the licence decides which agents trade live. Exactly the licensed agents that exist in
+    this copy's Live Test are switched on (and RUNNING, so their simulation feeds the live trades); every
+    other agent is switched off; each licensed agent gets the exit rules Admin set (agent_management).
+    Returns dict(on=[...], missing=[...]) — missing = licensed agents this copy does not have (update
+    the app or ask Admin)."""
+    allowed = set(agents or [])
+    from pair_controls import entry_lock
+    with entry_lock, store.connect() as db:
+        rows = {r['id']: r for r in db.execute(
+            "SELECT id, strategy_id, symbol, config, status FROM live_test_agents WHERE status!='REMOVED'")}
+        row = db.execute('SELECT value FROM meta WHERE key=?', (KEY,)).fetchone()
+        current = json.loads(row['value']) if row else {}
+        new = {}
+        for aid in sorted(allowed & set(rows)):
+            r = rows[aid]
+            if r['strategy_id'] in EXCLUDED:
+                continue
+            new[aid] = current.get(aid) or dict(label=_label(r['strategy_id'], r['config']), symbol=r['symbol'],
+                                                strategy_id=r['strategy_id'], ledger=strategy_of(aid),
+                                                enabled_epoch=time.time())
+            if r['status'] != 'RUNNING':
+                db.execute("UPDATE live_test_agents SET status='RUNNING' WHERE id=?", (aid,))
+        db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (KEY, json.dumps(new)))
+        if rules is not None:
+            clean = {}
+            from agent_management import validate_override
+            for aid, rule in (rules or {}).items():
+                if aid in new:
+                    try:
+                        clean[aid] = validate_override(rule)
+                    except ValueError:
+                        pass
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('agent_management',?)", (json.dumps(clean),))
+    return dict(on=sorted(new), missing=sorted(allowed - set(new)))
+
+
 def _label(strategy_id, config):
     try:
         from live_test import build_agent

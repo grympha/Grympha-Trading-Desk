@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
+import time
 from urllib.parse import urlsplit, parse_qs
 from dashboard_store import Store
 
@@ -50,8 +51,12 @@ def remote_hosts(cfg):
     return tuple(out)
 
 
-def build_server(store, port=8765, remote=()):
+def build_server(store, port=8765, remote=(), access=None):
     view_hosts=('127.0.0.1','localhost')+tuple(remote)
+    if access is None:            # Admin PC or a licensed User (licence.py); decided once at start
+        import licence
+        access=licence.access()
+    from dashboard_access import get_allowed,post_allowed,user_controls,public_view,is_admin
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
@@ -73,7 +78,8 @@ def build_server(store, port=8765, remote=()):
             host=self.headers.get('Host','')
             if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}') or origin!='http://'+host or self.headers.get('X-Dashboard-Request')!='controls' or self.headers.get('Content-Type')!='application/json':
                 return self.send(b'Forbidden','text/plain',403)
-            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots'):return self.send(b'Not found','text/plain',404)
+            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots','/api/users-issue'):return self.send(b'Not found','text/plain',404)
+            if not post_allowed(access,self.path):return self.send(b'Admin only: this change is not available on a User licence','text/plain',403)
             try:
                 size=int(self.headers.get('Content-Length','0'))
                 if not 0<size<=4096:raise ValueError('Invalid length')
@@ -88,6 +94,37 @@ def build_server(store, port=8765, remote=()):
                             if db.execute('SELECT count(*) FROM strategy_versions').fetchone()[0]>=30:raise ValueError('Version limit reached')
                             key=add_version(db,values['name'],values['policy'])
                     return self.send(json.dumps({'ok':True,'id':key,'research_only':True}).encode(),'application/json')
+                if self.path=='/api/users-issue':
+                    import licence,agent_management
+                    body=json.loads(self.rfile.read(size))
+                    if not isinstance(body,dict):raise ValueError('Invalid user')
+                    agents=list(body.get('agents') or [])
+                    rules={a:r for a,r in agent_management.load_overrides(store).items() if a in agents}   # Admin's exit rules go with each agent
+                    import licence_apply
+                    try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
+                    except Exception:cfg={}
+                    # create = new user (new password, new file to hand over) · save = same password and end date ·
+                    # renew = same password, end date + days · reset = new temporary password. All but create keep
+                    # the sync key, so the User's launcher fetches the change from GitHub (licence_sync.py).
+                    mode=body.get('mode','create')
+                    if mode not in ('create','save','renew','reset'):raise ValueError('Invalid mode')
+                    try:
+                        days=int(body.get('days',licence.DEFAULT_DAYS));old=licence.current(body.get('acct')) if mode!='create' else None
+                        if mode!='create' and old is None:raise licence.LicenceError('No licence issued to this account yet: use Create licence')
+                        expires=None
+                        if mode=='save':
+                            expires=old['expires']
+                            if expires<=time.time():raise licence.LicenceError('This licence has expired: use Renew')
+                        elif mode=='renew':expires=min(max(time.time(),old['expires'])+days*86400,time.time()+366*86400)
+                        lic=licence.issue(body.get('acct'),body.get('name'),body.get('password') if mode in ('create','reset') else None,
+                                          tabs=body.get('tabs'),agents=agents,agent_rules=rules,days=days,expires=expires,keep=mode!='create',
+                                          strategies=body.get('strategies') or [],desk=licence_apply.snapshot(store,cfg))
+                    except licence.LicenceError as exc:return self.send(str(exc).encode(),'text/plain',400)
+                    import licence_sync
+                    pub=licence_sync.publish(ROOT,lic)
+                    licence.mark_published(lic['acct'],pub)
+                    return self.send(json.dumps({'ok':True,'mode':mode,'acct':lic['acct'],'expires':lic['expires'],'published':pub,
+                                                 'file':f"grympha_licence_{lic['acct']}.json"}).encode(),'application/json')
                 if self.path=='/api/backup-now':
                     import db_backup
                     self.rfile.read(size)
@@ -189,7 +226,14 @@ def build_server(store, port=8765, remote=()):
                     values=save_settings(store,json.loads(self.rfile.read(size)))
                     return self.send(json.dumps({'ok':True,'controls':values}).encode(),'application/json')
                 from trade_controls import validate
-                values=validate(json.loads(self.rfile.read(size)))
+                body=json.loads(self.rfile.read(size))
+                if not is_admin(access):       # a User changes only lots, risk, position cap and trading hours
+                    from trade_controls import controls as current_controls
+                    try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
+                    except Exception:cfg={}
+                    saved={k:v for k,v in current_controls(store,cfg).items() if k!='strategy_lots'}
+                    body=user_controls(saved,body if isinstance(body,dict) else {})
+                values=validate(body)
                 with store.connect() as db:db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',('trade_controls',json.dumps(values)))
                 return self.send(json.dumps({'ok':True,'controls':values}).encode(),'application/json')
             except (ValueError,TypeError):return self.send(b'Invalid controls','text/plain',400)
@@ -199,6 +243,27 @@ def build_server(store, port=8765, remote=()):
             if host not in view_hosts:                 # remote Tailscale names: read-only (do_POST is PC-only)
                 return self.send(b'Invalid host','text/plain',403)
             path=urlsplit(self.path).path
+            if not get_allowed(access,path):return self.send(b'Not available on this licence','text/plain',403)
+            if path=='/api/users':
+                import licence,agent_execution
+                with store.connect() as db:
+                    rows=db.execute("SELECT id,strategy_id,symbol,config,status FROM live_test_agents WHERE status!='REMOVED' AND strategy_id NOT IN ('LIVE_BBMA','LIVE_CONFLUENCE','LIVE_ORB')").fetchall()
+                live=agent_execution.load(store)
+                agents=[dict(id=r['id'],label=agent_execution._label(r['strategy_id'],r['config']),symbol=r['symbol'],status=r['status'],live=r['id'] in live) for r in rows if r['id'] in live]
+                import licence_apply
+                try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
+                except Exception:cfg={}
+                orb_trades=licence_apply.snapshot(store,cfg)['strategy_settings']['orb'].get('trade')
+                body=dict(issued=licence.issued(),tabs=licence.TAB_NAMES,default_tabs=list(licence.DEFAULT_TABS),agents=agents,default_days=licence.DEFAULT_DAYS,
+                          strategies=licence_apply.summary(store,cfg),orb_trades=bool(orb_trades))
+                return self.send(json.dumps(body,allow_nan=False).encode(),'application/json')
+            if path=='/api/users-licence':
+                import licence
+                acct=parse_qs(urlsplit(self.path).query).get('acct',[''])[0]
+                if not re.fullmatch(r'\d{1,12}',acct):return self.send(b'Invalid account','text/plain',400)
+                f=licence.ROOT/'admin'/'licences'/f'grympha_licence_{acct}.json'
+                if not f.is_file():return self.send(b'Licence not found','text/plain',404)
+                return self.send(f.read_bytes(),'application/json',attachment=f.name)
             if path=='/api/replay':
                 from replay_lab import summary
                 query=parse_qs(urlsplit(self.path).query)
@@ -295,7 +360,9 @@ def build_server(store, port=8765, remote=()):
                     return self.send(json.dumps(store.daily(selected),allow_nan=False).encode(),'application/json')
                 except (ValueError,TypeError):return self.send(b'Invalid date; use YYYY-MM-DD through today','text/plain',400)
             if path=='/api/status':
-                return self.send(json.dumps(light_snapshot(store.snapshot()),allow_nan=False).encode(),'application/json')
+                snap=light_snapshot(store.snapshot())
+                snap.setdefault('meta',{})['access']=public_view(access)
+                return self.send(json.dumps(snap,allow_nan=False).encode(),'application/json')
             if path=='/api/trade':
                 key=parse_qs(urlsplit(self.path).query).get('key',[''])[0]
                 row=next((o for o in store.snapshot().get('demo_orders',[]) if o.get('key')==key),None) if key else None

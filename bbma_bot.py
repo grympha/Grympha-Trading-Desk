@@ -269,6 +269,23 @@ def save_state(path, state):
     tmp.replace(path)
 
 
+def licence_gate(mt5):
+    """The bot runs only on the Admin PC or with a valid user licence for the MT5 account it is logged
+    in to (see licence.py). Returns the access dict; exits otherwise."""
+    import licence
+    acc = licence.access()
+    if acc['role'] == 'none':
+        mt5.shutdown()
+        raise SystemExit('No valid Grympha licence: ' + acc['reason'])
+    if acc['role'] == 'user':
+        a = mt5.account_info()
+        if a is None or int(getattr(a, 'login', 0)) != int(acc['acct']):
+            mt5.shutdown()
+            raise SystemExit(f"This licence is for MT5 account {acc['acct']}, but MT5 is logged in to "
+                             f"{getattr(a, 'login', 'no account')}. Log in to the licensed account in MT5.")
+    return acc
+
+
 def quote_age(now, raw_time, offset_hours=0):
     """Offsets are explicit corrections for verified non-UTC feeds, never inferred."""
     return now - (raw_time - float(offset_hours)*3600)
@@ -348,6 +365,7 @@ def _run(args):
     kw = {'path': cfg['terminal_path']} if cfg.get('terminal_path') else {}
     if not mt5.initialize(**kw):
         raise SystemExit(f'MT5 initialization failed: {mt5.last_error()}')
+    access=licence_gate(mt5) if not args.diagnose_time else None
     if getattr(args,'real_check',False):
         from demo_execution import verify_execution_account
         from trade_controls import controls
@@ -436,6 +454,15 @@ def _run(args):
                 ensure_default_agents(live_engine,cfg)
             except Exception as exc:
                 logging.warning('Live Test engine unavailable: %s', exc)
+            if access and access['role']=='user':   # the licence decides which agents trade live, with Admin's exit rules
+                import agent_execution
+                synced=agent_execution.sync_licence(store,access['agents'],access.get('agent_rules') or {})
+                import licence_apply                       # BBMA / Confluence / ORB follow Admin's settings
+                desk=licence_apply.apply(store,cfg,access.get('strategies') or [],access.get('desk') or {})
+                print('Licence strategies: '+(', '.join(f"{s} {len(p)} pairs" for s,p in desk['pairs_on'].items() if s in desk['strategies']) or 'none (agents only)'),flush=True)
+                if live_engine:live_engine._sync()
+                print(f"Licence: {access['name']} · account {access['acct']} · live agents {len(synced['on'])}"
+                      +(f" · not in this copy: {', '.join(synced['missing'])} (update Grympha)" if synced['missing'] else ''),flush=True)
         signal_agent=None
         if not args.once:journal.start_monitor()
         notifier=None
@@ -469,6 +496,7 @@ def _run(args):
                 scout=MarketScout(store,cfg,mt5)  # read-only market report, a few symbols per cycle · never trades
             except Exception as exc:
                 logging.warning('Market Scout unavailable: %s', exc)
+        licence_checked=time.time()
         while True:
             journal.refresh_sources(executor.news if executor else calendar)
             journal.submission_errors.clear()
@@ -571,6 +599,24 @@ def _run(args):
                     import db_backup
                     db_backup.start(store,ROOT,cfg)  # daily verified copy in backups/, runs in the background
                 except Exception as exc:logging.warning('Database backup check skipped: %s', exc)
+                if access and access['role']=='user' and time.time()-licence_checked>600:   # licence still valid?
+                    licence_checked=time.time()
+                    import licence
+                    now_access=licence.access()
+                    if now_access['role']=='none':
+                        raise SystemExit('Grympha licence expired or removed: the bot stops (open positions keep their broker SL/TP). Ask Admin for a renewed licence file.')
+                    if now_access.get('issued')!=access.get('issued'):   # Admin saved changes (fetched by the launcher)
+                        try:
+                            import agent_execution,licence_apply
+                            synced=agent_execution.sync_licence(store,now_access['agents'],now_access.get('agent_rules') or {})
+                            licence_apply.apply(store,cfg,now_access.get('strategies') or [],now_access.get('desk') or {})
+                            if live_engine:live_engine._sync()
+                            access=now_access
+                            print(f"Licence updated by Admin: live agents {len(synced['on'])} · strategies "
+                                  +(', '.join(access.get('strategies') or []) or 'none')+' · valid until '
+                                  +time.strftime('%Y-%m-%d',time.localtime(access['expires'])),flush=True)
+                        except Exception as exc:
+                            logging.warning('Licence update not applied yet: %s', exc)
                 try:   # read-only daily data pack for the user's outside AI agents (reports/daily_pack, after 06:00 MYT)
                     import daily_pack
                     daily_pack.maybe_write(store,cfg)

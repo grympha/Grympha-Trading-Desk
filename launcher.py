@@ -44,6 +44,7 @@ class App:
         self.settings=load_settings();self.tray=None;self.tray_hint_shown=False;self.auto_tries=0
         self.stop_requested=False;self.last_run=None;self.restart_times=[];self.restarting=False;self.restart_pending=False
         self.update_busy=False;self.update_info=None;self.update_restart_pending=False;self.update_gen=0;self.failed_target=None
+        self.login_acct=None;self.lockout=None   # licence login for this launcher session (see licence.py)
         root.title(self.window_title());root.geometry('1160x1010');root.minsize(900,760)
         try:
             if not ICON_FILE.exists():write_icon(ICON_FILE)
@@ -90,6 +91,25 @@ class App:
         if self.settings['autostart_bot']:root.after(20000 if STARTED_BY_WINDOWS else 3000,self.auto_start)
         if STARTED_BY_WINDOWS:root.after(1500,self.startup_notice)
         if self.settings['update_auto_check']:root.after(90000 if STARTED_BY_WINDOWS else 45000,self.update_tick)
+        self.licence_note=None;root.after(5000,self.licence_tick)
+    # ---------------------------------------------------------------- licence updates from Admin (licence_sync.py)
+    def licence_tick(self):
+        """User PC: fetch Admin's licence changes from GitHub now and every 10 minutes (Admin PC: nothing)."""
+        if self.closing:return
+        def work():
+            try:
+                import licence_sync;res=licence_sync.pull()
+            except Exception as exc:res=dict(state='error',message=str(exc)[:200])
+            self.events.put(('licence_sync',res))
+        threading.Thread(target=work,daemon=True).start()
+        self.root.after(600000,self.licence_tick)
+    def on_licence_sync(self,res):
+        if res['state']=='updated':
+            self.write(res['message']+(' · the running bot applies it within 10 minutes' if self.bot else ''))
+            if self.tray:self.tray.balloon('Licence updated',res['message'])
+        elif res['state'] in ('error','no_sync') and res['message']!=self.licence_note:
+            self.write('Licence update check: '+res['message'])
+        self.licence_note=res['message']
     # ---------------------------------------------------------------- desk name (several desks on one PC)
     def desk_label(self):
         """The chosen desk name; otherwise this folder's name when it is not the default one."""
@@ -543,12 +563,37 @@ class App:
         value=int(self.port.get())
         if not 1024<=value<=65535:raise ValueError('Port must be 1024..65535')
         return value
+    def licence_ok(self,auto):
+        """Admin PC: always. User PC: a valid licence and a login in this launcher session."""
+        import licence,launcher_login
+        acc=licence.access()
+        if acc['role']=='admin':return acc
+        if acc['role']=='none' and not auto:   # expired / missing: Admin may have renewed it on GitHub
+            try:
+                import licence_sync;res=licence_sync.pull()
+                if res['state']=='updated':self.write(res['message']);acc=licence.access()
+            except Exception:pass
+        if acc['role']=='none':
+            if auto:self.write('Not started: '+acc['reason'])
+            else:messagebox.showerror('Licence required',acc['reason']+'\n\nAdmin registers your account and sends you the licence file and a password.')
+            return None
+        if self.login_acct==acc['acct']:return acc
+        if auto:
+            self.write('Not started: log in first (press Start bot and enter your account number and password).');return None
+        self.lockout=self.lockout or launcher_login.Lockout()
+        payload=launcher_login.ask(self.root,self.lockout)
+        if not payload:return None
+        self.login_acct=payload['acct']
+        self.write(f"Logged in: {payload['name']} · account {payload['acct']} · licence valid until "+time.strftime('%Y-%m-%d',time.localtime(payload['expires'])))
+        return acc
     def start(self,auto=False):
         try:port=self.port_number()
         except Exception as e:messagebox.showerror('Invalid port',str(e));return
         mode=self.mode.get()
         if auto and mode=='real' and not self.settings.get('allow_real_auto'):
             self.write('REAL auto-start is not allowed; press Start bot.');return
+        acc=self.licence_ok(auto)
+        if not acc:return
         if port!=self.settings.get('port'):
             self.settings['port']=port
             try:save_settings(self.settings)
@@ -588,6 +633,10 @@ class App:
                     raise RuntimeError('REAL execution needs MT5 logged into the saved REAL account. Check the REAL execution account row.')
             else:bad=[r for r in rows if r['status']=='FAIL' and r['name'] in ['Python','Configuration','Folder permissions','Telegram','MetaTrader5','numpy','pandas','python-dotenv','ta']]
             if bad:raise RuntimeError('Fix requirements first: '+', '.join(r['name'] for r in bad))
+            if acc['role']=='user':   # the licence is for one MT5 account: MT5 must be logged in to it
+                logged=next((r.get('account_login') for r in rows if r['name']=='Account type'),None)
+                if logged is None or int(logged)!=int(acc['acct']):
+                    raise RuntimeError(f"Your licence is for MT5 account {acc['acct']}; MT5 is logged in to {logged or 'no account'}. Log in to your account in MT5 first.")
             with socket.socket() as sock:
                 try:sock.bind(('127.0.0.1',port))
                 except OSError:raise RuntimeError('Dashboard port in use. Stop older bot/server or choose another port. No bot started.')
@@ -655,6 +704,7 @@ class App:
                     elif data=='exit':self.show_window();self.close()
                 elif kind=='update_status':self.on_update_status(*data)
                 elif kind=='update_result':self.on_update_result(data)
+                elif kind=='licence_sync':self.on_licence_sync(data)
                 elif kind=='telegram':
                     self.tg_busy(False)
                     import telegram_config as tg

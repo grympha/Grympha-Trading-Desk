@@ -53,3 +53,9 @@ desktop.ini
 
 # Quant Agent backtest reports (local)
 reports/
+
+# Licences: the Admin signing key and issued licences never leave the Admin PC;
+# a user's licence file and local password stay on their own PC.
+admin/
+grympha_licence*.json
+licence_local.json

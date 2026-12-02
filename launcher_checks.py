@@ -42,6 +42,7 @@ def inspect_mt5(cfg,mt5):
         else:
             add('Account type','WARN',mode+' · Analysis only','DEMO or REAL execution needs a DEMO or REAL account.')
         rows[-1]['account_mode']=mode;rows[-1]['matches_real']=bool(mode=='REAL' and matches)
+        rows[-1]['account_login']=getattr(a,'login',None)   # the licence login must match this account
         hedging=getattr(a,'margin_mode',None)==2
         add('Hedging','PASS' if hedging else 'FAIL','Hedging' if hedging else 'Netting / unsupported','Use a hedging account so both strategies can hold independent positions.' if not hedging else '')
         permissions=bool(t and getattr(t,'trade_allowed',False) and not getattr(t,'tradeapi_disabled',True) and getattr(a,'trade_allowed',False) and getattr(a,'trade_expert',False))
