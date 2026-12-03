@@ -1458,6 +1458,12 @@ def build_agent(strategy_id, config):
             return ConfluenceScore(config)
         except Exception:
             return None
+    if strategy_id == 'CONFLUENCE_SKIP':
+        try:
+            from live_test_confluence import ConfluenceSkip
+            return ConfluenceSkip(config)
+        except Exception:
+            return None
     if strategy_id == 'LIVE_CONFLUENCE':
         try:
             from live_test_confluence import LiveConfluence
@@ -1546,6 +1552,21 @@ def confluence_score_agents(cfg):
     return [ConfluenceScore.for_score(cfg or {}, s) for s in scores if s in (1, 2, 3, 4, 5)]
 
 
+def confluence_skip_agents(cfg, store=None):
+    """[(agent, base)] Live-Test-only copies of each pair's live Confluence agent with another "skip if
+    extended" limit (`confluence_test.skip_limits`, default [1.25]); none where it equals the live limit."""
+    from live_test_confluence import ConfluenceSkip
+    limits = ((cfg or {}).get('confluence_test') or {}).get('skip_limits') or [1.25]
+    out = []
+    for live, base in live_strategy_agents(cfg, store):
+        if live.strategy_id != 'LIVE_CONFLUENCE':
+            continue
+        for x in limits:
+            if isinstance(x, (int, float)) and x > 0 and float(x) != float(live.config.get('skip_extended_r') or 0):
+                out.append((ConfluenceSkip.for_limit(live, x), base))
+    return out
+
+
 def replace_versions(engine, strategy_id, wanted, follow=None):
     """Register `wanted` [(agent, base)] for one strategy and retire its other versions (REMOVED: never run
     again, their trades stay in the history). A new version starts RUNNING when the pair had a running
@@ -1625,6 +1646,13 @@ def ensure_default_agents(engine, cfg=None):
     replace_versions(engine, 'EW_IMPULSE', ew_wanted)
     replace_versions(engine, 'B6_GUIDE', b6_wanted)
     replace_versions(engine, 'CONFLUENCE_SCORE', cs_wanted, follow='LIVE_CONFLUENCE')
+    # Confluence "skip if extended" limit comparison (Live Test only), following the live agent's settings.
+    try:
+        sk_wanted = confluence_skip_agents(cfg, engine.store)
+    except Exception:
+        sk_wanted = None
+    if sk_wanted is not None:
+        replace_versions(engine, 'CONFLUENCE_SKIP', sk_wanted, follow='LIVE_CONFLUENCE')
     # Gold ORB 09:30 NY is XAUUSD-only (SELL baseline).
     _reg(build_agent('ORB_BREAKOUT_RETEST', cfg.get('orb') or {}), 'XAUUSD')
     # Ported XAUUSD paper desks (gold-tuned ATR/sizing), XAUUSD-only like ORB.

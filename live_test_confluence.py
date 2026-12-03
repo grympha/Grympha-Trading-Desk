@@ -145,3 +145,19 @@ class ConfluenceScore(LiveConfluence):
 
     def label(self):
         return f"Confluence test · score {self.config['min_score']}/5+"
+
+
+class ConfluenceSkip(LiveConfluence):
+    """Live-Test-ONLY comparison of the "skip if extended" limit: the pair's live Confluence agent (same
+    score, hours, analysis and management from the live dashboard) with only `skip_extended_r` changed
+    (default 1.25R; 1-year replay on XAU/XAG/BTC/ETH, 3 Dec 2026: 1.25R +207.8R vs 1.5R +191.1R).
+    Never part of live trading."""
+    strategy_id = 'CONFLUENCE_SKIP'
+    version = 'confluence_skip@1'
+
+    @classmethod
+    def for_limit(cls, live: LiveConfluence, limit: float) -> 'ConfluenceSkip':
+        return cls(dict(live.config, skip_extended_r=float(limit)))
+
+    def label(self):
+        return f"Confluence test · skip {self.config['skip_extended_r']:g}R"
