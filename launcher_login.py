@@ -44,6 +44,21 @@ def attempt(acct, password, lockout: Lockout, root=licence.ROOT):
     return payload
 
 
+def finish(payload, keep: bool, root=licence.ROOT, protect=None):
+    """After a good login: store (keep) or delete the remembered login. Returns the payload with
+    `remembered` True/False and `remember_note` when Windows refused to store it."""
+    out = dict(payload, remembered=False)
+    try:
+        if keep:
+            licence.remember(payload, root, protect=protect)
+            out['remembered'] = True
+        else:
+            licence.forget(root)
+    except Exception as exc:
+        out['remember_note'] = f'Could not remember the login on this PC: {exc}'
+    return out
+
+
 def ask(parent, lockout: Lockout, root=licence.ROOT):
     """Modal login (and first-login password change). Returns the licence payload or None if cancelled."""
     win = tk.Toplevel(parent)
@@ -68,8 +83,15 @@ def ask(parent, lockout: Lockout, root=licence.ROOT):
     ttk.Entry(change, textvariable=new1, show='•', width=24).grid(row=0, column=1, pady=3)
     ttk.Label(change, text='Repeat new password').grid(row=1, column=0, sticky='w')
     ttk.Entry(change, textvariable=new2, show='•', width=24).grid(row=1, column=1, pady=3)
+    keep = tk.BooleanVar(value=False)
+    ttk.Checkbutton(body, text='Remember me on this PC (auto-start after a restart)',
+                    variable=keep).grid(row=6, column=0, columnspan=2, sticky='w', pady=(10, 0))
     buttons = ttk.Frame(body)
-    buttons.grid(row=5, column=0, columnspan=2, sticky='e', pady=(12, 0))
+    buttons.grid(row=7, column=0, columnspan=2, sticky='e', pady=(12, 0))
+
+    def done(payload):
+        result['payload'] = finish(payload, keep.get(), root)
+        win.destroy()
 
     def submit(_e=None):
         try:
@@ -77,16 +99,14 @@ def ask(parent, lockout: Lockout, root=licence.ROOT):
                 if new1.get() != new2.get():
                     raise licence.LicenceError('The new passwords do not match')
                 licence.change_password(acct.get(), pw.get(), new1.get(), root)
-                result['payload'] = licence.login(acct.get(), new1.get(), root)
-                win.destroy()
+                done(licence.login(acct.get(), new1.get(), root))
                 return
             payload = attempt(acct.get(), pw.get(), lockout, root)
             if payload.get('must_change'):
                 change.grid(row=4, column=0, columnspan=2, sticky='w', pady=(8, 0))
                 msg.set('First login: choose your own password (at least 8 characters, letters and numbers).')
                 return
-            result['payload'] = payload
-            win.destroy()
+            done(payload)
         except licence.LicenceError as exc:
             msg.set(str(exc))
 

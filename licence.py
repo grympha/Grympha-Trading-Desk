@@ -303,6 +303,79 @@ def change_password(acct, old, new, root: Path = ROOT, now=None) -> None:
     _write_json(root / LOCAL_FILE.name, local)
 
 
+# ----------------------------------------------------------------------------- remember me
+# "Remember me on this PC": after a good login the launcher may store a token so a PC restart can start the
+# bot without typing the password again. The token is encrypted with Windows DPAPI (only the same Windows
+# user on the same PC can read it) and never holds the password. It names the licence_id and a fingerprint
+# of the password hash in use, so a password change, an Admin password reset (new licence_id), another
+# MT5 account or an expired licence all make it stop working.
+REMEMBER_FILE = ROOT / 'licence_remember.bin'
+_REMEMBER_TAG = b'grympha-remember-v1'
+
+
+def _dpapi(data: bytes, protect: bool) -> bytes:
+    if os.name != 'nt':
+        raise LicenceError('Remember me needs Windows')
+    import ctypes
+    from ctypes import wintypes
+
+    class Blob(ctypes.Structure):
+        _fields_ = [('cbData', wintypes.DWORD), ('pbData', ctypes.POINTER(ctypes.c_char))]
+
+    buf = ctypes.create_string_buffer(data, len(data))
+    src, out = Blob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), Blob()
+    entropy = ctypes.create_string_buffer(_REMEMBER_TAG, len(_REMEMBER_TAG))
+    ent = Blob(len(_REMEMBER_TAG), ctypes.cast(entropy, ctypes.POINTER(ctypes.c_char)))
+    crypt = ctypes.windll.crypt32
+    fn = crypt.CryptProtectData if protect else crypt.CryptUnprotectData
+    args = (ctypes.byref(src), (ctypes.c_wchar_p('Grympha login') if protect else None), ctypes.byref(ent),
+            None, None, 0x01, ctypes.byref(out))          # 0x01 = CRYPTPROTECT_UI_FORBIDDEN
+    if not fn(*args):
+        raise LicenceError('Windows could not read the remembered login')
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out.pbData)
+
+
+def _pw_fingerprint(payload: dict, root: Path) -> str:
+    stored = _local(root).get(payload['licence_id']) or payload['pw']
+    return hashlib.sha256(str(stored.get('hash', '')).encode()).hexdigest()[:32]
+
+
+def remember(payload: dict, root: Path = ROOT, protect=None) -> None:
+    """Store the remembered login for this licence (call only after a successful login)."""
+    token = dict(acct=payload['acct'], licence_id=payload['licence_id'], pw=_pw_fingerprint(payload, root))
+    blob = (protect or (lambda d: _dpapi(d, True)))(canonical(token))
+    tmp = root / (REMEMBER_FILE.name + '.tmp')
+    tmp.write_bytes(blob)
+    tmp.replace(root / REMEMBER_FILE.name)
+
+
+def forget(root: Path = ROOT) -> None:
+    try:
+        (root / REMEMBER_FILE.name).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def remembered(root: Path = ROOT, now=None, unprotect=None) -> dict | None:
+    """The licence payload when a remembered login still matches the current licence and password, else None."""
+    path = root / REMEMBER_FILE.name
+    if not path.exists():
+        return None
+    payload, _why = find(root, now)
+    try:
+        token = json.loads((unprotect or (lambda d: _dpapi(d, False)))(path.read_bytes()))
+        ok = (payload is not None and token.get('acct') == payload['acct']
+              and token.get('licence_id') == payload['licence_id']
+              and payload['licence_id'] in _local(root)                     # first-login password change done
+              and hmac.compare_digest(str(token.get('pw')), _pw_fingerprint(payload, root)))
+    except Exception:
+        ok = False
+    return payload if ok else None
+
+
 # ----------------------------------------------------------------------------- access
 def access(root: Path = ROOT, now=None) -> dict:
     """What this PC may do: Admin (signing key present) -> everything; a valid licence -> its tabs and

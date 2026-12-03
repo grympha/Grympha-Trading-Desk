@@ -81,6 +81,10 @@ class App:
         self.stop_button=ttk.Button(run,text='Stop bot',command=self.stop,state='disabled');self.stop_button.pack(side='left',padx=3)
         self.restart_button=ttk.Button(run,text='Restart bot',command=self.restart_bot,state='disabled');self.restart_button.pack(side='left',padx=3)
         ttk.Button(run,text='Open dashboard',command=self.open_dashboard).pack(side='left',padx=3)
+        try:
+            import licence
+            if not licence.is_admin():ttk.Button(run,text='Log out',command=self.log_out).pack(side='left',padx=3)
+        except Exception:pass
         self.build_real_account(root);self.build_telegram(root);self.build_windows_options(root);self.build_updates(root)
         self.status=tk.StringVar(value='Ready · no bot started');ttk.Label(root,textvariable=self.status).pack(anchor='w',padx=18)
         self.log=tk.Text(root,height=9,font=('Consolas',9),wrap='word');self.log.pack(fill='both',padx=18,pady=(4,14))
@@ -578,14 +582,24 @@ class App:
             else:messagebox.showerror('Licence required',acc['reason']+'\n\nAdmin registers your account and sends you the licence file and a password.')
             return None
         if self.login_acct==acc['acct']:return acc
+        kept=licence.remembered()   # "Remember me on this PC" (DPAPI token; see licence.remember)
+        if kept and kept['acct']==acc['acct']:
+            self.login_acct=kept['acct'];self.write(f"Logged in (remembered on this PC): {kept['name']} · account {kept['acct']}");return acc
         if auto:
             self.write('Not started: log in first (press Start bot and enter your account number and password).');return None
         self.lockout=self.lockout or launcher_login.Lockout()
         payload=launcher_login.ask(self.root,self.lockout)
         if not payload:return None
         self.login_acct=payload['acct']
-        self.write(f"Logged in: {payload['name']} · account {payload['acct']} · licence valid until "+time.strftime('%Y-%m-%d',time.localtime(payload['expires'])))
+        self.write(f"Logged in: {payload['name']} · account {payload['acct']} · licence valid until "+time.strftime('%Y-%m-%d',time.localtime(payload['expires']))
+                   +(' · remembered on this PC' if payload.get('remembered') else ''))
+        if payload.get('remember_note'):self.write(payload['remember_note'])
         return acc
+    def log_out(self):
+        """User PC: end this launcher login and forget the remembered login (the running bot keeps running)."""
+        import licence
+        licence.forget();self.login_acct=None
+        self.write('Logged out. The login is no longer remembered on this PC; the next Start bot asks for the password.')
     def start(self,auto=False):
         try:port=self.port_number()
         except Exception as e:messagebox.showerror('Invalid port',str(e));return
