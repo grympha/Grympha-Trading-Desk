@@ -14,7 +14,7 @@ from __future__ import annotations
 
 USER_POSTS = frozenset({'/api/controls', '/api/strategy-lots', '/api/portfolio-controls', '/api/telegram-prefs',
                         '/api/telegram-test', '/api/duplicate-ack', '/api/backup-now',
-                        '/api/strategy-settings', '/api/pair-controls'})   # merged: only the User's own choices
+                        '/api/strategy-settings', '/api/pair-controls', '/api/record-gate'})   # merged: only the User's own choices
 CHOICES_KEY = 'licence_user_choices'   # meta: what the User chose; kept when the licence is applied again
 USER_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'max_positions', 'trade_windows')
 # Data a tab needs; a User without the tab cannot read it.

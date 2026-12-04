@@ -254,3 +254,162 @@ def check(store, signal, bases):
         except Exception:
             pass
         return {'action': 'allow', 'slot_key': None, 'note': '', 'error': str(exc)}
+
+
+# --------------------------------------------------------------------------- dashboard and Telegram helpers
+ANNOUNCE_KEY, SEEN_KEY = 'record_gate_announce', 'record_gate_seen'
+
+
+def _meta_get(store, key, default=None):
+    try:
+        with store.connect() as db:
+            row = db.execute('SELECT value FROM meta WHERE key=?', (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+    except Exception:
+        return default
+
+
+def _meta_set(store, key, value):
+    with store.connect() as db:
+        if value is None:
+            db.execute('DELETE FROM meta WHERE key=?', (key,))
+        else:
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (key, json.dumps(value)))
+
+
+def _tables(db):
+    return {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def shadow_tally(store):
+    """Real entries the gate would have stopped (execution rows marked action 'shadow'): how many, and their
+    realised R so far (realised money / the order's estimated risk; open trades are not counted yet)."""
+    n, total = 0, 0.0
+    try:
+        with store.connect() as db:
+            if 'demo_orders' not in _tables(db):
+                return {'would_block': 0, 'r': 0.0}
+            rows = db.execute("SELECT payload FROM demo_orders WHERE payload LIKE '%record_gate%'").fetchall()
+        for row in rows:
+            try:
+                p = json.loads(row[0])
+            except ValueError:
+                continue
+            if (p.get('record_gate') or {}).get('action') != 'shadow':
+                continue
+            n += 1
+            loss = (p.get('risk') or {}).get('estimated_loss')
+            if p.get('realised') is not None and loss:
+                total += float(p['realised']) / float(loss)
+    except Exception:
+        pass
+    return {'would_block': n, 'r': total}
+
+
+def forward_records(store, rows):
+    """{slot_key: {'trades', 'net_r'}}: the same slot's forward Live Test trades (information only)."""
+    out = {}
+    try:
+        with store.connect() as db:
+            tables = _tables(db)
+            if 'live_test_trades' not in tables:
+                return out
+            agents = db.execute('SELECT id, config FROM live_test_agents').fetchall() if 'live_test_agents' in tables else []
+            trades = db.execute('SELECT agent_id, payload FROM live_test_trades').fetchall()
+        setups = {}
+        for a in agents:
+            try:
+                setups[a['id']] = (json.loads(a['config'] or '{}') or {}).get('setup', '') or ''
+            except ValueError:
+                setups[a['id']] = ''
+        per_agent = {}
+        for t in trades:
+            try:
+                p = json.loads(t['payload'])
+            except ValueError:
+                continue
+            if p.get('data_quality_status') != 'VALID':
+                continue
+            n, r = per_agent.get(t['agent_id'], (0, 0.0))
+            per_agent[t['agent_id']] = (n + 1, r + float(p.get('pnl_r') or 0))
+        for g in rows:
+            prefix = f"{g['strategy']}|{g['symbol']}|"
+            n, r = 0, 0.0
+            for aid, (an, ar) in per_agent.items():
+                if aid.startswith(prefix) and (not g.get('setup') or setups.get(aid, '') == g['setup']):
+                    n, r = n + an, r + ar
+            out[g['slot_key']] = {'trades': n, 'net_r': r}
+    except Exception:
+        pass
+    return out
+
+
+def panel(store, status=None):
+    """Everything the dashboard panel shows, in one dict."""
+    rows = view(store)
+    fwd = forward_records(store, rows)
+    for g in rows:
+        g['live_test'] = fwd.get(g['slot_key'], {'trades': 0, 'net_r': 0.0})
+    return {'mode': mode(store), 'rows': rows, 'job': status, 'error': _meta_get(store, ERROR_KEY),
+            'shadow': shadow_tally(store)}
+
+
+def _label(strategy, setup):
+    name = {v: LIVE_LABELS[k] for k, v in LIVE_IDS.items()}.get(strategy, strategy)
+    return name + (f' {SETUP_LABELS.get(setup, setup)}' if setup else '')
+
+
+def queue_announce(store, changes):
+    """Remember the new proposals of a finished run so the bot can send one Telegram message."""
+    new = [c for c in changes if c.get('new') in PROPOSED]
+    if not new:
+        return 0
+    by_key = {g['slot_key']: g for g in view(store)}
+    items = []
+    for c in new:
+        g = by_key.get(c['slot_key'])
+        if g:
+            items.append({'label': _label(g['strategy'], g['setup']), 'symbol': g['symbol'],
+                          'old': c['old'] or 'ALLOWED', 'new': c['new'], 'net_r': g['net_r'] or 0.0})
+    if items:
+        _meta_set(store, ANNOUNCE_KEY, items)
+    return len(items)
+
+
+def take_announce(store):
+    """The proposal message to send (or None); clears what it returned."""
+    items = _meta_get(store, ANNOUNCE_KEY)
+    if not items:
+        return None
+    _meta_set(store, ANNOUNCE_KEY, None)
+    lines = [f"{i['label']} {i['symbol']}: {i['old']} \u2192 {i['new']} ({float(i['net_r']):+.1f}R)" for i in items]
+    return f"\U0001F6E1 Validator monthly check: {len(items)} new proposals\n" + '\n'.join(lines)
+
+
+def blocked_messages(store, now):
+    """Telegram texts for new BLOCKED_RECORD entries: at most one per slot per UTC day (meta record_gate_seen).
+    Always marks them seen, so switching the alert on later does not replay old blocks."""
+    seen = _meta_get(store, SEEN_KEY, {})
+    seen = seen if isinstance(seen, dict) else {}
+    cursor = float(seen.get('_cursor') or now - 86400)
+    today = datetime.fromtimestamp(now, timezone.utc).strftime('%Y-%m-%d')
+    texts, newest = [], cursor
+    with store.connect() as db:
+        if 'demo_orders' not in _tables(db):
+            return []
+        rows = db.execute("SELECT created, symbol, payload FROM demo_orders WHERE status='BLOCKED_RECORD' "
+                          "AND created>? ORDER BY created", (cursor,)).fetchall()
+    for r in rows:
+        newest = max(newest, r['created'])
+        try:
+            p = json.loads(r['payload'])
+        except ValueError:
+            continue
+        key = (p.get('record_gate') or {}).get('slot_key') or r['symbol']
+        if seen.get(key) == today:
+            continue
+        seen[key] = today
+        texts.append('\U0001F6E1 ' + (p.get('note') or 'Validator blocked an entry on ' + r['symbol']))
+    seen['_cursor'] = newest
+    _meta_set(store, SEEN_KEY, seen)
+    return texts

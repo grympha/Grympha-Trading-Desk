@@ -604,6 +604,14 @@ def _run(args):
                     if notifier and texts and telegram_prefs(store).get('loss_reason'):
                         for text in texts:notifier.push(text)
                 except Exception as exc:logging.warning('Loss review alert skipped: %s', exc)
+            if store:
+                try:   # Validator: monthly proposals and blocked entries (marked sent even when the alert is off)
+                    import record_gate
+                    from telegram_notify import load_prefs as telegram_prefs
+                    texts=[t for t in [record_gate.take_announce(store)]+record_gate.blocked_messages(store,time.time()) if t]
+                    if notifier and texts and telegram_prefs(store).get('record_gate'):
+                        for text in texts:notifier.push(text)
+                except Exception as exc:logging.warning('Validator alert skipped: %s', exc)
             if store and not args.once:
                 try:
                     import db_backup

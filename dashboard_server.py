@@ -91,7 +91,7 @@ def build_server(store, port=8765, remote=(), access=None):
             host=self.headers.get('Host','')
             if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}') or origin!='http://'+host or self.headers.get('X-Dashboard-Request')!='controls' or self.headers.get('Content-Type')!='application/json':
                 return self.send(b'Forbidden','text/plain',403)
-            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots','/api/users-issue'):return self.send(b'Not found','text/plain',404)
+            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots','/api/users-issue','/api/record-gate'):return self.send(b'Not found','text/plain',404)
             if not post_allowed(acc(),self.path):return self.send(b'Admin only: this change is not available on a User licence','text/plain',403)
             try:
                 size=int(self.headers.get('Content-Length','0'))
@@ -175,6 +175,18 @@ def build_server(store, port=8765, remote=(), access=None):
                         return self.send(json.dumps({'ok':True,'settings':saved}).encode(),'application/json')
                     saved=save_strategy(store,body)
                     return self.send(json.dumps({'ok':True,'settings':saved}).encode(),'application/json')
+                if self.path=='/api/record-gate':
+                    import record_gate,record_gate_runner
+                    body=json.loads(self.rfile.read(size))
+                    if not isinstance(body,dict):raise ValueError('Invalid validator request')
+                    act=body.get('action')
+                    try:
+                        if act in ('approve','reject'):record_gate.decide(store,str(body.get('slot_key') or ''),act=='approve',time.time())
+                        elif act=='mode':record_gate.set_mode(store,body.get('value'))
+                        elif act=='recheck':record_gate_runner.start(store,monthly=False)
+                        else:raise ValueError('Unknown action')
+                    except RuntimeError as exc:return self.send(str(exc).encode(),'text/plain',409)
+                    return self.send(json.dumps({'ok':True,'validator':record_gate.panel(store,record_gate_runner.status(store))},allow_nan=False).encode(),'application/json')
                 if self.path=='/api/quant-run':
                     import quant_runner
                     body=json.loads(self.rfile.read(size))
@@ -322,6 +334,9 @@ def build_server(store, port=8765, remote=(), access=None):
             if path=='/api/quant-agent':
                 from quant_agent import report_view as quant_view
                 return self.send(json.dumps(quant_view(store),allow_nan=False).encode(),'application/json')
+            if path=='/api/record-gate':
+                import record_gate,record_gate_runner
+                return self.send(json.dumps(record_gate.panel(store,record_gate_runner.status(store)),allow_nan=False).encode(),'application/json')
             if path=='/api/quant-run':
                 import quant_runner
                 body={'options':quant_runner.options(store),'days':list(quant_runner.DAY_CHOICES),'job':quant_runner.status(store)}

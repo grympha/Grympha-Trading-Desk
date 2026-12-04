@@ -97,6 +97,10 @@ def main(argv=None, mt5=None, run=None):
             raise RuntimeError('The replay returned no results.')
         rows = rows_from_results(chosen, results, time.time())
         changes = record_gate.save_run(store, rows, a.monthly, time.time())
+        try:
+            record_gate.queue_announce(store, changes)
+        except Exception as exc:
+            print(f'Announce skipped: {exc}', flush=True)
         _set_error(store, None)
         print(f'Saved {len(rows)} verdicts, {len(changes)} state changes.', flush=True)
         return 0
