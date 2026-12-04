@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import record_gate
+from live_test import VALID
 
 ROOT = Path(__file__).resolve().parent
 LOG = ROOT / 'reports' / 'record_gate_run.log'
@@ -35,9 +36,11 @@ def rows_from_results(slots, results, now):
         res = by.get((agent.strategy_id, base, agent.config_id))
         if res is None:
             continue
-        trades = sorted(res.get('trades') or [], key=lambda t: t['entry_time'])
+        # Same rule as quant_agent.summarise: only VALID trades count; pnl_r is None when risk was 0.
+        trades = sorted((t for t in res.get('trades') or [] if t.get('data_quality_status') == VALID),
+                        key=lambda t: t['entry_time'])
         days = (res['end'] - res['start']) / 86400
-        v = record_gate.verdict([t['pnl_r'] for t in trades], days)
+        v = record_gate.verdict([t.get('pnl_r') or 0.0 for t in trades], days)
         rows.append(dict(v, slot_key=key, strategy=agent.strategy_id, symbol=base,
                          setup=(agent.config or {}).get('setup', ''), config_id=agent.config_id,
                          start=res['start'], end=res['end'], created=now))

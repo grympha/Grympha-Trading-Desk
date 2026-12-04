@@ -7,7 +7,7 @@ from pathlib import Path
 import record_gate as rg
 import record_gate_runner as runner
 from dashboard_store import Store
-from live_test import LiveTestEngine, build_agent
+from live_test import VALID, LiveTestEngine, build_agent
 
 DAY = 86400
 
@@ -19,7 +19,7 @@ class Fake:
 
 def result(n, start, end, pnl=-1.0, symbol='EURUSD', agent=None):
     agent = agent or Fake()
-    trades = [dict(pnl_r=pnl, entry_time=start + i) for i in range(n)]
+    trades = [dict(pnl_r=pnl, entry_time=start + i, data_quality_status=VALID) for i in range(n)]
     return dict(strategy_id=agent.strategy_id, symbol=symbol, config_id=agent.config_id, start=start, end=end,
                 trades=trades)
 
@@ -78,10 +78,20 @@ class Rows(Base):
         end = 1_000_000_000.0
         res = result(0, end - 365 * DAY, end, agent=s)
         # winners first in time, losers later, listed in reverse: halves must follow time order
-        res['trades'] = [dict(pnl_r=-1.0, entry_time=end - 10 * DAY + i) for i in range(20)] + \
-                        [dict(pnl_r=1.0, entry_time=end - 300 * DAY + i) for i in range(20)]
+        res['trades'] = [dict(pnl_r=-1.0, entry_time=end - 10 * DAY + i, data_quality_status=VALID) for i in range(20)] + \
+                        [dict(pnl_r=1.0, entry_time=end - 300 * DAY + i, data_quality_status=VALID) for i in range(20)]
         row = runner.rows_from_results([('k', s, 'EURUSD')], [res], 1.0)[0]
         self.assertEqual((row['h1_r'], row['h2_r']), (20.0, -20.0))
+
+
+    def test_only_valid_trades_and_none_pnl(self):
+        s = Fake()
+        end = 1_000_000_000.0
+        res = result(40, end - 365 * DAY, end, agent=s)
+        res['trades'] += [dict(pnl_r=-5.0, entry_time=end - i, data_quality_status='DATA_GAP') for i in range(10)]
+        res['trades'].append(dict(pnl_r=None, entry_time=end - 99, data_quality_status=VALID))
+        row = runner.rows_from_results([('k', s, 'EURUSD')], [res], 1.0)[0]
+        self.assertEqual((row['trades'], row['net_r']), (41, -40.0))
 
 
 class Failed(Base):
