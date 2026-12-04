@@ -576,7 +576,7 @@ class CmsRegistration(unittest.TestCase):
                     if la.base_symbol == base and la.agent.strategy_id
                     not in ('ORB_BREAKOUT_RETEST', 'H4_LIQ_SWEEP_FVG', 'CRT_H1_M5',
                             'H4_SWING_SWEEP_FVG_ENGULF', 'NY_SWEEP_LONDON', 'INVERSE_FVG_RETEST',
-                            'MOMENTUM_M5_M1', 'ADVOCATE_EMA_PULLBACK', 'AMD_PO3', 'TREND_PULLBACK_M5',
+                            'MOMENTUM_M5_M1', 'ADVOCATE_EMA_PULLBACK', 'AMD_PO3', 'TREND_PULLBACK_M5', 'OB_BREAKOUT_M30',
                             'LIVE_BBMA', 'LIVE_CONFLUENCE', 'LIVE_ORB', 'TRAILFLIP', 'SNR_ZONES', 'EW_IMPULSE', 'CONFLUENCE_SCORE', 'CONFLUENCE_SKIP',
                             'B6_GUIDE')}
             self.assertEqual(len(core), 6)
@@ -595,7 +595,7 @@ class CmsRegistration(unittest.TestCase):
             self.assertEqual(len(b6), 6)                                      # 3 entry modes x key-level filter
             self.assertTrue(all(la.status == 'PAUSED' for la in b6))
         # ORB, the two ported gold desks and the AMD Power-of-Three models are XAUUSD-only
-        for sid in ('ORB_BREAKOUT_RETEST', 'MOMENTUM_M5_M1', 'ADVOCATE_EMA_PULLBACK', 'AMD_PO3', 'TREND_PULLBACK_M5'):
+        for sid in ('ORB_BREAKOUT_RETEST', 'MOMENTUM_M5_M1', 'ADVOCATE_EMA_PULLBACK', 'AMD_PO3', 'TREND_PULLBACK_M5', 'OB_BREAKOUT_M30'):
             bases = {la.base_symbol for la in eng.agents.values()
                      if la.agent.strategy_id == sid}
             self.assertEqual(bases, {'XAUUSD'}, sid)
