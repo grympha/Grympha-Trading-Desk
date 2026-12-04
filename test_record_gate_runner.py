@@ -132,6 +132,40 @@ class Failed(Base):
         self.assertEqual(seen, [1])
 
 
+class KeyRoundTrip(Base):
+    """The key the runner saves a slot under must equal the key the runtime check derives for its signal."""
+    CFG = {'symbols': ['XAUUSD'], 'confluence': {'symbols': ['XAUUSD']}, 'orb': {'symbols': ['XAUUSD']}}
+
+    def runtime_key(self, signal):
+        r = rg.check(self.store, signal, self.CFG)
+        self.assertNotIn('error', r)
+        return r['slot_key']
+
+    def test_live_strategies(self):
+        keys = [k for k, _, _ in rg.slots(self.CFG, self.store)]
+        for sig, key in ((dict(strategy='BBMA', setup='CSA_REENTRY', symbol='XAUUSD.m'), 'LIVE_BBMA|XAUUSD|CSA_REENTRY'),
+                         (dict(strategy='CONFLUENCE', symbol='XAUUSD'), 'LIVE_CONFLUENCE|XAUUSD|'),
+                         (dict(strategy='ORB', symbol='XAUUSD'), 'LIVE_ORB|XAUUSD|')):
+            self.assertEqual(self.runtime_key(sig), key)
+            self.assertIn(key, keys)
+
+    def test_agent_signal(self):
+        import agent_execution
+        a = build_agent('SNR_ZONES', {})
+        aid = f'SNR_ZONES|XAUUSD|{a.config_id}'
+        with self.store.connect() as db:
+            db.execute('INSERT INTO live_test_agents VALUES (?,?,?,?,?,?,?,?)',
+                       (aid, 'SNR_ZONES', 'XAUUSD', a.config_id, json.dumps(a.config), 'RUNNING', '{}', 0))
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('agent_execution', json.dumps(
+                {aid: dict(label='x', symbol='XAUUSD', strategy_id='SNR_ZONES', ledger='AGENT:1', enabled_epoch=1)})))
+        pos = dict(side='BUY', entry_price=2000.0, initial_sl=1990.0, initial_tp=2020.0, trade_id='t1', symbol='XAUUSD.m')
+        sig = agent_execution.signal_from(pos, dict(label='x', strategy_id='SNR_ZONES'), aid, 1000.0)
+        self.assertTrue(agent_execution.is_agent(sig['strategy']))
+        keys = [k for k, _, _ in rg.slots(self.CFG, self.store)]
+        self.assertIn(self.runtime_key(sig), keys)
+        self.assertEqual(self.runtime_key(sig), f"SNR_ZONES|XAUUSD|{a.config.get('setup', '')}")
+
+
 def ts(y, m, d, h=12):
     return datetime(y, m, d, h, tzinfo=timezone.utc).timestamp()
 
@@ -156,10 +190,18 @@ class Due(Base):
 
     def test_due_first_weekend(self):
         self.assertEqual(self.due(ts(2026, 12, 5)), (True, None))
-        self.assertEqual(self.due(ts(2026, 12, 12)), (False, None))
         self.meta(rg.LAST_MONTHLY_KEY, ts(2026, 12, 5))
+        self.assertEqual(self.due(ts(2026, 12, 12)), (False, None))
         self.assertEqual(self.due(ts(2026, 12, 6)), (False, None))
         self.assertEqual(self.due(ts(2026, 12, 4)), (False, None))   # Friday
+
+    def test_monthly_catch_up(self):
+        self.assertEqual(self.due(ts(2026, 12, 4)), (False, None))   # Fri 4th: before the first weekend
+        self.assertEqual(self.due(ts(2026, 12, 7)), (False, None))   # Mon 7th: first week, not a weekend
+        self.assertEqual(self.due(ts(2026, 12, 8)), (True, None))    # Tue 8th, no run this month: catch up
+        self.meta(rg.LAST_MONTHLY_KEY, ts(2026, 12, 5))
+        self.assertEqual(self.due(ts(2026, 12, 8)), (False, None))   # already ran this month
+        self.assertEqual(self.due(ts(2027, 1, 12)), (True, None))    # last run was last month
 
     def test_due_changed_config_within_24h(self):
         self.meta(rg.LAST_MONTHLY_KEY, ts(2026, 12, 5))

@@ -35,7 +35,7 @@ async function refreshValidator() {
 function renderValidator() {
  const v = validatorData; if (!v) return;
  const err = $('rg-error');
- if (err) { const msg = v.error ? 'Validator check failed: ' + v.error : ''; err.textContent = msg; err.hidden = !msg; }
+ if (err) { const msg = v.error ? (v.error_source === 'check' ? 'Validator entry check failed (entries were allowed): ' : 'Validator replay failed: ') + v.error : ''; err.textContent = msg; err.hidden = !msg; }
  $('rg-mode').value = v.mode || 'SHADOW';
  const rows = v.rows || [], job = v.job || {};
  const busy = job.state === 'RUNNING';

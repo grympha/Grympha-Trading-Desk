@@ -10,6 +10,7 @@ MIN_DAYS = 182
 MODES = ('OFF', 'SHADOW', 'ON')
 DEFAULT_MODE = 'SHADOW'
 MODE_KEY, LAST_MONTHLY_KEY, ERROR_KEY = 'record_gate_mode', 'record_gate_last_monthly', 'record_gate_error'
+CHECK_ERROR_KEY = 'record_gate_check_error'   # runtime check failures; ERROR_KEY belongs to the replay runner
 PROPOSED = ('PROPOSED_BLOCK', 'PROPOSED_UNBLOCK')
 
 SCHEMA = '''CREATE TABLE IF NOT EXISTS record_gate(
@@ -220,10 +221,43 @@ def _signal_slot(store, signal, bases):
     return LIVE_IDS[strategy], base, setup, label
 
 
-def check(store, signal, bases):
-    """Runtime decision for one real-account entry: {'action': allow|shadow|block, 'slot_key', 'note'[, 'error']}.
-    Read-only and fail-open: it never raises and never touches an order."""
+def bases_from_cfg(cfg):
+    """Base symbols a live signal's broker symbol may start with: live pairs, Confluence pairs, gold."""
+    cfg = cfg or {}
+    return sorted(set(cfg.get('symbols') or []) | set((cfg.get('confluence') or {}).get('symbols') or []) | {'XAUUSD'})
+
+
+def _clear_check_error(store):
+    """Drop a stale runtime-check error; writes only when one is set."""
     try:
+        with store.connect() as db:
+            if db.execute('SELECT 1 FROM meta WHERE key=?', (CHECK_ERROR_KEY,)).fetchone():
+                db.execute('DELETE FROM meta WHERE key=?', (CHECK_ERROR_KEY,))
+    except Exception:
+        pass
+
+
+def check(store, signal, cfg):
+    """Runtime decision for one real-account entry: {'action': allow|shadow|block, 'slot_key', 'note'[, 'error']}.
+    Read-only and fail-open: it never raises and never touches an order. `cfg` is the bot config (bases are
+    derived inside the fail-open path). Failures go to meta record_gate_check_error until a check succeeds."""
+    try:
+        result = _decide(store, signal, bases_from_cfg(cfg))
+        _clear_check_error(store)
+        return result
+    except Exception as exc:
+        try:
+            _ensure(store)
+            with store.connect() as db:
+                db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',
+                           (CHECK_ERROR_KEY, json.dumps({'message': str(exc) or type(exc).__name__, 'time': time.time()})))
+        except Exception:
+            pass
+        return {'action': 'allow', 'slot_key': None, 'note': '', 'error': str(exc)}
+
+
+def _decide(store, signal, bases):
+    if True:
         m = mode(store)
         if m == 'OFF':
             return {'action': 'allow', 'slot_key': None, 'note': ''}
@@ -255,13 +289,6 @@ def check(store, signal, bases):
             note = (f"Validator: {label} {sym} is blocked (approved {date}); its latest replay is "
                     f"{(rec['verdict'] if rec else None) or 'missing'}.")
         return {'action': action, 'slot_key': key, 'note': note}
-    except Exception as exc:
-        try:
-            with store.connect() as db:
-                db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (ERROR_KEY, json.dumps(str(exc))))
-        except Exception:
-            pass
-        return {'action': 'allow', 'slot_key': None, 'note': '', 'error': str(exc)}
 
 
 # --------------------------------------------------------------------------- dashboard and Telegram helpers
@@ -364,7 +391,11 @@ def panel(store, status=None):
     fwd = forward_records(store, rows)
     for g in rows:
         g['live_test'] = fwd.get(g['slot_key'], {'trades': 0, 'net_r': 0.0})
-    return {'mode': mode(store), 'rows': rows, 'job': status, 'error': _meta_get(store, ERROR_KEY),
+    err, src = _meta_get(store, ERROR_KEY), 'replay'
+    if not err:
+        ce = _meta_get(store, CHECK_ERROR_KEY)
+        err, src = (ce.get('message') if isinstance(ce, dict) else ce), 'check'
+    return {'mode': mode(store), 'rows': rows, 'job': status, 'error': err or None, 'error_source': src if err else None,
             'shadow': shadow_tally(store)}
 
 
@@ -405,6 +436,7 @@ def blocked_messages(store, now):
     Always marks them seen, so switching the alert on later does not replay old blocks."""
     seen = _meta_get(store, SEEN_KEY, {})
     seen = seen if isinstance(seen, dict) else {}
+    before = dict(seen)
     cursor = float(seen.get('_cursor') or now - 86400)
     today = datetime.fromtimestamp(now, timezone.utc).strftime('%Y-%m-%d')
     texts, newest = [], cursor
@@ -425,5 +457,6 @@ def blocked_messages(store, now):
         seen[key] = today
         texts.append('\U0001F6E1 ' + (p.get('note') or 'Validator blocked an entry on ' + r['symbol']))
     seen['_cursor'] = newest
-    _meta_set(store, SEEN_KEY, seen)
+    if seen != before:
+        _meta_set(store, SEEN_KEY, seen)
     return texts

@@ -319,8 +319,7 @@ class DemoExecutor:
             self.reserve(signal,'BLOCKED',dict(base,note='Paused: another bot copy is trading this account (System Health). Acknowledge there to resume.'))
             return
         import record_gate
-        bases=sorted(set(self.cfg.get('symbols') or [])|set((self.cfg.get('confluence') or {}).get('symbols') or [])|{'XAUUSD'})
-        gate=record_gate.check(self.store,signal,bases);base['record_gate']=gate
+        gate=record_gate.check(self.store,signal,self.cfg);base['record_gate']=gate
         if gate['action']=='block':
             self.reserve(signal,'BLOCKED_RECORD',dict(base,note=gate['note']));return
         if self.risk_check.capacity_exceeded(all_rows,self.max_positions):

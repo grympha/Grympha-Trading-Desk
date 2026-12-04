@@ -114,7 +114,7 @@ class Check(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.store = Store(Path(self.tmp.name) / 'db.sqlite3')
         self.sig = dict(strategy='CONFLUENCE', symbol='EURNZD', key='k')
-        self.bases = ['EURNZD', 'XAUUSD']
+        self.cfg = {'symbols': ['EURNZD'], 'confluence': {'symbols': []}}
 
     def blocked(self, key='LIVE_CONFLUENCE|EURNZD|', state='BLOCKED', config_id='c1'):
         rg.save_run(self.store, [row(strategy='LIVE_CONFLUENCE', symbol='EURNZD', config_id=config_id,
@@ -126,26 +126,26 @@ class Check(unittest.TestCase):
         self.blocked()
         for mode, action in (('OFF', 'allow'), ('SHADOW', 'shadow'), ('ON', 'block')):
             rg.set_mode(self.store, mode)
-            self.assertEqual(rg.check(self.store, self.sig, self.bases)['action'], action, mode)
+            self.assertEqual(rg.check(self.store, self.sig, self.cfg)['action'], action, mode)
         self.blocked(state='PROPOSED_BLOCK')
         rg.set_mode(self.store, 'ON')
-        self.assertEqual(rg.check(self.store, self.sig, self.bases)['action'], 'shadow')
+        self.assertEqual(rg.check(self.store, self.sig, self.cfg)['action'], 'shadow')
 
     def test_check_note_text(self):
         self.blocked()
         rg.set_mode(self.store, 'ON')
-        self.assertEqual(rg.check(self.store, self.sig, self.bases)['note'],
+        self.assertEqual(rg.check(self.store, self.sig, self.cfg)['note'],
                          'Validator: Confluence EURNZD lost -122.0R over 12 months (both halves negative). '
                          'Approved block since 1970-01-01.')
 
     def test_check_suffix_symbol(self):
         self.blocked()
         rg.set_mode(self.store, 'ON')
-        r = rg.check(self.store, dict(self.sig, symbol='EURNZD.m'), self.bases)
+        r = rg.check(self.store, dict(self.sig, symbol='EURNZD.m'), self.cfg)
         self.assertEqual((r['action'], r['slot_key']), ('block', 'LIVE_CONFLUENCE|EURNZD|'))
 
     def test_check_unknown_slot_allows_without_error(self):
-        r = rg.check(self.store, self.sig, self.bases)
+        r = rg.check(self.store, self.sig, self.cfg)
         self.assertEqual(r['action'], 'allow')
         self.assertNotIn('error', r)
 
@@ -153,9 +153,28 @@ class Check(unittest.TestCase):
         class Broken:
             def connect(self):
                 raise RuntimeError('boom')
-        r = rg.check(Broken(), self.sig, self.bases)
+        r = rg.check(Broken(), self.sig, self.cfg)
         self.assertEqual(r['action'], 'allow')
         self.assertIn('boom', r['error'])
+
+    def test_check_malformed_cfg_fails_open(self):
+        r = rg.check(self.store, self.sig, {'confluence': {'symbols': 5}})
+        self.assertEqual(r['action'], 'allow')
+        self.assertIn('error', r)
+        self.assertIsNotNone(rg._meta_get(self.store, rg.CHECK_ERROR_KEY))
+
+    def test_check_error_clears_on_success_and_shows_in_panel(self):
+        rg.check(self.store, self.sig, {'confluence': {'symbols': 5}})
+        p = rg.panel(self.store)
+        self.assertEqual(p['error_source'], 'check')
+        self.assertTrue(p['error'])
+        self.assertIsNone(rg._meta_get(self.store, rg.ERROR_KEY))     # runner key untouched
+        rg._meta_set(self.store, rg.ERROR_KEY, 'replay broke')
+        self.assertEqual((rg.panel(self.store)['error'], rg.panel(self.store)['error_source']), ('replay broke', 'replay'))
+        rg._meta_set(self.store, rg.ERROR_KEY, None)
+        self.assertEqual(rg.check(self.store, self.sig, self.cfg)['action'], 'allow')
+        self.assertIsNone(rg._meta_get(self.store, rg.CHECK_ERROR_KEY))
+        self.assertIsNone(rg.panel(self.store)['error'])
 
     def test_check_ignores_config_change(self):
         self.blocked(config_id='old')
@@ -163,7 +182,7 @@ class Check(unittest.TestCase):
         rg.save_run(self.store, [row(verdict='TOO_FEW', symbol='EURNZD', config_id='new')], False, 2000.0)
         with self.store.connect() as db:
             self.assertEqual(db.execute('SELECT state FROM record_gate_state').fetchone()['state'], 'PROPOSED_UNBLOCK')
-        self.assertEqual(rg.check(self.store, self.sig, self.bases)['action'], 'block')
+        self.assertEqual(rg.check(self.store, self.sig, self.cfg)['action'], 'block')
 
     def test_check_agent_signal(self):
         rg.save_run(self.store, [row(strategy='SNR_ZONES', symbol='XAUUSD')], True, 1000.0)
@@ -171,7 +190,7 @@ class Check(unittest.TestCase):
             db.execute("UPDATE record_gate_state SET state='BLOCKED'")
         rg.set_mode(self.store, 'ON')
         sig = dict(strategy='AGENT:1234abcd', agent_id='SNR_ZONES|XAUUSD|abc', symbol='XAUUSD', agent_label='S&R')
-        self.assertEqual(rg.check(self.store, sig, self.bases)['action'], 'block')
+        self.assertEqual(rg.check(self.store, sig, self.cfg)['action'], 'block')
 
     def test_check_agent_pair_outside_bases(self):
         rg.save_run(self.store, [row(strategy='SNR_ZONES', symbol='US30')], True, 1000.0)
@@ -179,13 +198,13 @@ class Check(unittest.TestCase):
             db.execute("UPDATE record_gate_state SET state='BLOCKED'")
         rg.set_mode(self.store, 'ON')
         sig = dict(strategy='AGENT:1234abcd', agent_id='SNR_ZONES|US30|abc', symbol='US30.cash', agent_label='S&R')
-        r = rg.check(self.store, sig, self.bases)
+        r = rg.check(self.store, sig, self.cfg)
         self.assertEqual((r['action'], r['slot_key']), ('block', 'SNR_ZONES|US30|'))
 
     def test_check_proposed_unblock_note(self):
         self.blocked(state='PROPOSED_UNBLOCK')
         rg.set_mode(self.store, 'ON')
-        r = rg.check(self.store, self.sig, self.bases)
+        r = rg.check(self.store, self.sig, self.cfg)
         self.assertEqual((r['action'], r['note']), ('block', 'Validator: Confluence EURNZD is blocked; '
                                                     'an unblock is waiting for your approval.'))
 
@@ -194,10 +213,10 @@ class Check(unittest.TestCase):
         with self.store.connect() as db:
             db.execute("UPDATE record_gate_state SET state='BLOCKED'")
         rg.set_mode(self.store, 'ON')
-        self.assertIn('its latest replay is OK', rg.check(self.store, self.sig, self.bases)['note'])
+        self.assertIn('its latest replay is OK', rg.check(self.store, self.sig, self.cfg)['note'])
         self.blocked()
         rg.set_mode(self.store, 'SHADOW')
-        note = rg.check(self.store, self.sig, self.bases)['note']
+        note = rg.check(self.store, self.sig, self.cfg)['note']
         self.assertNotIn('Approved block', note)
 
     def test_check_bbma_setup_slot(self):
@@ -205,7 +224,7 @@ class Check(unittest.TestCase):
         with self.store.connect() as db:
             db.execute("UPDATE record_gate_state SET state='BLOCKED'")
         rg.set_mode(self.store, 'ON')
-        r = rg.check(self.store, dict(strategy='BBMA', setup='CSA_REENTRY', symbol='XAUUSD'), self.bases)
+        r = rg.check(self.store, dict(strategy='BBMA', setup='CSA_REENTRY', symbol='XAUUSD'), self.cfg)
         self.assertEqual((r['action'], r['slot_key']), ('block', 'LIVE_BBMA|XAUUSD|CSA_REENTRY'))
 
     def test_mode_tolerates_null_value(self):
@@ -215,6 +234,29 @@ class Check(unittest.TestCase):
             db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)')
             db.execute('INSERT INTO meta VALUES (?, NULL)', (rg.MODE_KEY,))
         self.assertEqual(rg.mode(self.store), 'SHADOW')
+
+
+class SeenWrites(unittest.TestCase):
+    def test_blocked_messages_skip_unchanged_write(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        store = Store(Path(tmp.name) / 'db.sqlite3')
+        rg._ensure(store)
+        with store.connect() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS demo_orders(created REAL, symbol TEXT, status TEXT, payload TEXT)')
+        rg.blocked_messages(store, 1000.0)
+        calls = []
+        orig = rg._meta_set
+        rg._meta_set = lambda *a, **k: calls.append(a) or orig(*a, **k)
+        try:
+            self.assertEqual(rg.blocked_messages(store, 1000.0), [])
+            self.assertEqual(calls, [])
+            with store.connect() as db:
+                db.execute("INSERT INTO demo_orders VALUES (1001.0,'EURNZD','BLOCKED_RECORD',?)",
+                           ('{"note":"n","record_gate":{"slot_key":"k"}}',))
+            self.assertEqual(len(rg.blocked_messages(store, 1002.0)), 1)
+            self.assertEqual(len(calls), 1)
+        finally:
+            rg._meta_set = orig
 
 
 if __name__ == '__main__':

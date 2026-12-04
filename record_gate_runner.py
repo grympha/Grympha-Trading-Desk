@@ -217,7 +217,9 @@ def due(store, cfg, now, slots_fn=None):
     if (job.get('state') in ('FAILED', 'INTERRUPTED') or job.get('exit_code') not in (None, 0))             and now - (job.get('finished') or 0) < BACKOFF:
         return False, None            # a failed replay is not retried for BACKOFF seconds
     d = datetime.fromtimestamp(now, timezone.utc)
-    if d.weekday() >= 5 and d.day <= 7:
+    # Monthly: once per calendar month, in the first UTC weekend, or at the first chance after it (catch-up
+    # when the PC was off that weekend or the run failed).
+    if d.weekday() >= 5 or d.day > 7:
         last = _meta(store, record_gate.LAST_MONTHLY_KEY)
         ld = datetime.fromtimestamp(last, timezone.utc) if isinstance(last, (int, float)) else None
         if ld is None or (ld.year, ld.month) != (d.year, d.month):
