@@ -173,6 +173,49 @@ class Check(unittest.TestCase):
         sig = dict(strategy='AGENT:1234abcd', agent_id='SNR_ZONES|XAUUSD|abc', symbol='XAUUSD', agent_label='S&R')
         self.assertEqual(rg.check(self.store, sig, self.bases)['action'], 'block')
 
+    def test_check_agent_pair_outside_bases(self):
+        rg.save_run(self.store, [row(strategy='SNR_ZONES', symbol='US30')], True, 1000.0)
+        with self.store.connect() as db:
+            db.execute("UPDATE record_gate_state SET state='BLOCKED'")
+        rg.set_mode(self.store, 'ON')
+        sig = dict(strategy='AGENT:1234abcd', agent_id='SNR_ZONES|US30|abc', symbol='US30.cash', agent_label='S&R')
+        r = rg.check(self.store, sig, self.bases)
+        self.assertEqual((r['action'], r['slot_key']), ('block', 'SNR_ZONES|US30|'))
+
+    def test_check_proposed_unblock_note(self):
+        self.blocked(state='PROPOSED_UNBLOCK')
+        rg.set_mode(self.store, 'ON')
+        r = rg.check(self.store, self.sig, self.bases)
+        self.assertEqual((r['action'], r['note']), ('block', 'Validator: Confluence EURNZD is blocked; '
+                                                    'an unblock is waiting for your approval.'))
+
+    def test_check_blocked_non_losing_and_shadow_notes(self):
+        rg.save_run(self.store, [row(strategy='LIVE_CONFLUENCE', symbol='EURNZD', verdict='OK')], True, 1000.0)
+        with self.store.connect() as db:
+            db.execute("UPDATE record_gate_state SET state='BLOCKED'")
+        rg.set_mode(self.store, 'ON')
+        self.assertIn('its latest replay is OK', rg.check(self.store, self.sig, self.bases)['note'])
+        self.blocked()
+        rg.set_mode(self.store, 'SHADOW')
+        note = rg.check(self.store, self.sig, self.bases)['note']
+        self.assertNotIn('Approved block', note)
+
+    def test_check_bbma_setup_slot(self):
+        rg.save_run(self.store, [row(strategy='LIVE_BBMA', symbol='XAUUSD', setup='CSA_REENTRY')], True, 1000.0)
+        with self.store.connect() as db:
+            db.execute("UPDATE record_gate_state SET state='BLOCKED'")
+        rg.set_mode(self.store, 'ON')
+        r = rg.check(self.store, dict(strategy='BBMA', setup='CSA_REENTRY', symbol='XAUUSD'), self.bases)
+        self.assertEqual((r['action'], r['slot_key']), ('block', 'LIVE_BBMA|XAUUSD|CSA_REENTRY'))
+
+    def test_mode_tolerates_null_value(self):
+        rg._ensure(self.store)
+        with self.store.connect() as db:
+            db.execute('DROP TABLE meta')
+            db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)')
+            db.execute('INSERT INTO meta VALUES (?, NULL)', (rg.MODE_KEY,))
+        self.assertEqual(rg.mode(self.store), 'SHADOW')
+
 
 if __name__ == '__main__':
     unittest.main()

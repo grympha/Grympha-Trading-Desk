@@ -156,11 +156,12 @@ def mode(store):
     _ensure(store)
     with store.connect() as db:
         row = db.execute('SELECT value FROM meta WHERE key=?', (MODE_KEY,)).fetchone()
+    raw = row['value'] if row else None
     try:
-        value = json.loads(row['value']) if row else None
+        value = json.loads(raw) if isinstance(raw, str) else None
     except ValueError:
-        value = row['value']
-    return value if value in MODES else DEFAULT_MODE
+        value = raw
+    return value if isinstance(value, str) and value in MODES else DEFAULT_MODE
 
 
 def set_mode(store, value):
@@ -188,23 +189,24 @@ def _signal_slot(store, signal, bases):
     """(strategy_id, base_symbol, setup, label) for a signal, or None when it is not a gated pair."""
     import agent_execution
     symbol = signal.get('symbol') or ''
-    matches = [b for b in bases if b and symbol.startswith(b)]
-    if not matches:
-        return None
-    base = max(matches, key=len)
     if agent_execution.is_agent(signal.get('strategy')):
         agent_id = signal.get('agent_id') or ''
-        strategy_id = agent_id.split('|')[0]
+        parts = agent_id.split('|')
+        strategy_id = parts[0]
+        base = parts[1] if len(parts) > 1 else ''
         setup = ''
         with store.connect() as db:
             has = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_test_agents'").fetchone()
-            r = db.execute('SELECT config FROM live_test_agents WHERE id=?', (agent_id,)).fetchone() if has else None
+            r = db.execute('SELECT symbol, config FROM live_test_agents WHERE id=?', (agent_id,)).fetchone() if has else None
         if r:
+            base = r['symbol'] or base
             setup = (json.loads(r['config'] or '{}') or {}).get('setup', '') or ''
-        return strategy_id, base, setup, signal.get('agent_label') or strategy_id
+        return (strategy_id, base, setup, signal.get('agent_label') or strategy_id) if base else None
+    matches = [b for b in bases if b and symbol.startswith(b)]
     strategy = signal.get('strategy')
-    if strategy not in LIVE_IDS:
+    if not matches or strategy not in LIVE_IDS:
         return None
+    base = max(matches, key=len)
     setup = (signal.get('setup') or '') if strategy == 'BBMA' else ''
     label = LIVE_LABELS[strategy] + (f' {SETUP_LABELS.get(setup, setup)}' if setup else '')
     return LIVE_IDS[strategy], base, setup, label
@@ -224,7 +226,7 @@ def check(store, signal, bases):
         key = slot_key(strategy_id, base, setup)
         with store.connect() as db:
             st = db.execute('SELECT state, since FROM record_gate_state WHERE slot_key=?', (key,)).fetchone()
-            rec = db.execute('SELECT net_r FROM record_gate WHERE slot_key=?', (key,)).fetchone() if st else None
+            rec = db.execute('SELECT net_r, verdict FROM record_gate WHERE slot_key=?', (key,)).fetchone() if st else None
         state = st['state'] if st else None
         if state in ('BLOCKED', 'PROPOSED_UNBLOCK'):
             action = 'block' if m == 'ON' else 'shadow'
@@ -232,10 +234,18 @@ def check(store, signal, bases):
             action = 'shadow'
         else:
             return {'action': 'allow', 'slot_key': key, 'note': ''}
-        net = float(rec['net_r']) if rec and rec['net_r'] is not None else 0.0
         date = datetime.fromtimestamp(st['since'] or 0, timezone.utc).strftime('%Y-%m-%d')
-        note = (f"Validator: {label} {signal.get('symbol')} lost {net:+.1f}R over 12 months "
-                f"(both halves negative). Approved block since {date}.")
+        sym = signal.get('symbol')
+        if state == 'PROPOSED_BLOCK':
+            note = f"Validator: {label} {sym} has a proposed block waiting for your approval; not enforced yet."
+        elif state == 'PROPOSED_UNBLOCK':
+            note = f"Validator: {label} {sym} is blocked; an unblock is waiting for your approval."
+        elif rec and rec['verdict'] == 'LOSING' and rec['net_r'] is not None:
+            tail = f"Approved block since {date}." if action == 'block' else f"Block approved {date}; not enforced (Shadow)."
+            note = f"Validator: {label} {sym} lost {float(rec['net_r']):+.1f}R over 12 months (both halves negative). {tail}"
+        else:
+            note = (f"Validator: {label} {sym} is blocked (approved {date}); its latest replay is "
+                    f"{(rec['verdict'] if rec else None) or 'missing'}.")
         return {'action': action, 'slot_key': key, 'note': note}
     except Exception as exc:
         try:
