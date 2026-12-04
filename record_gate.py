@@ -1,6 +1,7 @@
 """Pair-record gate: monthly verdict per strategy x pair x setup, and the approval state machine.
 
 Pure storage and rules; the replay runner, runtime check and dashboard panel live elsewhere."""
+import json
 from datetime import datetime, timezone
 
 MIN_TRADES = 30
@@ -31,7 +32,6 @@ def slot_key(strategy_id, symbol, setup):
 def slots(cfg, store):
     """[(slot_key, agent, base_symbol)]: the live strategies on their live pairs (never the Live-Test-only
     extra pairs) plus every Live Test agent switched on for live trading, rebuilt from its saved config."""
-    import json
     import agent_execution
     import live_test
     cfg = cfg or {}
@@ -132,7 +132,7 @@ def save_run(store, rows, monthly, now):
             if new != old:
                 changes.append({'slot_key': key, 'old': old, 'new': new})
         if monthly:
-            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (LAST_MONTHLY_KEY, str(now)))
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (LAST_MONTHLY_KEY, json.dumps(now)))
     return changes
 
 
@@ -156,7 +156,11 @@ def mode(store):
     _ensure(store)
     with store.connect() as db:
         row = db.execute('SELECT value FROM meta WHERE key=?', (MODE_KEY,)).fetchone()
-    return row['value'] if row and row['value'] in MODES else DEFAULT_MODE
+    try:
+        value = json.loads(row['value']) if row else None
+    except ValueError:
+        value = row['value']
+    return value if value in MODES else DEFAULT_MODE
 
 
 def set_mode(store, value):
@@ -164,7 +168,7 @@ def set_mode(store, value):
         raise ValueError(f'mode must be one of {MODES}')
     _ensure(store)
     with store.connect() as db:
-        db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (MODE_KEY, value))
+        db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (MODE_KEY, json.dumps(value)))
 
 
 def view(store):
@@ -173,3 +177,70 @@ def view(store):
         rows = db.execute('SELECT g.*, s.state, s.since, s.override_until, s.note FROM record_gate g '
                           'LEFT JOIN record_gate_state s ON s.slot_key=g.slot_key ORDER BY g.slot_key').fetchall()
     return [dict(r) for r in rows]
+
+
+LIVE_IDS = {'BBMA': 'LIVE_BBMA', 'CONFLUENCE': 'LIVE_CONFLUENCE', 'ORB': 'LIVE_ORB'}
+LIVE_LABELS = {'BBMA': 'BBMA', 'CONFLUENCE': 'Confluence', 'ORB': 'ORB'}
+SETUP_LABELS = {'CSA_REENTRY': 'CSA re-entry', 'MOMENTUM_REENTRY': 'Momentum re-entry', 'MHV_REVERSAL': 'MHV reversal'}
+
+
+def _signal_slot(store, signal, bases):
+    """(strategy_id, base_symbol, setup, label) for a signal, or None when it is not a gated pair."""
+    import agent_execution
+    symbol = signal.get('symbol') or ''
+    matches = [b for b in bases if b and symbol.startswith(b)]
+    if not matches:
+        return None
+    base = max(matches, key=len)
+    if agent_execution.is_agent(signal.get('strategy')):
+        agent_id = signal.get('agent_id') or ''
+        strategy_id = agent_id.split('|')[0]
+        setup = ''
+        with store.connect() as db:
+            has = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='live_test_agents'").fetchone()
+            r = db.execute('SELECT config FROM live_test_agents WHERE id=?', (agent_id,)).fetchone() if has else None
+        if r:
+            setup = (json.loads(r['config'] or '{}') or {}).get('setup', '') or ''
+        return strategy_id, base, setup, signal.get('agent_label') or strategy_id
+    strategy = signal.get('strategy')
+    if strategy not in LIVE_IDS:
+        return None
+    setup = (signal.get('setup') or '') if strategy == 'BBMA' else ''
+    label = LIVE_LABELS[strategy] + (f' {SETUP_LABELS.get(setup, setup)}' if setup else '')
+    return LIVE_IDS[strategy], base, setup, label
+
+
+def check(store, signal, bases):
+    """Runtime decision for one real-account entry: {'action': allow|shadow|block, 'slot_key', 'note'[, 'error']}.
+    Read-only and fail-open: it never raises and never touches an order."""
+    try:
+        m = mode(store)
+        if m == 'OFF':
+            return {'action': 'allow', 'slot_key': None, 'note': ''}
+        found = _signal_slot(store, signal, bases)
+        if not found:
+            return {'action': 'allow', 'slot_key': None, 'note': ''}
+        strategy_id, base, setup, label = found
+        key = slot_key(strategy_id, base, setup)
+        with store.connect() as db:
+            st = db.execute('SELECT state, since FROM record_gate_state WHERE slot_key=?', (key,)).fetchone()
+            rec = db.execute('SELECT net_r FROM record_gate WHERE slot_key=?', (key,)).fetchone() if st else None
+        state = st['state'] if st else None
+        if state in ('BLOCKED', 'PROPOSED_UNBLOCK'):
+            action = 'block' if m == 'ON' else 'shadow'
+        elif state == 'PROPOSED_BLOCK':
+            action = 'shadow'
+        else:
+            return {'action': 'allow', 'slot_key': key, 'note': ''}
+        net = float(rec['net_r']) if rec and rec['net_r'] is not None else 0.0
+        date = datetime.fromtimestamp(st['since'] or 0, timezone.utc).strftime('%Y-%m-%d')
+        note = (f"Validator: {label} {signal.get('symbol')} lost {net:+.1f}R over 12 months "
+                f"(both halves negative). Approved block since {date}.")
+        return {'action': action, 'slot_key': key, 'note': note}
+    except Exception as exc:
+        try:
+            with store.connect() as db:
+                db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (ERROR_KEY, json.dumps(str(exc))))
+        except Exception:
+            pass
+        return {'action': 'allow', 'slot_key': None, 'note': '', 'error': str(exc)}
