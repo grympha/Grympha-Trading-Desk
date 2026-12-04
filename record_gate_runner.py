@@ -53,7 +53,7 @@ def _set_error(store, message):
         if message is None:
             db.execute('DELETE FROM meta WHERE key=?', (record_gate.ERROR_KEY,))
         else:
-            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (record_gate.ERROR_KEY, str(message)))
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (record_gate.ERROR_KEY, json.dumps(str(message))))
 
 
 def main(argv=None, mt5=None, run=None):

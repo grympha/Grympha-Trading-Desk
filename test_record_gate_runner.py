@@ -112,7 +112,8 @@ class Failed(Base):
         self.assertEqual(rg.view(self.store), before)
         with self.store.connect() as db:
             err = db.execute('SELECT value FROM meta WHERE key=?', (rg.ERROR_KEY,)).fetchone()[0]
-        self.assertEqual(err, 'mt5 down')
+        self.assertEqual(json.loads(err), 'mt5 down')
+        self.assertEqual(self.store.snapshot()['meta'][rg.ERROR_KEY], 'mt5 down')  # snapshot json.loads every meta value
 
         def ok(jobs, start, end, cfg, mt5, log=print, management=None):
             return [result(40, start, end, 1.0, symbol=b, agent=a) for a, b in jobs]
