@@ -30,7 +30,7 @@ def report_rows(report):
                           round(p['net'],2) if p['net'] is not None else None])
     details = [
         [server_time(r.get('entry_epoch')),server_time(r.get('exit_epoch') or r.get('closed_epoch')),
-         r['strategy'],r['symbol'],r.get('side'),price(r.get('sl')),price(r.get('tp1')),
+         r.get('agent') or r['strategy'],r['symbol'],r.get('side'),price(r.get('sl')),price(r.get('tp1')),
          'Yes' if r.get('be') else '',r['exit_reason'],r['outcome'],
          round(r['realised'],2) if r['realised'] is not None else None,r.get('position_ticket')]
         for r in report['reviews']

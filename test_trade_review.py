@@ -128,6 +128,18 @@ class Review(unittest.TestCase):
         self.assertEqual(summary(self.store,'BBMA')['total'],1)
         self.assertEqual(summary(self.store,'ALL','GBPUSD')['total'],0)
         with self.assertRaises(ValueError):summary(self.store,'WRONG')
+    def test_promoted_agent_filter_and_names(self):
+        self.put();self.put(key='g1',strategy='AGENT:0ef9b693',p=self.payload(agent_label='Gold ORB',agent_id='GOLD_ORB|AUDUSD|x'))
+        self.put(key='g2',strategy='AGENT:123dabdc',p=self.payload(agent_label='B6 Guide'));self.run_review()
+        one=summary(self.store,'AGENT:0ef9b693')
+        self.assertEqual(one['total'],1);self.assertEqual(one['reviews'][0]['agent'],'Gold ORB')
+        self.assertEqual(summary(self.store,'AGENTS')['total'],2)
+        self.assertEqual(summary(self.store,'BBMA')['total'],1)
+        opts={s['id']:s for s in one['strategies']}           # dropdown lists every strategy/agent with trades
+        self.assertEqual(opts['AGENT:0ef9b693']['label'],'Gold ORB');self.assertEqual(opts['AGENT:123dabdc']['count'],1)
+        self.assertIn('BBMA',opts)
+        for bad in ('AGENT:','AGENT:XYZ',"AGENT:1234567' OR 1=1"):
+            with self.assertRaises(ValueError):summary(self.store,bad)
     def test_closed_result_update_refreshes_review(self):
         self.put();self.run_review();self.put(updated=201,p=self.payload(realised=-22))
         self.assertEqual(self.run_review(201)['currencies']['USD']['net'],-22)

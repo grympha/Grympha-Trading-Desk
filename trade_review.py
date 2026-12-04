@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import date, datetime, time as midnight_time, timedelta, timezone
 import json
 import math
+import re
 import time
 
 SCHEMA='''CREATE TABLE IF NOT EXISTS trade_reviews (
@@ -180,8 +181,28 @@ def pair_summary(reports):
     ]
 
 
+AGENT_ID = re.compile(r'AGENT:[0-9a-f]{8}')
+
+
+def agent_names(db, strategies):
+    """{'AGENT:<hash>': agent label} for promoted-agent ledger strategies, from their latest ledger row."""
+    out = {}
+    for s in strategies:
+        if not str(s).startswith('AGENT:'):
+            continue
+        row = db.execute('SELECT payload FROM demo_orders WHERE strategy=? ORDER BY updated DESC LIMIT 1', (s,)).fetchone()
+        try:
+            label = json.loads(row['payload']).get('agent_label') if row else None
+        except (TypeError, ValueError):
+            label = None
+        out[s] = label or s
+    return out
+
+
 def summary(store,strategy='ALL',symbol='ALL',start_date=None,end_date=None,*,all_reviews=False):
-    if strategy not in ('ALL','BBMA','CONFLUENCE','ORB'):raise ValueError('Unknown strategy')
+    # 'AGENTS' = every promoted Live Test agent; 'AGENT:<8 hex>' = one agent (agent_execution.strategy_of)
+    if strategy not in ('ALL','BBMA','CONFLUENCE','ORB','AGENTS') and not AGENT_ID.fullmatch(str(strategy)):
+        raise ValueError('Unknown strategy')
     if start_date and end_date and start_date > end_date:
         raise ValueError('From date must be on or before To date')
     start = date_boundary(start_date) if start_date else None
@@ -193,7 +214,9 @@ def summary(store,strategy='ALL',symbol='ALL',start_date=None,end_date=None,*,al
         scope=json.loads(scope_row['value']) if scope_row else None
         filters = ['account_scope=?']
         parameters = [scope]
-        for clause, value in [('strategy=?', strategy if strategy != 'ALL' else None),
+        if strategy == 'AGENTS':
+            filters.append("strategy LIKE 'AGENT:%'")
+        for clause, value in [('strategy=?', strategy if strategy not in ('ALL','AGENTS') else None),
                               ('symbol=?', symbol if symbol != 'ALL' else None),
                               ('closed_epoch>=?', start), ('closed_epoch<?', end)]:
             if value is not None:
@@ -201,11 +224,15 @@ def summary(store,strategy='ALL',symbol='ALL',start_date=None,end_date=None,*,al
                 parameters.append(value)
         sql = 'SELECT payload FROM trade_reviews WHERE ' + ' AND '.join(filters) + ' ORDER BY closed_epoch DESC'
         rows = db.execute(sql, parameters).fetchall() if scope else []
+        counts = db.execute('SELECT strategy, MIN(symbol) AS symbol, COUNT(*) AS n FROM trade_reviews WHERE account_scope=? GROUP BY strategy',
+                            (scope,)).fetchall() if scope else []
+        names = agent_names(db, [c['strategy'] for c in counts])
         health=db.execute("SELECT value FROM meta WHERE key='trade_review_health'").fetchone()
         from loss_reason import load as load_reasons, weekly
         reasons=load_reasons(db,scope) if scope else {}
     reports=[json.loads(row['payload']) for row in rows]
     for r in reports:
+        if r['strategy'] in names:r['agent']=names[r['strategy']]
         if r['key'] in reasons:r['loss_reason']={k:reasons[r['key']].get(k) for k in ('reason','label','detail','metrics')}
     buckets=defaultdict(list);currencies={}
     for r in reports:
@@ -225,12 +252,15 @@ def summary(store,strategy='ALL',symbol='ALL',start_date=None,end_date=None,*,al
         if giveback>=3:ideas.append('TEST IDEA: compare TP1 partial/break-even policies after costs using a separate validation period.')
         if slips>=3:ideas.append('TEST IDEA: compare spread/slippage constraints and retained opportunity across winners and losers.')
         if not ideas:ideas=['Collect comparable wins and losses before proposing a rule change.']
-        patterns.append(dict(strategy=key[0],symbol=key[1],setup=key[2],side=key[3],currency=key[4],count=len(valid),wins=sum(r['outcome']=='WIN' for r in valid),losses=losses,
+        patterns.append(dict(strategy=key[0],agent=names.get(key[0]),symbol=key[1],setup=key[2],side=key[3],currency=key[4],count=len(valid),wins=sum(r['outcome']=='WIN' for r in valid),losses=losses,
                              sl_losses=sl_losses,tp1_then_loss=giveback,adverse_fills=slips,net=sum(r['realised'] for r in valid),
                              status='UNDER REVIEW' if ready else 'COLLECTING DATA',suggestions=ideas,
                              evidence='Descriptive grouping only; 20 trades / 5 losses is a review threshold, not statistical proof. No rule approved.'))
     health=json.loads(health['value']) if health else {}
     return dict(status=health.get('status','COLLECTING DATA'),updated_epoch=health.get('updated_epoch'),total=len(reports),currencies=currencies,pairs=pair_summary(reports),
                 patterns=sorted(patterns,key=lambda p:(-p['losses'],-p['count'])),
-                loss_reasons_week=weekly({k:v for k,v in reasons.items() if strategy=='ALL' or v.get('strategy')==strategy},time.time()),reviews=reports if all_reviews else reports[:200],
+                loss_reasons_week=weekly({k:v for k,v in reasons.items() if strategy=='ALL' or v.get('strategy')==strategy
+                                          or strategy=='AGENTS' and str(v.get('strategy')).startswith('AGENT:')},time.time()),
+                strategies=[dict(id=c['strategy'],label=names.get(c['strategy'],c['strategy']),symbol=c['symbol'],count=c['n'],agent=c['strategy'].startswith('AGENT:'))
+                            for c in counts],reviews=reports if all_reviews else reports[:200],
                 automatic_changes=False,note='Confirmed closed bot-ledger trades for the current execution account. Latest 200 details; summaries use all reviewed trades. MAE/MFE are sampled lower bounds. No causal or profitability claim; no automatic changes.')
