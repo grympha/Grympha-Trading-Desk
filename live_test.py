@@ -1440,6 +1440,12 @@ def build_agent(strategy_id, config):
             return AdvocateEmaPullback(config)
         except Exception:
             return None
+    if strategy_id == 'TREND_PULLBACK_M5':
+        try:
+            from live_test_trend_pullback import TrendPullbackM5
+            return TrendPullbackM5(config)
+        except Exception:
+            return None
     if strategy_id == 'AMD_PO3':
         try:
             from live_test_amd import AmdPowerOfThree
@@ -1681,6 +1687,8 @@ def ensure_default_agents(engine, cfg=None):
         if vid not in engine.agents:
             parent = engine.agents.get(f"{base_adv.strategy_id}|XAUUSD|{base_adv.config_id}")
             engine.register(var, 'XAUUSD', parent.status if parent and parent.status == 'RUNNING' else 'PAUSED')
+    # Trend Pullback M5 v1 (user's SOP, 4 Dec 2026): H4 EMA50/200 bias, M5 EMA8 pullback, XAUUSD-only.
+    _reg(build_agent('TREND_PULLBACK_M5', cfg.get('trend_pullback') or {}), 'XAUUSD')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),
     # 06:00-10:00 UTC window, XAUUSD-only. One agent per entry model so the three can be
     # compared side by side as the guide intends.
