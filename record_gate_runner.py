@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import record_gate
@@ -186,6 +187,46 @@ def status(store, now=None):
     shown = [x for x in _tail() if not x.startswith('PROGRESS ')]
     return dict(job, progress_done=done, progress_total=total,
                 elapsed=round((job.get('finished') or now) - job['started']), log=shown[-8:])
+
+
+# --------------------------------------------------------------------------- schedule
+PENDING_KEY = 'record_gate_pending'
+RECHECK_AFTER, RECHECK_WINDOW = 3600, 24 * 3600
+
+
+def _meta(store, key, default=None):
+    try:
+        with store.connect() as db:
+            row = db.execute('SELECT value FROM meta WHERE key=?', (key,)).fetchone()
+        return json.loads(row[0]) if row else default
+    except Exception:
+        return default
+
+
+def due(store, cfg, now, slots_fn=None):
+    """(True, None) monthly run due; (True, [slot keys]) re-check of slots whose settings changed;
+    else (False, None). Only meta record_gate_pending is written."""
+    if (status(store) or {}).get('state') == 'RUNNING':
+        return False, None
+    d = datetime.fromtimestamp(now, timezone.utc)
+    if d.weekday() >= 5 and d.day <= 7:
+        last = _meta(store, record_gate.LAST_MONTHLY_KEY)
+        ld = datetime.fromtimestamp(last, timezone.utc) if isinstance(last, (int, float)) else None
+        if ld is None or (ld.year, ld.month) != (d.year, d.month):
+            return True, None
+    record_gate._ensure(store)
+    with store.connect() as db:
+        stored = {r[0]: r[1] for r in db.execute('SELECT slot_key, config_id FROM record_gate')}
+    changed = [k for k, agent, _ in (slots_fn or record_gate.slots)(cfg, store)
+               if k in stored and stored[k] != agent.config_id]
+    pending = _meta(store, PENDING_KEY, {})
+    pending = pending if isinstance(pending, dict) else {}
+    fresh = {k: pending.get(k, now) for k in changed}
+    if fresh != pending:
+        with store.connect() as db:
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (PENDING_KEY, json.dumps(fresh)))
+    keys = [k for k in changed if RECHECK_AFTER <= now - fresh[k] < RECHECK_WINDOW]
+    return (True, keys) if keys else (False, None)
 
 
 if __name__ == '__main__':

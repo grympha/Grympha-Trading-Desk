@@ -2,7 +2,9 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import record_gate as rg
 import record_gate_runner as runner
@@ -128,6 +130,58 @@ class Failed(Base):
         seen = []
         self.assertEqual(runner.main(only, mt5=object(), run=lambda jobs, *a, **k: seen.append(len(jobs)) or ok(jobs, *a, **k)), 0)
         self.assertEqual(seen, [1])
+
+
+def ts(y, m, d, h=12):
+    return datetime(y, m, d, h, tzinfo=timezone.utc).timestamp()
+
+
+class Due(Base):
+    def setUp(self):
+        super().setUp()
+        rg._ensure(self.store)
+        self.agents = [('K|A|', Fake(config_id='new'), 'A')]
+        self.fn = lambda cfg, store: self.agents
+
+    def due(self, now):
+        return runner.due(self.store, {}, now, slots_fn=self.fn)
+
+    def meta(self, key, value):
+        with self.store.connect() as db:
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (key, json.dumps(value)))
+
+    def stored(self, cid):
+        with self.store.connect() as db:
+            db.execute('INSERT OR REPLACE INTO record_gate (slot_key, config_id) VALUES (?,?)', ('K|A|', cid))
+
+    def test_due_first_weekend(self):
+        self.assertEqual(self.due(ts(2026, 12, 5)), (True, None))
+        self.assertEqual(self.due(ts(2026, 12, 12)), (False, None))
+        self.meta(rg.LAST_MONTHLY_KEY, ts(2026, 12, 5))
+        self.assertEqual(self.due(ts(2026, 12, 6)), (False, None))
+        self.assertEqual(self.due(ts(2026, 12, 4)), (False, None))   # Friday
+
+    def test_due_changed_config_within_24h(self):
+        self.meta(rg.LAST_MONTHLY_KEY, ts(2026, 12, 5))
+        self.stored('old')
+        t0 = ts(2026, 12, 9)
+        self.assertEqual(self.due(t0), (False, None))                 # first seen now
+        self.assertEqual(self.due(t0 + 3600), (True, ['K|A|']))
+        self.assertEqual(self.due(t0 + 24 * 3600), (False, None))     # gave up after 24 h
+        self.stored('new')                                            # config matches again
+        self.assertEqual(self.due(t0 + 25 * 3600), (False, None))
+        with self.store.connect() as db:
+            v = db.execute('SELECT value FROM meta WHERE key=?', ('record_gate_pending',)).fetchone()[0]
+        self.assertEqual(json.loads(v), {})
+
+    def test_no_stored_row_is_not_changed(self):
+        self.meta(rg.LAST_MONTHLY_KEY, ts(2026, 12, 5))
+        self.assertEqual(self.due(ts(2026, 12, 9)), (False, None))
+        self.assertEqual(self.due(ts(2026, 12, 9) + 7200), (False, None))
+
+    def test_not_due_while_running(self):
+        with patch.object(runner, 'status', return_value={'state': 'RUNNING'}):
+            self.assertEqual(self.due(ts(2026, 12, 5)), (False, None))
 
 
 TestSlotsCfg = Slots.CFG
