@@ -9,7 +9,18 @@ const rgR = v => v == null || !Number.isFinite(Number(v)) ? '—' : (Number(v) >
 const rgCls = v => v == null ? '' : Number(v) >= 0 ? 'buy' : 'sell';
 const RG_NOTE = 'Test result, not advice.';
 
+// The panel lives in System Health. A licence without that tab gets the same panel on Overview, so the
+// user can still see and approve proposals.
+let rgHome = null;
+function placeValidator() {
+ const el = $('rg-panel'); if (!el) return;
+ if (!rgHome) rgHome = { parent: el.parentNode, next: el.nextSibling };
+ if (pageAllowed('monitor')) { if (el.parentNode !== rgHome.parent) rgHome.parent.insertBefore(el, rgHome.next); }
+ else if (el.parentNode !== $('panel-overview')) $('panel-overview').prepend(el);
+}
+
 async function refreshValidator() {
+ placeValidator();
  if (validatorBusy) return;
  validatorBusy = true;
  try {

@@ -68,6 +68,9 @@ class Api(unittest.TestCase):
     def test_bad_requests(self):
         self.assertEqual(self.code({'action': 'mode', 'value': 'MAYBE'}), 400)
         self.assertEqual(self.code({'action': 'nope'}), 400)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.post({'action': 'mode', 'value': 'MAYBE'})
+        self.assertIn('mode must be one of', e.exception.read().decode())
         with self.post({'action': 'mode', 'value': 'ON'}) as r:
             self.assertEqual(json.load(r)['validator']['mode'], 'ON')
 
@@ -76,7 +79,7 @@ class Api(unittest.TestCase):
             self.assertEqual(self.code({'action': 'recheck'}), 409)
 
     def test_licence_user_may_post_and_read(self):
-        user = dict(role='user', tabs=['overview'])
+        user = dict(role='user', tabs=['overview'])       # no System Health tab: the panel shows on Overview
         self.assertTrue(da.post_allowed(user, '/api/record-gate'))
         self.assertTrue(da.get_allowed(user, '/api/record-gate'))
         self.assertFalse(da.post_allowed(dict(role='none'), '/api/record-gate'))
@@ -106,7 +109,7 @@ class Helpers(unittest.TestCase):
         self.order(2, 'CLOSED', 2, record_gate={'action': 'shadow'}, risk={'estimated_loss': 50}, realised=100)
         self.order(3, 'OPEN', 3, record_gate={'action': 'shadow'}, risk={'estimated_loss': 50})
         self.order(4, 'CLOSED', 4, record_gate={'action': 'allow'}, risk={'estimated_loss': 50}, realised=-50)
-        t = rg.shadow_tally(self.store)
+        t = rg.shadow_tally(self.store, now=10)
         self.assertEqual((t['would_block'], round(t['r'], 6)), (3, 1.0))
 
     def test_forward_record_filters_setup(self):
@@ -120,7 +123,21 @@ class Helpers(unittest.TestCase):
                            (f't{i}', aid, i, json.dumps({'pnl_r': r, 'data_quality_status': q})))
         g = row(strategy='LIVE_BBMA', setup='CSA_REENTRY')
         g['slot_key'] = 'LIVE_BBMA|EURUSD|CSA_REENTRY'
-        self.assertEqual(rg.forward_records(self.store, [g])[g['slot_key']], {'trades': 2, 'net_r': 1.5})
+        self.assertEqual(rg.forward_records(self.store, [g], now=10)[g['slot_key']], {'trades': 2, 'net_r': 1.5})
+
+    def test_old_rows_are_not_read(self):
+        old = time.time() - 400 * 86400
+        self.order(1, 'CLOSED', old, record_gate={'action': 'shadow'}, risk={'estimated_loss': 50}, realised=-50)
+        self.order(2, 'CLOSED', time.time() - 10, record_gate={'action': 'shadow'}, risk={'estimated_loss': 50}, realised=-50)
+        self.assertEqual(rg.shadow_tally(self.store)['would_block'], 1)
+        with self.store.connect() as db:
+            db.execute('INSERT INTO live_test_trades VALUES (?,?,?,?)',
+                       ('o', 'LIVE_BBMA|EURUSD|a', old, json.dumps({'pnl_r': 5.0, 'data_quality_status': 'VALID'})))
+            db.execute('INSERT INTO live_test_trades VALUES (?,?,?,?)',
+                       ('n', 'LIVE_BBMA|EURUSD|a', time.time() - 10, json.dumps({'pnl_r': 1.0, 'data_quality_status': 'VALID'})))
+        g = row(strategy='LIVE_BBMA')
+        g['slot_key'] = 'LIVE_BBMA|EURUSD|'
+        self.assertEqual(rg.forward_records(self.store, [g])[g['slot_key']], {'trades': 1, 'net_r': 1.0})
 
     def test_announce_once(self):
         changes = rg.save_run(self.store, [row('LOSING')], True, NOW)

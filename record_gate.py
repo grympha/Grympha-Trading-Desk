@@ -2,6 +2,7 @@
 
 Pure storage and rules; the replay runner, runtime check and dashboard panel live elsewhere."""
 import json
+import time
 from datetime import datetime, timezone
 
 MIN_TRADES = 30
@@ -20,9 +21,16 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 '''
 
 
+_ready = set()
+
+
 def _ensure(store):
+    key = str(getattr(store, 'path', id(store)))
+    if key in _ready:
+        return
     with store.connect() as db:
         db.executescript(SCHEMA)
+    _ready.add(key)
 
 
 def slot_key(strategy_id, symbol, setup):
@@ -281,15 +289,20 @@ def _tables(db):
     return {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
-def shadow_tally(store):
+WINDOW = 366 * 86400      # the panel looks back one year, like the replay
+
+
+def shadow_tally(store, now=None):
     """Real entries the gate would have stopped (execution rows marked action 'shadow'): how many, and their
     realised R so far (realised money / the order's estimated risk; open trades are not counted yet)."""
     n, total = 0, 0.0
+    since = (time.time() if now is None else now) - WINDOW
     try:
         with store.connect() as db:
             if 'demo_orders' not in _tables(db):
                 return {'would_block': 0, 'r': 0.0}
-            rows = db.execute("SELECT payload FROM demo_orders WHERE payload LIKE '%record_gate%'").fetchall()
+            rows = db.execute("SELECT payload FROM demo_orders WHERE created>? AND payload LIKE '%\"shadow\"%'",
+                              (since,)).fetchall()
         for row in rows:
             try:
                 p = json.loads(row[0])
@@ -306,7 +319,7 @@ def shadow_tally(store):
     return {'would_block': n, 'r': total}
 
 
-def forward_records(store, rows):
+def forward_records(store, rows, now=None):
     """{slot_key: {'trades', 'net_r'}}: the same slot's forward Live Test trades (information only)."""
     out = {}
     try:
@@ -315,7 +328,8 @@ def forward_records(store, rows):
             if 'live_test_trades' not in tables:
                 return out
             agents = db.execute('SELECT id, config FROM live_test_agents').fetchall() if 'live_test_agents' in tables else []
-            trades = db.execute('SELECT agent_id, payload FROM live_test_trades').fetchall()
+            trades = db.execute('SELECT agent_id, payload FROM live_test_trades WHERE closed_epoch>?',
+                                ((time.time() if now is None else now) - WINDOW,)).fetchall()
         setups = {}
         for a in agents:
             try:

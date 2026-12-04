@@ -186,6 +186,7 @@ def build_server(store, port=8765, remote=(), access=None):
                         elif act=='recheck':record_gate_runner.start(store,monthly=False)
                         else:raise ValueError('Unknown action')
                     except RuntimeError as exc:return self.send(str(exc).encode(),'text/plain',409)
+                    except ValueError as exc:return self.send(str(exc).encode(),'text/plain',400)
                     return self.send(json.dumps({'ok':True,'validator':record_gate.panel(store,record_gate_runner.status(store))},allow_nan=False).encode(),'application/json')
                 if self.path=='/api/quant-run':
                     import quant_runner

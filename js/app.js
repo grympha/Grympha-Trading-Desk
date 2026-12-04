@@ -41,7 +41,7 @@ function refreshPageData(page,now=false){
  if(!data)return;
  if(page==='trades'||page==='overview'&&(now||due('daily',30000)))refreshDaily();
  if(page==='monitor'||page==='overview'&&(now||due('platform',30000)))refreshPlatform();
- if(page==='monitor')refreshValidator();
+ if(page==='monitor'||page==='overview'&&!pageAllowed('monitor')){if(now||due('validator',30000))refreshValidator();}
  if(page==='overview')refreshEquity(now);
  if(page==='review'){refreshReview();refreshAI();}
  if(page==='lab')refreshLab();
