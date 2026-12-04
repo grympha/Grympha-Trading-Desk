@@ -1,0 +1,131 @@
+"""Pair-record gate replay runner: slots, rows from results, failed run keeps old verdicts."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import record_gate as rg
+import record_gate_runner as runner
+from dashboard_store import Store
+from live_test import LiveTestEngine, build_agent
+
+DAY = 86400
+
+
+class Fake:
+    def __init__(self, strategy_id='LIVE_CONFLUENCE', config_id='c1', config=None):
+        self.strategy_id, self.config_id, self.config = strategy_id, config_id, config or {}
+
+
+def result(n, start, end, pnl=-1.0, symbol='EURUSD', agent=None):
+    agent = agent or Fake()
+    trades = [dict(pnl_r=pnl, entry_time=start + i) for i in range(n)]
+    return dict(strategy_id=agent.strategy_id, symbol=symbol, config_id=agent.config_id, start=start, end=end,
+                trades=trades)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.store = Store(self.dir / 'db.sqlite3')
+        LiveTestEngine(self.store)            # creates the Live Test tables
+
+
+class Slots(Base):
+    CFG = {'symbols': ['XAUUSD'], 'confluence': {'symbols': ['XAUUSD']}, 'live_test_extra_symbols': ['EURNZD']}
+
+    def test_slots_excludes_extra_pairs(self):
+        keys = [k for k, _, _ in rg.slots(self.CFG, self.store)]
+        self.assertFalse([k for k in keys if 'EURNZD' in k])
+        self.assertIn('LIVE_BBMA|XAUUSD|CSA_REENTRY', keys)
+        self.assertTrue([k for k in keys if k.startswith('LIVE_CONFLUENCE|XAUUSD|')])
+
+    def test_slots_include_live_agents(self):
+        a = build_agent('SNR_ZONES', {})
+        aid = f'SNR_ZONES|XAUUSD|{a.config_id}'
+        with self.store.connect() as db:
+            db.execute('INSERT INTO live_test_agents VALUES (?,?,?,?,?,?,?,?)',
+                       (aid, 'SNR_ZONES', 'XAUUSD', a.config_id, json.dumps(a.config), 'RUNNING', '{}', 0))
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('agent_execution', json.dumps(
+                {aid: dict(label='x', symbol='XAUUSD', strategy_id='SNR_ZONES', ledger='AGENT:1', enabled_epoch=1)})))
+        slots = rg.slots(self.CFG, self.store)
+        self.assertIn(f"SNR_ZONES|XAUUSD|{a.config.get('setup', '')}", [k for k, _, _ in slots])
+        # a stored agent that is not switched on is not a slot
+        with self.store.connect() as db:
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('agent_execution', '{}'))
+        self.assertNotIn('SNR_ZONES', [a.strategy_id for _, a, _ in rg.slots(self.CFG, self.store)])
+
+
+class Rows(Base):
+    def test_rows_from_results(self):
+        s1, s2 = Fake(config_id='a'), Fake(config_id='b')
+        slots = [('LIVE_CONFLUENCE|EURUSD|', s1, 'EURUSD'), ('LIVE_CONFLUENCE|GBPUSD|', s2, 'GBPUSD')]
+        end = 1_000_000_000.0
+        results = [result(40, end - 100 * DAY, end, symbol='GBPUSD', agent=s2),      # out of order on purpose
+                   result(40, end - 365 * DAY, end, symbol='EURUSD', agent=s1)]
+        rows = runner.rows_from_results(slots, results, 5.0)
+        self.assertEqual([r['slot_key'] for r in rows], [k for k, _, _ in slots])
+        self.assertEqual([r['verdict'] for r in rows], ['LOSING', 'TOO_FEW'])
+        self.assertEqual(rows[0]['trades'], 40)
+        rg.save_run(self.store, rows, False, 5.0)
+        got = {r['slot_key']: r['verdict'] for r in rg.view(self.store)}
+        self.assertEqual(got['LIVE_CONFLUENCE|GBPUSD|'], 'TOO_FEW')
+
+    def test_r_values_sorted_by_entry_time(self):
+        s = Fake()
+        end = 1_000_000_000.0
+        res = result(0, end - 365 * DAY, end, agent=s)
+        # winners first in time, losers later, listed in reverse: halves must follow time order
+        res['trades'] = [dict(pnl_r=-1.0, entry_time=end - 10 * DAY + i) for i in range(20)] + \
+                        [dict(pnl_r=1.0, entry_time=end - 300 * DAY + i) for i in range(20)]
+        row = runner.rows_from_results([('k', s, 'EURUSD')], [res], 1.0)[0]
+        self.assertEqual((row['h1_r'], row['h2_r']), (20.0, -20.0))
+
+
+class Failed(Base):
+    def test_failed_run_keeps_old_verdicts(self):
+        cfg = dict(TestSlotsCfg)
+        cfgp = self.dir / 'config.json'
+        cfgp.write_text(json.dumps(cfg), encoding='utf-8')
+        old = [dict(strategy='LIVE_BBMA', symbol='XAUUSD', setup='CSA_REENTRY', config_id='c', start=0.0, end=1.0,
+                    trades=40, net_r=3.0, h1_r=1.0, h2_r=2.0, verdict='OK', created=1.0)]
+        rg.save_run(self.store, old, True, 1.0)
+        before = rg.view(self.store)
+
+        def boom(*a, **k):
+            raise RuntimeError('mt5 down')
+
+        argv = ['--monthly', '--db', str(self.dir / 'db.sqlite3'), '--config', str(cfgp)]
+        self.assertEqual(runner.main(argv, mt5=object(), run=boom), 1)
+        self.assertEqual(rg.view(self.store), before)
+        with self.store.connect() as db:
+            err = db.execute('SELECT value FROM meta WHERE key=?', (rg.ERROR_KEY,)).fetchone()[0]
+        self.assertEqual(err, 'mt5 down')
+
+        def ok(jobs, start, end, cfg, mt5, log=print, management=None):
+            return [result(40, start, end, 1.0, symbol=b, agent=a) for a, b in jobs]
+
+        self.assertEqual(runner.main(argv, mt5=object(), run=ok), 0)
+        with self.store.connect() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM meta WHERE key=?', (rg.ERROR_KEY,)).fetchone())
+        self.assertTrue(all(r['verdict'] == 'OK' for r in rg.view(self.store)))
+        self.assertGreater(len(rg.view(self.store)), 1)
+
+        only = argv + ['--slots', 'LIVE_BBMA|XAUUSD|CSA_REENTRY']
+        seen = []
+        self.assertEqual(runner.main(only, mt5=object(), run=lambda jobs, *a, **k: seen.append(len(jobs)) or ok(jobs, *a, **k)), 0)
+        self.assertEqual(seen, [1])
+
+
+TestSlotsCfg = Slots.CFG
+
+
+class Status(Base):
+    def test_status_none_before_any_run(self):
+        self.assertIsNone(runner.status(self.store))
+
+
+if __name__ == '__main__':
+    unittest.main()

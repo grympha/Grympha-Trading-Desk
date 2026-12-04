@@ -28,6 +28,45 @@ def slot_key(strategy_id, symbol, setup):
     return f"{strategy_id}|{symbol}|{setup or ''}"
 
 
+def slots(cfg, store):
+    """[(slot_key, agent, base_symbol)]: the live strategies on their live pairs (never the Live-Test-only
+    extra pairs) plus every Live Test agent switched on for live trading, rebuilt from its saved config."""
+    import json
+    import agent_execution
+    import live_test
+    cfg = cfg or {}
+    live_pairs = set(cfg.get('symbols') or []) | set((cfg.get('confluence') or {}).get('symbols') or []) \
+        | set((cfg.get('orb') or {}).get('symbols') or [])
+    extra = set(live_test.live_test_extra_symbols(cfg)) - live_pairs
+    out, seen = [], set()
+
+    def add(agent, base):
+        key = slot_key(agent.strategy_id, base, (agent.config or {}).get('setup', ''))
+        if key not in seen:
+            seen.add(key)
+            out.append((key, agent, base))
+
+    for agent, base in live_test.live_strategy_agents(cfg, store):
+        if base not in extra:
+            add(agent, base)
+    enabled = agent_execution.load(store)
+    if enabled:
+        with store.connect() as db:
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            rows = db.execute('SELECT id, strategy_id, symbol, config_id, config FROM live_test_agents').fetchall() \
+                if 'live_test_agents' in tables else []
+        for r in rows:
+            if r['id'] not in enabled:
+                continue
+            try:
+                agent = live_test.build_agent(r['strategy_id'], json.loads(r['config'] or '{}'))
+            except Exception:
+                agent = None
+            if agent is not None:
+                add(agent, r['symbol'])
+    return out
+
+
 def verdict(r_values, covered_days):
     r = [float(x) for x in r_values]
     n = len(r)
