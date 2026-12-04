@@ -183,6 +183,38 @@ class Due(Base):
         with patch.object(runner, 'status', return_value={'state': 'RUNNING'}):
             self.assertEqual(self.due(ts(2026, 12, 5)), (False, None))
 
+    def test_backoff_after_failed_job(self):
+        now = ts(2026, 12, 5)
+        for state in ('FAILED', 'INTERRUPTED'):
+            with patch.object(runner, 'status', return_value={'state': state, 'finished': now - 3600}):
+                self.assertEqual(self.due(now), (False, None))
+            with patch.object(runner, 'status', return_value={'state': state, 'finished': now - 7 * 3600}):
+                self.assertEqual(self.due(now), (True, None))
+
+    def test_backoff_applies_to_rechecks(self):
+        self.meta(rg.LAST_MONTHLY_KEY, ts(2026, 12, 5))
+        self.stored('old')
+        t0 = ts(2026, 12, 9)
+        self.due(t0)
+        with patch.object(runner, 'status', return_value={'state': 'FAILED', 'finished': t0 + 3000}):
+            self.assertEqual(self.due(t0 + 3600), (False, None))
+        with patch.object(runner, 'status', return_value={'state': 'FAILED', 'finished': t0 + 3000}):
+            self.assertEqual(self.due(t0 + 3000 + 7 * 3600), (True, ['K|A|']))
+
+    def test_recheck_success_clears_pending(self):
+        self.meta(rg.LAST_MONTHLY_KEY, ts(2026, 12, 5))
+        self.stored('old')
+        t0 = ts(2026, 12, 9)
+        self.due(t0)
+        self.assertEqual(self.due(t0 + 3600), (True, ['K|A|']))
+        row = dict(verdict='OK', trades=40, net_r=1.0, h1_r=.5, h2_r=.5, slot_key='K|A|', strategy='K',
+                   symbol='A', setup='', config_id='new', start=0, end=1, created=t0)
+        rg.save_run(self.store, [row], False, t0 + 3700)
+        self.assertEqual(self.due(t0 + 3800), (False, None))
+        with self.store.connect() as db:
+            v = db.execute('SELECT value FROM meta WHERE key=?', ('record_gate_pending',)).fetchone()[0]
+        self.assertEqual(json.loads(v), {})
+
 
 TestSlotsCfg = Slots.CFG
 

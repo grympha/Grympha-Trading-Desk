@@ -191,6 +191,7 @@ def status(store, now=None):
 
 # --------------------------------------------------------------------------- schedule
 PENDING_KEY = 'record_gate_pending'
+BACKOFF = 6 * 3600
 RECHECK_AFTER, RECHECK_WINDOW = 3600, 24 * 3600
 
 
@@ -206,8 +207,11 @@ def _meta(store, key, default=None):
 def due(store, cfg, now, slots_fn=None):
     """(True, None) monthly run due; (True, [slot keys]) re-check of slots whose settings changed;
     else (False, None). Only meta record_gate_pending is written."""
-    if (status(store) or {}).get('state') == 'RUNNING':
+    job = status(store) or {}
+    if job.get('state') == 'RUNNING':
         return False, None
+    if (job.get('state') in ('FAILED', 'INTERRUPTED') or job.get('exit_code') not in (None, 0))             and now - (job.get('finished') or 0) < BACKOFF:
+        return False, None            # a failed replay is not retried for BACKOFF seconds
     d = datetime.fromtimestamp(now, timezone.utc)
     if d.weekday() >= 5 and d.day <= 7:
         last = _meta(store, record_gate.LAST_MONTHLY_KEY)
