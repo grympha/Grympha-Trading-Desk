@@ -87,7 +87,7 @@ class IndependentEngineIntegration(unittest.TestCase):
             args=SimpleNamespace(config=str(root/'config.json'),once=True,test_telegram=False,
                                  diagnose_time=False,dashboard=False,dashboard_port=8765)
             with patch.object(bbma_bot,'ROOT',root),patch.object(bbma_bot,'assess',side_effect=RuntimeError('Simulated BBMA failure')),\
-                 patch('confluence_strategy.Runner',return_value=runner),\
+                 patch('confluence_strategy.Runner',return_value=runner),                 patch('market_hours.describe',return_value=None),\
                  patch.dict('sys.modules',{'MetaTrader5':mt5,'dotenv':SimpleNamespace(load_dotenv=lambda *_:None)}),\
                  patch.dict('os.environ',{'TELEGRAM_BOT_TOKEN':'','TELEGRAM_CHAT_ID':''}),\
                  contextlib.redirect_stdout(io.StringIO()),self.assertLogs(level='WARNING'):
