@@ -137,6 +137,25 @@ class WindowGate(unittest.TestCase):
         with patch('trade_controls.server_minute',return_value=11*60):self.submit(ex,self.result())
         self.assertNotEqual(self.latest()['status'],'SKIPPED_WINDOW')
 
+    def bbma_hours(self,hours):
+        import strategy_settings as ss
+        cur=ss.load(self.store,self.cfg);cur['bbma']['pair_hours']=hours;ss.save(self.store,cur)
+    def test_bbma_pair_hours_do_not_touch_confluence(self):
+        ex=self.arm({'CONFLUENCE':{'enabled':True,'start':'09:00','end':'10:00'}})
+        self.bbma_hours({'AUDUSD':{'start':'10:00','end':'12:00'}})           # BBMA hours: Confluence keeps its window
+        with patch('trade_controls.server_minute',return_value=11*60):self.submit(ex,self.result())
+        self.assertEqual(self.latest()['status'],'SKIPPED_WINDOW')
+    def test_bbma_pair_hours_pick(self):
+        from trade_controls import entry_window
+        import strategy_settings as ss
+        cur=ss.load(self.store,self.cfg);cur['bbma']['pair_hours']={'XAUUSD':{'start':'20:00','end':'11:00'}};ss.save(self.store,cur)
+        from demo_execution import own_pair_hours
+        self.assertEqual(own_pair_hours(self.store,self.cfg,'BBMA'),{'XAUUSD':{'start':'20:00','end':'11:00'}})
+        self.assertEqual(own_pair_hours(self.store,self.cfg,'CONFLUENCE'),{})
+        self.assertEqual(own_pair_hours(self.store,self.cfg,'ORB'),{})
+        win=entry_window({'BBMA':{'enabled':True,'start':'10:00','end':'19:00'}},'BBMA','XAUUSD',own_pair_hours(self.store,self.cfg,'BBMA'))
+        self.assertEqual(win,{'start':'20:00','end':'11:00','enabled':True})
+
 class PairHours(unittest.TestCase):
     def test_validate_and_pick(self):
         from trade_controls import validate_pair_hours,entry_window

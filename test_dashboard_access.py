@@ -220,6 +220,25 @@ class LicenceDeskSettings(unittest.TestCase):
         self.assertEqual((got['confluence']['min_score'], got['confluence']['pair_scores']), (3, {'XAUUSD': 5}))
         self.assertEqual(out['pairs_on']['CONFLUENCE'], ['EURUSD'])     # the User's on/off, not Admin's
 
+    def test_bbma_own_hours_are_a_user_choice_when_bbma_licensed(self):
+        import licence_apply as la
+        import strategy_settings as ss
+        cur = ss.load(None, {})
+        body = json.loads(json.dumps(cur)); body['bbma']['pair_hours'] = {'XAUUSD': {'start': '20:00', 'end': '11:00'}}
+        merged, choices = da.user_strategy_settings(cur, body, ['BBMA'])
+        self.assertEqual(merged['bbma']['pair_hours'], {'XAUUSD': {'start': '20:00', 'end': '11:00'}})
+        self.assertEqual(choices, {'bbma_pair_hours': {'XAUUSD': {'start': '20:00', 'end': '11:00'}}})
+        merged, choices = da.user_strategy_settings(cur, body, ['CONFLUENCE'])      # BBMA not licensed: ignored
+        self.assertNotIn('pair_hours', merged['bbma']); self.assertNotIn('bbma_pair_hours', choices)
+        user = self.store(['XAUUSD'])
+        with user.connect() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (da.CHOICES_KEY, json.dumps(
+                {'bbma_pair_hours': {'XAUUSD': {'start': '20:00', 'end': '11:00'}}})))
+        la.apply(user, {}, ['BBMA'], dict(strategy_settings=cur))
+        self.assertEqual(ss.load(user, {})['bbma']['pair_hours'], {'XAUUSD': {'start': '20:00', 'end': '11:00'}})
+        la.apply(user, {}, ['CONFLUENCE'], dict(strategy_settings=cur))           # licence drops BBMA
+        self.assertNotIn('pair_hours', ss.load(user, {})['bbma'])
+
     def test_no_strategies_switches_every_pair_off(self):
         import licence_apply as la
         user = self.store(['XAUUSD'])

@@ -56,7 +56,8 @@ def user_controls(current: dict, body: dict) -> dict:
 
 
 def user_strategy_settings(current: dict, body: dict, licensed) -> tuple[dict, dict]:
-    """A User's strategy save: only Confluence per-pair score and own hours (when Confluence is licensed);
+    """A User's strategy save: only Confluence per-pair score and own hours (when Confluence is licensed)
+    and BBMA own hours per pair (when BBMA is licensed);
     setups, default score, skip filter and ORB rules stay as Admin set them. Returns (settings, choices)."""
     merged = json_copy(current)
     choices = {}
@@ -66,6 +67,10 @@ def user_strategy_settings(current: dict, body: dict, licensed) -> tuple[dict, d
             if k in conf:
                 merged['confluence'][k] = conf[k] or {}
                 choices[k] = conf[k] or {}
+    bbma = (body or {}).get('bbma') if isinstance(body, dict) else None
+    if 'BBMA' in set(licensed or ()) and isinstance(bbma, dict) and 'pair_hours' in bbma:
+        merged['bbma']['pair_hours'] = bbma['pair_hours'] or {}       # BBMA own hours per pair (5 Dec 2026)
+        choices['bbma_pair_hours'] = bbma['pair_hours'] or {}
     return merged, choices
 
 

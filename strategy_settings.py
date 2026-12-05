@@ -12,6 +12,8 @@ stop distances in the signal's direction during the last hour (4 closed M15 cand
 after a 1-year replay: +28R over XAUUSD/XAGUSD/BTCUSD/ETHUSD (better on 3 of 4).
 Optional `pair_hours` {symbol: {start, end}} (HH:MM MT5 server time, 1 Dec 2026): that pair opens new
 Confluence entries only inside its own hours, instead of the Confluence trade window (Settings).
+BBMA has the same optional `pair_hours` (5 Dec 2026, from the 1-year trade-hour study): that pair opens new
+BBMA entries (all setups) only inside its own hours, instead of the BBMA trade window.
 ORB: trading on/off, trading days, skipped months, signals per day, stop-loss buffer/factor, take-profit mode.
 """
 from __future__ import annotations
@@ -87,8 +89,9 @@ def validate(values) -> dict:
     bbma, conf, orb = values['bbma'], values['confluence'], values['orb']
     orb = validate_orb(orb)
     late = bbma.get('skip_late_atr', 0) if isinstance(bbma, dict) else 0
+    bbma_hours = bbma.get('pair_hours') or {} if isinstance(bbma, dict) else {}
     if isinstance(bbma, dict):
-        bbma = {k: v for k, v in bbma.items() if k != 'skip_late_atr'}
+        bbma = {k: v for k, v in bbma.items() if k not in ('skip_late_atr', 'pair_hours')}
     if not isinstance(bbma, dict) or set(bbma) != set(BBMA_SETUPS) or not all(isinstance(v, bool) for v in bbma.values()):
         raise ValueError('BBMA setups must be true/false for: ' + ', '.join(BBMA_SETUPS))
     if not any(bbma.values()):
@@ -96,6 +99,10 @@ def validate(values) -> dict:
     late = 0.0 if late in (None, 0) else _number(late, 1.0, 10.0, 'BBMA skip-if-late limit (ATR)')
     if late:                                     # stored only when on: off keeps the settings as before
         bbma['skip_late_atr'] = late
+    from trade_controls import validate_pair_hours
+    bbma_hours = validate_pair_hours(bbma_hours)
+    if bbma_hours:                               # stored only when set: none keeps the settings as before
+        bbma['pair_hours'] = bbma_hours
     if not isinstance(conf, dict) or 'min_score' not in conf or not set(conf) <= {'min_score', 'pair_scores', 'skip_extended_r', 'pair_hours'} \
             or type(conf['min_score']) is not int or conf['min_score'] not in SCORES:
         raise ValueError('Confluence minimum score must be 3, 4 or 5')

@@ -125,13 +125,16 @@ function strategySettingsBody(){
  const score=Number(document.querySelector('[name=st-score]:checked')?.value||4);
  const skip=$('st-skip-ext').checked?Number($('st-skip-ext-r').value):0;
  const late=$('st-skip-late').checked?Number($('st-skip-late-atr').value):0;
- return {bbma:{csa_reentry:$('st-csa').checked,momentum_reentry:$('st-mom').checked,mhv:$('st-mhv').checked,...(late>0?{skip_late_atr:late}:{})},confluence:{min_score:score,pair_scores:Object.fromEntries(Object.entries(readPairScores()).filter(([,v])=>v!==score)),skip_extended_r:skip,...(()=>{const h=readPairHours();return Object.keys(h).length?{pair_hours:h}:{};})()},orb:readOrbControls()};
+ const bh=typeof readBbmaPairHours==='function'?readBbmaPairHours():{};
+ return {bbma:{csa_reentry:$('st-csa').checked,momentum_reentry:$('st-mom').checked,mhv:$('st-mhv').checked,...(late>0?{skip_late_atr:late}:{}),...(Object.keys(bh).length?{pair_hours:bh}:{})},confluence:{min_score:score,pair_scores:Object.fromEntries(Object.entries(readPairScores()).filter(([,v])=>v!==score)),skip_extended_r:skip,...(()=>{const h=readPairHours();return Object.keys(h).length?{pair_hours:h}:{};})()},orb:readOrbControls()};
 }
 function strategySettingsChanges(body){
  const cur=strategySettings(data),names={csa_reentry:'CSA re-entry',momentum_reentry:'Momentum re-entry',mhv:'MHV reversal'},changes=[],score=body.confluence.min_score;
  for(const k of Object.keys(names))if(cur.bbma[k]!==body.bbma[k])changes.push(`• BBMA ${names[k]}: ${cur.bbma[k]?'ON':'OFF'} → ${body.bbma[k]?'ON':'OFF'}`);
  const ltOld=skipLateAtr(cur),ltNew=Number(body.bbma.skip_late_atr)||0,ltTxt=v=>v>0?`skip if H1 is > ${v} ATR beyond its EMA50`:'OFF';
  if(ltOld!==ltNew)changes.push(`• BBMA skip if late in trend: ${ltTxt(ltOld)} → ${ltTxt(ltNew)}`);
+ const bOld=cur.bbma.pair_hours||{},bNew=body.bbma.pair_hours||{},bTxt=h=>h?`${twServerToLocal(h.start)}–${twServerToLocal(h.end)}`:'BBMA window';
+ for(const p of [...new Set([...Object.keys(bOld),...Object.keys(bNew)])].sort())if(JSON.stringify(bOld[p]||null)!==JSON.stringify(bNew[p]||null))changes.push(`• BBMA ${p} hours (your PC time): ${bTxt(bOld[p])} → ${bTxt(bNew[p])}`);
  if(cur.confluence.min_score!==score)changes.push(`• Confluence minimum score: ${cur.confluence.min_score}/5 → ${score}/5`);
  const skOld=skipExtR(cur),skNew=body.confluence.skip_extended_r,skTxt=v=>v>0?`skip if moved > ${v}R in the last hour`:'OFF';
  if(skOld!==skNew)changes.push(`• Confluence skip if extended: ${skTxt(skOld)} → ${skTxt(skNew)}`);

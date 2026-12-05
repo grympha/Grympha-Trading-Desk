@@ -26,6 +26,16 @@ def weekend_strategy(strategy,agent_id=None):
     strategy ('B6_GUIDE' from 'B6_GUIDE|GBPUSD|<config>'), else the ledger strategy (BBMA/CONFLUENCE/ORB)."""
     if str(strategy).startswith('AGENT:'):return str(agent_id or '').split('|')[0] or None
     return strategy
+OWN_HOURS_NAME={'CONFLUENCE':'Confluence','BBMA':'BBMA'}
+def own_pair_hours(store,cfg,strategy):
+    """Per-pair entry hours {symbol:{start,end}} set in Settings for Confluence or BBMA ({} for others
+    or on any read error); a listed pair uses them instead of the strategy's trade window."""
+    key=OWN_HOURS_NAME.get(strategy)
+    if not key:return {}
+    try:
+        from strategy_settings import load as load_strategy_settings
+        return dict(load_strategy_settings(store,cfg)[key.lower()].get('pair_hours') or {})
+    except Exception:return {}
 BUSY={'PRECHECK','SENDING','UNCERTAIN','SUBMITTED','PENDING','OPEN','OPEN_PARTIAL','CANCEL_UNCERTAIN','REVIEW_UNKNOWN'}
 SCHEMA='''CREATE TABLE IF NOT EXISTS demo_orders (
  key TEXT PRIMARY KEY,account_hash TEXT NOT NULL,setup_key TEXT NOT NULL,strategy TEXT NOT NULL,
@@ -261,15 +271,10 @@ class DemoExecutor:
         except Exception:pass  # keep the last valid cap
         if _controls is not None:
             from trade_controls import in_trade_window,server_minute,entry_window
-            pair_hours={}
-            if signal['strategy']=='CONFLUENCE':   # a Confluence pair's own hours replace the strategy window
-                try:
-                    from strategy_settings import load as load_strategy_settings
-                    pair_hours=load_strategy_settings(self.store,self.cfg)['confluence'].get('pair_hours') or {}
-                except Exception:pair_hours={}
+            pair_hours=own_pair_hours(self.store,self.cfg,signal['strategy'])   # a pair's own hours replace the strategy window
             win=entry_window(_controls.get('trade_windows') or {},signal['strategy'],signal['symbol'],pair_hours)
             if not in_trade_window({'W':win} if win else {},'W',server_minute(now,self.cfg.get('tick_timestamp_offset_hours') or 0)):
-                whose=f"{signal['symbol']} Confluence hours" if signal['symbol'] in pair_hours else f"{signal['strategy']} trade window"
+                whose=f"{signal['symbol']} {OWN_HOURS_NAME[signal['strategy']]} hours" if signal['symbol'] in pair_hours else f"{signal['strategy']} trade window"
                 self.reserve(signal,'SKIPPED_WINDOW',dict(base,note=f"Outside the {whose} ({win.get('start','?')}–{win.get('end','?')} MT5 server time). No new entry is opened; open positions keep running."))
                 return
         until=policy.news_until(signal,now)

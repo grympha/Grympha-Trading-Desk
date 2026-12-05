@@ -61,6 +61,8 @@ def apply(store, cfg, strategies, desk) -> dict:
         for k in ('pair_scores', 'pair_hours'):
             if k in choices:
                 settings.setdefault('confluence', {})[k] = choices[k]
+    if 'BBMA' in licensed and 'bbma_pair_hours' in choices:
+        settings.setdefault('bbma', {})['pair_hours'] = choices['bbma_pair_hours']
     try:
         ss.save(store, settings)
     except ValueError:                                             # a stale pick never blocks Admin's settings

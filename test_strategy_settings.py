@@ -121,6 +121,16 @@ class StrategySettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             ss.validate({**GOOD, 'confluence': {**GOOD['confluence'], 'pair_hours': {'XAUUSD': {'start': '10:00', 'end': '10:00'}}}})
 
+    def test_bbma_pair_hours_optional_and_validated(self):
+        bbma = {**GOOD['bbma'], 'pair_hours': {'XAUUSD': {'start': '20:00', 'end': '11:00'}}}
+        got = ss.validate({**GOOD, 'bbma': bbma})['bbma']
+        self.assertEqual(got['pair_hours'], {'XAUUSD': {'start': '20:00', 'end': '11:00'}})
+        self.assertNotIn('pair_hours', ss.validate(GOOD)['bbma'])                  # none set: settings as before
+        self.assertNotIn('pair_hours', ss.validate({**GOOD, 'bbma': {**GOOD['bbma'], 'pair_hours': {}}})['bbma'])
+        self.assertNotIn('pair_hours', ss.bbma_overrides(ss.validate({**GOOD, 'bbma': bbma})))
+        with self.assertRaises(ValueError):
+            ss.validate({**GOOD, 'bbma': {**GOOD['bbma'], 'pair_hours': {'XAUUSD': {'start': '10:00', 'end': '10:00'}}}})
+
     def test_live_bbma_agent_mirrors_skip_if_late(self):
         from live_test_bbma import LiveBBMA, dashboard_settings
         off = LiveBBMA.from_live_config({}, 'CSA_REENTRY', dashboard_settings(self.store, {}))

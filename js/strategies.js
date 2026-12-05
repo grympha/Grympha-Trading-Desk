@@ -103,6 +103,18 @@ function currentDialogStrategySettings(){
  return {...st,confluence:{...st.confluence,min_score:score,pair_scores:shown?readPairScores():st.confluence.pair_scores,
   pair_hours:shown?readPairHours():(st.confluence.pair_hours||{})}};
 }
+// BBMA own entry hours per pair (5 Dec 2026): shown in PC time, stored in MT5 server time; ticked = own hours.
+function bbmaHoursCell(sym,h,keep){
+ const on=keep?keep.on:!!h,start=keep?.start||twServerToLocal(h?.start||'10:00'),end=keep?.end||twServerToLocal(h?.end||'19:00'),dis=demo?'disabled':'';
+ return `<td class="pair-hours" style="white-space:nowrap"><label><input type="checkbox" data-bh-on="${esc(sym)}" ${on?'checked':''} ${dis} aria-label="${esc(sym)} own BBMA hours"> own</label> <input type="time" data-bh-start="${esc(sym)}" value="${esc(start)}" ${dis} style="width:7.5em" aria-label="${esc(sym)} BBMA hours from"> – <input type="time" data-bh-end="${esc(sym)}" value="${esc(end)}" ${dis} style="width:7.5em" aria-label="${esc(sym)} BBMA hours to"></td>`;
+}
+// The BBMA own hours from the pairs table when it is shown (BBMA popup), else the saved ones.
+function readBbmaPairHours(){
+ const boxes=[...document.querySelectorAll('[data-bh-on]')];
+ if(!boxes.length)return {...((strategySettings(data).bbma||{}).pair_hours||{})};
+ return Object.fromEntries(boxes.filter(el=>el.checked).map(el=>{const p=el.dataset.bhOn;
+  return [p,{start:twLocalToServer(document.querySelector(`[data-bh-start="${CSS.escape(p)}"]`)?.value||'00:00'),end:twLocalToServer(document.querySelector(`[data-bh-end="${CSS.escape(p)}"]`)?.value||'00:00')}];}));
+}
 function renderDialogPairs(keepInputs){
  const s=data;if(!s||!sdCurrent)return;
  const prev={};
@@ -111,7 +123,9 @@ function renderDialogPairs(keepInputs){
  const owner=core?sdCurrent:agent?.ledger,syms=core?(s.meta.strategies?.[sdCurrent]?.symbols||[]):[agent?.symbol].filter(Boolean);
  const disabled=(s.meta.disabled_pairs||{})[sdCurrent]||[],adv=settingsAdvice?.strategies?.[sdCurrent];
  $('sd-pairs-note').textContent=core?'Tick a pair to let this strategy trade it, and set its lot for this strategy only.':'A promoted agent trades one pair. Set its lot here; blank = default lot by pair, else risk-based sizing.';
- document.querySelector('[data-sd-pane="pairs"] thead tr').innerHTML=core?'<th>Pair</th><th>On</th><th>Lot</th><th>Live Test · forward</th><th>Quant · backtest</th><th>Market Scout</th>':'<th>Pair</th><th>Lot</th><th>Live Test · forward</th><th>Quant · backtest</th><th>Market Scout</th>';
+ const bh=sdCurrent==='BBMA',bhrs=bh?((strategySettings(s).bbma||{}).pair_hours||{}):{};
+ if(keepInputs&&bh)for(const el of document.querySelectorAll('#sd-pair-rows [data-bh-on]')){const p=el.dataset.bhOn;(prev[p]=prev[p]||{}).hours={on:el.checked,start:document.querySelector(`[data-bh-start="${CSS.escape(p)}"]`)?.value,end:document.querySelector(`[data-bh-end="${CSS.escape(p)}"]`)?.value};}
+ document.querySelector('[data-sd-pane="pairs"] thead tr').innerHTML=core?`<th>Pair</th><th>On</th><th>Lot</th><th>Live Test · forward</th><th>Quant · backtest</th><th>Market Scout</th>${bh?`<th title="Ticked: this pair opens new BBMA entries only inside these hours, instead of the BBMA trade window">Own hours <span class="muted small">${esc(twZoneLabel())}</span></th>`:''}`:'<th>Pair</th><th>Lot</th><th>Live Test · forward</th><th>Quant · backtest</th><th>Market Scout</th>';
  $('sd-pair-rows').innerHTML=syms.map(sym=>{
   const l=strategyLot(s,owner,sym),own=l.kind==='own'?l.lot:'',p=prev[sym];
   const on=p?p.on:!disabled.includes(sym),val=p?p.lot:own;
@@ -120,7 +134,7 @@ function renderDialogPairs(keepInputs){
   else if(sdCurrent==='CONFLUENCE'){const a=adv?.pairs?.[sym],sc=a?.live_score;fwd=a?.scores?.[sc]?.forward;qnt=a?.scores?.[sc]?.quant;note=sc?` <span class="muted small">at ${sc}/5</span>`:'';}
   else{fwd=adv?.pairs?.[sym]?.forward;qnt=adv?.pairs?.[sym]?.quant;}
   const placeholder=l.kind==='default'?`default ${l.lot}`:'risk %';
-  return `<tr><td><b>${esc(sym)}</b></td>${core?`<td><input type="checkbox" class="sd-toggle" data-sd-pair="${esc(sym)}" ${on?'checked':''} ${demo?'disabled':''} aria-label="${esc(sym)} on for ${esc(sdCurrent)}"></td>`:''}<td><input type="number" class="sd-lot" data-sd-lot="${esc(sym)}" min="0.00000001" max="100" step="any" value="${esc(val??'')}" placeholder="${esc(placeholder)}" ${demo?'disabled':''} aria-label="${esc(sym)} lot"></td><td>${advRec(fwd)}${note}</td><td>${qnt?advRec(qnt,false):'<span class="muted small">—</span>'}</td><td>${scoutCell(sym)}</td></tr>`;
+  return `<tr><td><b>${esc(sym)}</b></td>${core?`<td><input type="checkbox" class="sd-toggle" data-sd-pair="${esc(sym)}" ${on?'checked':''} ${demo?'disabled':''} aria-label="${esc(sym)} on for ${esc(sdCurrent)}"></td>`:''}<td><input type="number" class="sd-lot" data-sd-lot="${esc(sym)}" min="0.00000001" max="100" step="any" value="${esc(val??'')}" placeholder="${esc(placeholder)}" ${demo?'disabled':''} aria-label="${esc(sym)} lot"></td><td>${advRec(fwd)}${note}</td><td>${qnt?advRec(qnt,false):'<span class="muted small">—</span>'}</td><td>${scoutCell(sym)}</td>${bh?bbmaHoursCell(sym,bhrs[sym],p?.hours):''}</tr>`;
  }).join('')||'<tr><td colspan="6" class="small">No configured pairs.</td></tr>';
 }
 function renderAgentInfo(id){
@@ -194,13 +208,13 @@ function openStrategy(id){
 }
 // A licensed User changes only pairs on/off, lots and (Confluence) score and own hours per pair; the rest
 // is shown greyed (the server also refuses it, dashboard_access.user_strategy_settings / user_pairs).
-const USER_STRATEGY_FIELDS='[data-pair-score],[data-ph-on],[data-ph-start],[data-ph-end],[data-sd-pair],[data-sd-lot]';
+const USER_STRATEGY_FIELDS='[data-pair-score],[data-ph-on],[data-ph-start],[data-ph-end],[data-bh-on],[data-bh-start],[data-bh-end],[data-sd-pair],[data-sd-lot]';
 function lockStrategyDialogForUser(id){
  if(isAdminView())return;
  const dlg=$('strategy-dialog');
  for(const el of dlg.querySelectorAll('input,select,textarea'))if(!el.matches(USER_STRATEGY_FIELDS)){el.disabled=true;el.title='Set by Admin';}
  for(const b of dlg.querySelectorAll('[data-use-tip],[data-use-score],#sd-agent-off'))b.hidden=true;
- $('sd-message').textContent=`Greyed settings are set by Admin. You can switch pairs on or off and set lots${id==='CONFLUENCE'?', and the score and own hours per pair (Score per pair)':''}; until you change them, Admin's choices apply.`;
+ $('sd-message').textContent=`Greyed settings are set by Admin. You can switch pairs on or off and set lots${id==='CONFLUENCE'?', and the score and own hours per pair (Score per pair)':id==='BBMA'?', and own hours per pair':''}; until you change them, Admin's choices apply.`;
 }
 function closeStrategy(){if($('strategy-dialog').open)$('strategy-dialog').close();}
 $('strategy-dialog').addEventListener('close',()=>{sdCurrent=null;strategyDirty=false;if(data)renderStrategySettings(data);});
@@ -247,6 +261,8 @@ async function saveStrategy(){
   if(!body.bbma.csa_reentry&&!body.bbma.momentum_reentry&&!body.bbma.mhv){showTab('bbma-setups');$('sd-message').textContent='Keep at least one BBMA setup on (or switch BBMA pairs off in Pairs & lot).';return;}
   const badHours=Object.entries(body.confluence.pair_hours||{}).find(([,h])=>h.start===h.end);
   if(badHours){showTab('conf-pairs');$('sd-message').textContent=`${badHours[0]}: own hours From and To must differ (or untick "own").`;return;}
+  const badB=Object.entries(body.bbma.pair_hours||{}).find(([,h])=>h.start===h.end);
+  if(badB){showTab('pairs');$('sd-message').textContent=`${badB[0]}: BBMA own hours From and To must differ (or untick "own").`;return;}
   const ch=strategySettingsChanges(body);
   if(ch.length){changes.push(...ch);posts.push(['api/strategy-settings',body]);}
   if(id==='BBMA'){const mode=$('bbma-tp-mode').value,cur=s.meta.bbma_tp_mode||'existing';if(mode!==cur){changes.push(`• BBMA take-profit mode: ${cur} → ${mode}`);posts.push(['api/bbma-tp-mode',{mode}]);}}
