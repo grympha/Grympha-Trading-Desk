@@ -1470,6 +1470,12 @@ def build_agent(strategy_id, config):
             return ConfluenceScore(config)
         except Exception:
             return None
+    if strategy_id == 'BBMA_H4':
+        try:
+            from live_test_bbma import BbmaH4
+            return BbmaH4(config)
+        except Exception:
+            return None
     if strategy_id == 'CONFLUENCE_SKIP':
         try:
             from live_test_confluence import ConfluenceSkip
@@ -1579,6 +1585,14 @@ def confluence_skip_agents(cfg, store=None):
     return out
 
 
+def bbma_h4_agents(cfg, store=None):
+    """[(agent, base)] Live-Test-only copies of each pair's live BBMA CSA / Momentum re-entry agent with
+    the guide's H4 trend filter added (live_test_bbma.BbmaH4)."""
+    from live_test_bbma import BbmaH4, H4_SETUPS
+    return [(BbmaH4.for_live(a), b) for a, b in live_strategy_agents(cfg, store)
+            if a.strategy_id == 'LIVE_BBMA' and a.config.get('setup') in H4_SETUPS]
+
+
 def replace_versions(engine, strategy_id, wanted, follow=None):
     """Register `wanted` [(agent, base)] for one strategy and retire its other versions (REMOVED: never run
     again, their trades stay in the history). A new version starts RUNNING when the pair had a running
@@ -1665,6 +1679,13 @@ def ensure_default_agents(engine, cfg=None):
         sk_wanted = None
     if sk_wanted is not None:
         replace_versions(engine, 'CONFLUENCE_SKIP', sk_wanted, follow='LIVE_CONFLUENCE')
+    # BBMA with the guide's H4 trend filter (Live Test only), following the live BBMA agent's settings.
+    try:
+        h4_wanted = bbma_h4_agents(cfg, engine.store)
+    except Exception:
+        h4_wanted = None
+    if h4_wanted is not None:
+        replace_versions(engine, 'BBMA_H4', h4_wanted, follow='LIVE_BBMA')
     # Gold ORB 09:30 NY is XAUUSD-only (SELL baseline).
     _reg(build_agent('ORB_BREAKOUT_RETEST', cfg.get('orb') or {}), 'XAUUSD')
     # Ported XAUUSD paper desks (gold-tuned ATR/sizing), XAUUSD-only like ORB.

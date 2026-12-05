@@ -209,6 +209,7 @@ class LiveBBMA:
         state['last_m5'] = candles[-1].time
         result = assess(h1, m15, m5, quote.bid, quote.ask, point, quote.digits,
                         self.analysis_config(self._tick_size(market, symbol, point)))
+        result = self.filter_result(result, market, symbol, now)
         plan = result.get('entry_plan')
         sk = result.get('skipped')
         if sk and not plan and result.get('setup'):
@@ -233,6 +234,10 @@ class LiveBBMA:
         state['pending'] = pend
         return None
 
+    def filter_result(self, result, market, symbol, now):
+        """Hook for Live-Test-only variants; the live mirror takes every plan as live does."""
+        return result
+
     def _signal(self, pend, quote, now, state, log, at_trigger=False):
         c, side = self.config, pend['side']
         fill = pend['entry'] if at_trigger else (quote.ask if side == 'BUY' else quote.bid)
@@ -250,3 +255,42 @@ class LiveBBMA:
                     signal_time=pend['created'], trigger_price=pend['entry'], entry_price=fill,
                     initial_sl=sl, initial_tp=tp2, session=f'{day}@bbma', timeframe=self.timeframe,
                     entry_candle_end=None, config_snapshot=dict(c), extra=extra)
+
+
+H4_SETUPS = ('CSA_REENTRY', 'MOMENTUM_REENTRY')
+
+
+class BbmaH4(LiveBBMA):
+    """Live-Test-ONLY copy of a live BBMA agent (same pair, setup, analysis and management from the live
+    dashboard) that also needs the bigger-timeframe trend of the Oma Ali BBMA guide (p18/p29): the last
+    closed H4 candle's close AND mid BB on the trade side of the H4 EMA50 (BUY above, SELL below).
+    Plans against it are skipped (GUIDE_H4_TREND). 1-year tick replay on XAU/XAG/XAUEUR/BTC/ETH, 5 Dec
+    2026: CSA re-entry -9.4R -> +1.2R; Momentum re-entry +23.3R -> +21.2R on 375 vs 597 trades, about
+    half the drawdown. Never part of live trading."""
+    strategy_id = 'BBMA_H4'
+    version = 'bbma_h4@1'
+
+    @classmethod
+    def for_live(cls, live: LiveBBMA) -> 'BbmaH4':
+        return cls(dict(live.config, h4_trend=True))
+
+    def label(self):
+        return super().label().replace('BBMA live', 'BBMA test', 1) + ' · H4 trend'
+
+    def filter_result(self, result, market, symbol, now):
+        plan, setup = result.get('entry_plan'), result.get('setup')
+        if not plan or not setup:
+            return result
+        from bbma_bot import indicators
+        bars = market.candles(symbol, 'H4', 300, now=now)
+        if len(bars) < 60:
+            ok, why = False, f'Insufficient H4 history ({len(bars)} bars)'
+        else:
+            r = cached('bbma', symbol, 'H4', bars, indicators).iloc[-1]
+            buy = setup['side'] == 'BUY'
+            ok = (r.close > r.ema50 and r.mid > r.ema50) if buy else (r.close < r.ema50 and r.mid < r.ema50)
+            why = (f"H4 close {r.close:g} / mid BB {r.mid:g} not {'above' if buy else 'below'} "
+                   f"EMA50 {r.ema50:g}")
+        if ok:
+            return result
+        return dict(result, entry_plan=None, skipped=dict(reason='GUIDE_H4_TREND', detail=why))
