@@ -182,6 +182,7 @@ def build_server(store, port=8765, remote=(), access=None):
                     act=body.get('action')
                     try:
                         if act in ('approve','reject'):record_gate.decide(store,str(body.get('slot_key') or ''),act=='approve',time.time())
+                        elif act in ('block','unblock','auto'):record_gate.manual(store,str(body.get('slot_key') or ''),act,time.time())
                         elif act=='mode':record_gate.set_mode(store,body.get('value'))
                         elif act=='recheck':record_gate_runner.start(store,monthly=False)
                         else:raise ValueError('Unknown action')

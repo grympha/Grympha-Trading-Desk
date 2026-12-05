@@ -156,9 +156,35 @@ def decide(store, slot_key, approve, now):
             new, override = ('BLOCKED' if block else 'ALLOWED'), None
         else:
             new, override = ('ALLOWED' if block else 'BLOCKED'), _next_month_start(now)
-        db.execute('UPDATE record_gate_state SET state=?, since=?, override_until=? WHERE slot_key=?',
+        db.execute('UPDATE record_gate_state SET state=?, since=?, override_until=?, note=NULL WHERE slot_key=?',
                    (new, now, override, slot_key))
     return new
+
+
+MANUAL = 'MANUAL'                 # record_gate_state.note of a slot the user set by hand
+MANUAL_HOLD = 32503680000.0       # override_until of a manual setting: the monthly check never changes it
+
+
+def manual(store, slot_key, action, now):
+    """The user's own choice for a slot, at any time: 'block' / 'unblock' hold BLOCKED / ALLOWED until the
+    user picks 'auto', which hands the slot back to the monthly check (state kept until the next run)."""
+    if action not in ('block', 'unblock', 'auto'):
+        raise ValueError('action must be block, unblock or auto')
+    _ensure(store)
+    with store.connect() as db:
+        known = db.execute('SELECT 1 FROM record_gate WHERE slot_key=? UNION SELECT 1 FROM record_gate_state '
+                           'WHERE slot_key=?', (slot_key, slot_key)).fetchone()
+        if not known:
+            raise ValueError(f'{slot_key} is not a validator slot')
+        st = db.execute('SELECT state, since FROM record_gate_state WHERE slot_key=?', (slot_key,)).fetchone()
+        old = st['state'] if st else 'ALLOWED'
+        if action == 'auto':
+            state, override, note = old, None, None
+        else:
+            state, override, note = ('BLOCKED' if action == 'block' else 'ALLOWED'), MANUAL_HOLD, MANUAL
+        since = now if (st is None or state != old) else st['since']
+        db.execute('INSERT OR REPLACE INTO record_gate_state VALUES (?,?,?,?,?)', (slot_key, state, since, override, note))
+    return state
 
 
 def mode(store):
@@ -267,7 +293,7 @@ def _decide(store, signal, bases):
         strategy_id, base, setup, label = found
         key = slot_key(strategy_id, base, setup)
         with store.connect() as db:
-            st = db.execute('SELECT state, since FROM record_gate_state WHERE slot_key=?', (key,)).fetchone()
+            st = db.execute('SELECT state, since, note FROM record_gate_state WHERE slot_key=?', (key,)).fetchone()
             rec = db.execute('SELECT net_r, verdict FROM record_gate WHERE slot_key=?', (key,)).fetchone() if st else None
         state = st['state'] if st else None
         if state in ('BLOCKED', 'PROPOSED_UNBLOCK'):
@@ -278,7 +304,10 @@ def _decide(store, signal, bases):
             return {'action': 'allow', 'slot_key': key, 'note': ''}
         date = datetime.fromtimestamp(st['since'] or 0, timezone.utc).strftime('%Y-%m-%d')
         sym = signal.get('symbol')
-        if state == 'PROPOSED_BLOCK':
+        if st['note'] == MANUAL:
+            note = (f"Validator: {label} {sym} blocked by hand since {date}."
+                    + ('' if action == 'block' else ' Not enforced (Shadow).'))
+        elif state == 'PROPOSED_BLOCK':
             note = f"Validator: {label} {sym} has a proposed block waiting for your approval; not enforced yet."
         elif state == 'PROPOSED_UNBLOCK':
             note = f"Validator: {label} {sym} is blocked; an unblock is waiting for your approval."

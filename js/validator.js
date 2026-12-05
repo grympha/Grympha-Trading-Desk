@@ -49,15 +49,18 @@ function renderValidator() {
   : 'No trade has been flagged yet.';
  $('rg-banner').hidden = !(v.mode === 'SHADOW' && rows.some(r => r.state === 'BLOCKED'));
  setHTML('rg-rows', rows.map(r => {
-  const lt = r.live_test || {}, pending = r.state === 'PROPOSED_BLOCK' || r.state === 'PROPOSED_UNBLOCK';
+  const lt = r.live_test || {}, pending = r.state === 'PROPOSED_BLOCK' || r.state === 'PROPOSED_UNBLOCK', manual = r.note === 'MANUAL';
   const days = r.start != null && r.end != null ? Math.round((r.end - r.start) / 86400) + 'd' : '—';
   const since = r.since ? new Date(r.since * 1000).toLocaleDateString() : '—';
   const k = esc(r.slot_key);
   return `<tr><td>${esc(r.strategy)}</td><td><b>${esc(r.symbol)}</b></td><td>${esc(r.setup || '')}</td><td>${r.trades ?? '—'}</td>`
    + `<td class="${rgCls(r.net_r)}">${rgR(r.net_r)}</td><td class="${rgCls(r.h1_r)}">${rgR(r.h1_r)}</td><td class="${rgCls(r.h2_r)}">${rgR(r.h2_r)}</td>`
-   + `<td>${days}</td><td>${chip(r.verdict || '—', RG_VERDICT_CLS[r.verdict])}</td><td>${chip((r.state || 'ALLOWED').replace(/_/g, ' '), RG_STATE_CLS[r.state || 'ALLOWED'])}</td><td>${esc(since)}</td>`
+   + `<td>${days}</td><td>${chip(r.verdict || '—', RG_VERDICT_CLS[r.verdict])}</td><td>${chip((r.state || 'ALLOWED').replace(/_/g, ' '), RG_STATE_CLS[r.state || 'ALLOWED'])}${manual ? ' ' + chip('BY HAND', '') : ''}</td><td>${esc(since)}</td>`
    + `<td class="small">${lt.trades ?? 0} trades<small class="${rgCls(lt.net_r)}" style="display:block">${rgR(lt.net_r)}</small></td>`
-   + `<td style="white-space:nowrap">${pending ? `<button type="button" class="button small" data-rg="approve" data-slot="${k}">Approve</button> <button type="button" class="button small" data-rg="reject" data-slot="${k}">Reject</button>` : ''}</td></tr>`;
+   + `<td style="white-space:nowrap">${pending ? `<button type="button" class="button small" data-rg="approve" data-slot="${k}">Approve</button> <button type="button" class="button small" data-rg="reject" data-slot="${k}">Reject</button> ` : ''}`
+   + (r.state === 'BLOCKED' || r.state === 'PROPOSED_UNBLOCK' ? `<button type="button" class="button small" data-rg="unblock" data-slot="${k}">Unblock</button>`
+     : r.state === 'PROPOSED_BLOCK' ? '' : `<button type="button" class="button small" data-rg="block" data-slot="${k}">Block</button>`)
+   + (manual ? ` <button type="button" class="button small" data-rg="auto" data-slot="${k}" title="Let the monthly check decide again">Auto</button>` : '') + `</td></tr>`;
  }).join('') || '<tr><td colspan="13" class="empty">No verdicts yet. The monthly check runs in the first weekend of each month; use Re-check now to run it today.</td></tr>');
 }
 
@@ -76,6 +79,19 @@ $('rg-rows').addEventListener('click', ev => {
  const row = (validatorData?.rows || []).find(r => r.slot_key === b.dataset.slot); if (!row) return;
  const block = row.state === 'PROPOSED_BLOCK', approve = b.dataset.rg === 'approve';
  const what = `${row.strategy} · ${row.symbol}${row.setup ? ' · ' + row.setup : ''}`;
+ const MANUAL_Q = {
+  block: `Block ${what} by hand?
+
+When the Validator is On, its real entries will be skipped. The monthly check will not change this until you press Auto.`,
+  unblock: `Unblock ${what} by hand?
+
+Its real entries will be allowed. The monthly check will not change this until you press Auto.`,
+  auto: `Hand ${what} back to the monthly check?
+
+It keeps its current state until the next check.` };
+ if (MANUAL_Q[b.dataset.rg]) { validatorAction({ action: b.dataset.rg, slot_key: row.slot_key }, MANUAL_Q[b.dataset.rg] + `
+
+${RG_NOTE}`); return; }
  validatorAction({ action: b.dataset.rg, slot_key: row.slot_key },
   (approve ? (block ? `Approve the BLOCK of ${what}?\n\nWhen the Validator is On, its real entries will be skipped.` : `Approve UNBLOCKING ${what}?\n\nIts real entries will be allowed again.`)
    : (block ? `Reject the block of ${what}?\n\nIt keeps trading; the proposal is held until the next monthly check.` : `Reject the unblock of ${what}?\n\nIt stays blocked until the next monthly check.`))

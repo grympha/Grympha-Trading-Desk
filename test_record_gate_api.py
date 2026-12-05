@@ -65,6 +65,17 @@ class Api(unittest.TestCase):
         self.assertEqual(self.code({'action': 'approve', 'slot_key': key}), 400)    # nothing pending any more
         self.assertEqual(self.get()['rows'][0]['state'], 'BLOCKED')
 
+    def test_manual_block_unblock_auto(self):
+        key = 'LIVE_CONFLUENCE|EURUSD|'
+        with self.post({'action': 'block', 'slot_key': key}) as r:
+            g = json.load(r)['validator']['rows'][0]
+        self.assertEqual((g['state'], g['note']), ('BLOCKED', 'MANUAL'))
+        with self.post({'action': 'unblock', 'slot_key': key}) as r:
+            self.assertEqual(json.load(r)['validator']['rows'][0]['state'], 'ALLOWED')
+        with self.post({'action': 'auto', 'slot_key': key}) as r:
+            self.assertIsNone(json.load(r)['validator']['rows'][0]['note'])
+        self.assertEqual(self.code({'action': 'block', 'slot_key': 'nope'}), 400)
+
     def test_bad_requests(self):
         self.assertEqual(self.code({'action': 'mode', 'value': 'MAYBE'}), 400)
         self.assertEqual(self.code({'action': 'nope'}), 400)

@@ -109,6 +109,55 @@ class Storage(unittest.TestCase):
         self.assertEqual(v[0]['net_r'], -5.0)
 
 
+class Manual(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.store = Store(Path(self.tmp.name) / 'db.sqlite3')
+        self.key = rg.slot_key('LIVE_CONFLUENCE', 'EURUSD', None)
+
+    def state(self):
+        with self.store.connect() as db:
+            return dict(db.execute('SELECT state, override_until, note FROM record_gate_state WHERE slot_key=?',
+                                   (self.key,)).fetchone())
+
+    def test_manual_block_survives_ok_monthly_runs(self):
+        rg.save_run(self.store, [row('OK')], True, 1000.0)
+        self.assertEqual(rg.manual(self.store, self.key, 'block', 1001.0), 'BLOCKED')
+        self.assertEqual(self.state()['note'], rg.MANUAL)
+        rg.save_run(self.store, [row('OK')], True, 10 ** 9)                  # a month later, still OK
+        self.assertEqual(self.state()['state'], 'BLOCKED')
+
+    def test_manual_unblock_survives_losing_runs_and_auto_hands_back(self):
+        rg.save_run(self.store, [row()], True, 1000.0)
+        rg.decide(self.store, self.key, True, 1001.0)                        # approved block
+        self.assertEqual(rg.manual(self.store, self.key, 'unblock', 1002.0), 'ALLOWED')
+        self.assertEqual(rg.save_run(self.store, [row()], True, 10 ** 9), [])  # losing, but held by hand
+        self.assertEqual(self.state()['state'], 'ALLOWED')
+        self.assertEqual(rg.manual(self.store, self.key, 'auto', 10 ** 9 + 1), 'ALLOWED')
+        self.assertEqual(self.state(), {'state': 'ALLOWED', 'override_until': None, 'note': None})
+        rg.save_run(self.store, [row()], True, 10 ** 9 + 2)
+        self.assertEqual(self.state()['state'], 'PROPOSED_BLOCK')            # monthly check decides again
+
+    def test_manual_on_a_proposal_and_bad_input(self):
+        rg.save_run(self.store, [row()], True, 1000.0)
+        self.assertEqual(rg.manual(self.store, self.key, 'block', 1001.0), 'BLOCKED')
+        with self.assertRaises(ValueError):
+            rg.manual(self.store, self.key, 'maybe', 1002.0)
+        with self.assertRaises(ValueError):
+            rg.manual(self.store, 'LIVE_CONFLUENCE|NOPE|', 'block', 1002.0)
+
+    def test_manual_block_note_and_enforcement(self):
+        rg.save_run(self.store, [row('OK', symbol='EURNZD')], True, 1000.0)
+        key = rg.slot_key('LIVE_CONFLUENCE', 'EURNZD', None)
+        rg.manual(self.store, key, 'block', 0.0)
+        sig, cfg = dict(strategy='CONFLUENCE', symbol='EURNZD', key='k'), {'symbols': ['EURNZD'], 'confluence': {'symbols': []}}
+        self.assertEqual(rg.check(self.store, sig, cfg)['note'],
+                         'Validator: Confluence EURNZD blocked by hand since 1970-01-01. Not enforced (Shadow).')
+        rg.set_mode(self.store, 'ON')
+        got = rg.check(self.store, sig, cfg)
+        self.assertEqual((got['action'], got['note']), ('block', 'Validator: Confluence EURNZD blocked by hand since 1970-01-01.'))
+
+
 class Check(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
