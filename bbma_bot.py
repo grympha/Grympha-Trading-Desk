@@ -489,6 +489,7 @@ def _run(args):
                 calibration=DailySnapshot(store)  # one grade-check snapshot per Malaysia day · report only
             except Exception as exc:
                 logging.warning('Signal calibration unavailable: %s', exc)
+        gate_checked=0.0  # record-gate schedule check, at most every 10 minutes
         scout=None
         if store and not args.once:
             try:
@@ -576,6 +577,15 @@ def _run(args):
                 if calibration:
                     try:calibration.step()
                     except Exception as exc:logging.warning('Signal calibration snapshot skipped: %s', exc)
+            if store and not args.once and time.time()-gate_checked>=600:
+                gate_checked=time.time()
+                try:
+                    import record_gate_runner
+                    ok,keys=record_gate_runner.due(store,cfg,time.time())
+                    if ok:
+                        record_gate_runner.start(store,monthly=keys is None,slots=keys)
+                        print(f"Record gate: {'monthly run' if keys is None else str(len(keys))+' slot re-check'} started",flush=True)
+                except Exception as exc:logging.warning('Record gate schedule skipped: %s', exc)
             if scout:
                 try:
                     report=scout.step()
@@ -594,6 +604,14 @@ def _run(args):
                     if notifier and texts and telegram_prefs(store).get('loss_reason'):
                         for text in texts:notifier.push(text)
                 except Exception as exc:logging.warning('Loss review alert skipped: %s', exc)
+            if store:
+                try:   # Validator: monthly proposals and blocked entries (marked sent even when the alert is off)
+                    import record_gate
+                    from telegram_notify import load_prefs as telegram_prefs
+                    texts=[t for t in [record_gate.take_announce(store)]+record_gate.blocked_messages(store,time.time()) if t]
+                    if notifier and texts and telegram_prefs(store).get('record_gate'):
+                        for text in texts:notifier.push(text)
+                except Exception as exc:logging.warning('Validator alert skipped: %s', exc)
             if store and not args.once:
                 try:
                     import db_backup

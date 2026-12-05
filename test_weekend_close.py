@@ -88,7 +88,8 @@ class Executor(unittest.TestCase):
     def executor(self, clock):
         self.mt5 = Broker(clock)
         self.cfg = {**self.cfg, **ON}
-        return DemoExecutor(self.mt5, self.store, self.cfg)
+        with self.run_at(clock):              # started at the test clock: its setups are new, not "old"
+            return DemoExecutor(self.mt5, self.store, self.cfg)
 
     def run_at(self, clock):
         """Pretend 'now' is the given server time (offset 0 in the test config: server = UTC)."""

@@ -221,6 +221,32 @@ class Demo(unittest.TestCase):
         self.submit(ex,self.result());self.assertEqual(self.mt5.sent,[])
         self.assertEqual(self.latest()['status'],'BLOCKED')
 
+    def last_payload(self):
+        with self.store.connect() as db:return json.loads(db.execute('SELECT payload FROM demo_orders ORDER BY created DESC LIMIT 1').fetchone()['payload'])
+    def latest_status(self):
+        with self.store.connect() as db:return db.execute('SELECT status FROM demo_orders ORDER BY created DESC LIMIT 1').fetchone()['status']
+    def test_gated_send_blocked_record(self):
+        import record_gate
+        from unittest.mock import Mock
+        record_gate.save_run(self.store,[dict(strategy='LIVE_CONFLUENCE',symbol='AUDUSD',setup=None,config_id='c',start=0.,end=1.,
+                             trades=40,net_r=-9.,h1_r=-4.,h2_r=-5.,verdict='LOSING',created=1.)],True,1000.)
+        with self.store.connect() as db:db.execute("UPDATE record_gate_state SET state='BLOCKED'")
+        record_gate.set_mode(self.store,'ON')
+        self.mt5.order_check=Mock(side_effect=self.mt5.order_check);self.mt5.order_send=Mock(side_effect=self.mt5.order_send)
+        ex=DemoExecutor(self.mt5,self.store,self.cfg);self.submit(ex,self.result())
+        self.assertEqual(self.latest_status(),'BLOCKED_RECORD')
+        self.assertIn('Validator: Confluence AUDUSD',self.last_payload()['note'])
+        self.mt5.order_check.assert_not_called();self.mt5.order_send.assert_not_called()
+    def test_gated_send_shadow_record_still_sends(self):
+        import record_gate
+        record_gate.save_run(self.store,[dict(strategy='LIVE_CONFLUENCE',symbol='AUDUSD',setup=None,config_id='c',start=0.,end=1.,
+                             trades=40,net_r=-9.,h1_r=-4.,h2_r=-5.,verdict='LOSING',created=1.)],True,1000.)
+        with self.store.connect() as db:db.execute("UPDATE record_gate_state SET state='BLOCKED'")
+        record_gate.set_mode(self.store,'SHADOW')
+        ex=DemoExecutor(self.mt5,self.store,self.cfg);self.submit(ex,self.result())
+        self.assertEqual(len(self.mt5.sent),1)
+        self.assertEqual(self.last_payload()['record_gate']['action'],'shadow')
+
 if __name__=='__main__':unittest.main()
 
 class DemoRunner(unittest.TestCase):
