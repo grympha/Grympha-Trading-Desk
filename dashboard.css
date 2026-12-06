@@ -505,3 +505,9 @@ small.why,.why{color:var(--amber)}
 #rg-rows td small{display:inline;font-size:11px;margin-left:6px}
 #rg-rows .button.small{margin-top:0}
 #qa-rows td small,#qa-variants td small{display:inline}
+#panel-positions table{min-width:0}
+#panel-ledger table,#panel-trades table{min-width:0}
+#panel-scout table{min-width:0}
+#qa-rows td,#qa-rows~th,#panel-quant th,#qa-variants td{padding-left:8px;padding-right:8px}
+#qa-rows td:first-child{white-space:normal;min-width:170px}
+#qa-rows td:nth-child(3) small{display:block}

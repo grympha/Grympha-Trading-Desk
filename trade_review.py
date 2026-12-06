@@ -148,7 +148,8 @@ def date_boundary(value, next_day=False):
         raise ValueError('Use YYYY-MM-DD')
     if next_day:
         day += timedelta(days=1)
-    return datetime.combine(day, midnight_time.min, timezone(timedelta(hours=8))).timestamp()
+    # closed_epoch is MT5 server wall time, so a UTC-labelled day is the MT5 server day
+    return datetime.combine(day, midnight_time.min, timezone.utc).timestamp()
 
 
 def is_breakeven(r):

@@ -128,6 +128,8 @@ class Review(unittest.TestCase):
         self.assertEqual(summary(self.store,'BBMA')['total'],1)
         self.assertEqual(summary(self.store,'ALL','GBPUSD')['total'],0)
         with self.assertRaises(ValueError):summary(self.store,'WRONG')
+        from trade_review import date_boundary   # MT5 server day: closed_epoch is server wall time
+        self.assertEqual(date_boundary('2026-11-18'),1794960000);self.assertEqual(date_boundary('2026-11-18',True),1794960000+86400)
     def test_promoted_agent_filter_and_names(self):
         self.put();self.put(key='g1',strategy='AGENT:0ef9b693',p=self.payload(agent_label='Gold ORB',agent_id='GOLD_ORB|AUDUSD|x'))
         self.put(key='g2',strategy='AGENT:123dabdc',p=self.payload(agent_label='B6 Guide'));self.run_review()

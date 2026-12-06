@@ -4,15 +4,17 @@ import json,math,time
 from demo_execution import identity,MAGIC
 
 def settings(cfg):
-    offset=int(cfg.get('history_timezone_offset_minutes',480))
+    """The day follows the MT5 server clock. Deal epochs are server wall time, so a server day is a
+    UTC-labelled window over them; tick_timestamp_offset_hours (server minus UTC) only finds today."""
+    server=float(cfg.get('tick_timestamp_offset_hours') or 0)
     correction=float(cfg.get('history_timestamp_offset_hours',0))
-    if not -720<=offset<=840 or not math.isfinite(correction) or abs(correction)>14:raise ValueError('Invalid history timezone/correction')
-    return timezone(timedelta(minutes=offset)),correction
+    if not math.isfinite(server) or abs(server)>14 or not math.isfinite(correction) or abs(correction)>14:raise ValueError('Invalid history clock offset')
+    return timezone.utc,correction,server
 
-def today(cfg,now=None):return datetime.fromtimestamp(time.time() if now is None else now,settings(cfg)[0]).date().isoformat()
+def today(cfg,now=None):return datetime.fromtimestamp((time.time() if now is None else now)+settings(cfg)[2]*3600,timezone.utc).date().isoformat()
 
 def collect(mt5,cfg,selected):
-    tz,correction=settings(cfg);day=date.fromisoformat(selected)
+    tz,correction,server=settings(cfg);day=date.fromisoformat(selected)
     start=datetime.combine(day,dt_time(),tz).astimezone(timezone.utc);end=start+timedelta(days=1)
     terminal=mt5.terminal_info();account=mt5.account_info()
     if terminal is None or not terminal.connected or account is None:raise ValueError('MT5 history unavailable/disconnected')
@@ -32,7 +34,7 @@ def collect(mt5,cfg,selected):
     # Account changes during history fetch invalidate the entire result.
     after=mt5.account_info()
     if after is None or identity(after)!=scope:raise ValueError('Account changed during history read; retry')
-    return dict(status='READY',date=selected,currency=str(account.currency),timezone_offset_minutes=int(tz.utcoffset(None).total_seconds()/60),updated_epoch=time.time(),deals=sorted(events,key=lambda e:(e['epoch'],e['ticket'])),note='Net BUY/SELL deal cashflows booked on selected day, including costs attached to those deals; excludes deposits/withdrawals and separate balance/commission adjustments. Trade count = distinct positions with exit/reversal deals (partial exits counted once per position/day). Opening commission can appear on a day with zero exits. Floating P/L excluded.')
+    return dict(status='READY',date=selected,currency=str(account.currency),timezone_offset_minutes=int(round(server*60)),clock='MT5',updated_epoch=time.time(),deals=sorted(events,key=lambda e:(e['epoch'],e['ticket'])),note='Net BUY/SELL deal cashflows booked on selected day, including costs attached to those deals; excludes deposits/withdrawals and separate balance/commission adjustments. Trade count = distinct positions with exit/reversal deals (partial exits counted once per position/day). Opening commission can appear on a day with zero exits. Floating P/L excluded.')
 
 def refresh(mt5,store,cfg):
     account=mt5.account_info();terminal=mt5.terminal_info()

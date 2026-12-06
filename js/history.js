@@ -22,13 +22,12 @@ function renderDaily(){
  $('daily-count').textContent=valid?exits.size:'—';
  $('daily-net').textContent=valid?(net>=0?'+':'')+fmt(net,2)+' '+d.currency:'—';
  $('daily-net').className=valid?(net>=0?'buy':'sell'):'';
- $('daily-gross').textContent=valid?fmt(gross,2)+' '+d.currency:'—';
+ $('daily-gross').textContent=valid?(gross>=0?'+':'')+fmt(gross,2)+' '+d.currency:'—';
  $('daily-costs').textContent=valid?'Commission / swap / fees: '+fmt(costs,2)+' '+d.currency:'—';
- $('daily-state').textContent=!d?'Waiting':d.status==='LOADING'?'Loading':valid?(stale?'Last reported / stale':'Loaded'):'Unavailable';
- if(d?.timezone_offset_minutes!=null){const offset=d.timezone_offset_minutes,abs=Math.abs(offset);$('daily-zone').textContent='Day boundary UTC'+(offset>=0?'+':'-')+String(Math.floor(abs/60)).padStart(2,'0')+':'+String(abs%60).padStart(2,'0')+' · Read '+date(d.updated_epoch,true);}
+ $('daily-state').textContent=!d?'Waiting':d.status==='LOADING'?'Loading':valid?(d.date!==d.today?'Day closed':stale?'Last reported / stale':'Loaded'):'Unavailable';
+ if(d?.timezone_offset_minutes!=null){const offset=d.timezone_offset_minutes,abs=Math.abs(offset);$('daily-zone').textContent='MT5 server day · UTC'+(offset>=0?'+':'-')+String(Math.floor(abs/60)).padStart(2,'0')+':'+String(abs%60).padStart(2,'0')+' · Read '+date(d.updated_epoch,true);}
  $('daily-note').textContent=d?.error||d?.note||'Waiting for selected date to be read from MT5. Partial closes count once per position/day.';
- const zone=d?.timezone_offset_minutes??480;
- const localTime=epoch=>new Date((epoch+zone*60)*1000).toISOString().slice(11,19);
+ const localTime=epoch=>serverTime(epoch);   // deal epochs are MT5 server wall time
  if(!valid){setHTML('daily-deals','<tr><td colspan="6" class="empty">'+esc(d?.error||'Loading selected-day broker history; allow one bot check cycle.')+'</td></tr>');setHTML('daily-deals-pager','');}
  else paginate('daily-deals','daily-deals-pager',rows.slice(-200).reverse(),e=>`<tr><td>${localTime(e.epoch)}</td><td>${esc(e.ticket)}<small>Position ${esc(e.position_id)}</small></td><td>${esc(e.symbol)}<small>${esc(e.strategy)}</small></td><td>${esc(({0:'ENTRY',1:'EXIT / PARTIAL',2:'REVERSAL',3:'CLOSE BY'})[e.entry]||e.entry)}<small>${esc(e.side)} deal</small></td><td>${esc(e.volume)}<small>${esc(e.price)}</small></td><td class="${e.net>=0?'buy':'sell'}">${fmt(e.net,2)} ${esc(d.currency)}</td></tr>`,{pageSize:10,colspan:6,empty:'No trading deals for this date and scope.'});
 }
@@ -49,6 +48,7 @@ async function refreshDaily(){
 $('daily-date').onchange=()=>{dailyFollowToday=false;dailyData=null;renderDaily();refreshDaily();};
 $('daily-today').onclick=()=>{dailyFollowToday=true;$('daily-date').value=data?.meta?.daily_today||'';dailyData=null;renderDaily();refreshDaily();};
 $('daily-scope').onchange=renderDaily;
+for(const [id,step] of [['trading-history-prev',-1],['trading-history-next',1]])$(id).onclick=()=>{const el=$('trading-history-date'),t=new Date((el.value||$('daily-date').max)+'T00:00:00Z');t.setUTCDate(t.getUTCDate()+step);const v=t.toISOString().slice(0,10);if(el.max&&v>el.max)return;el.value=v;el.onchange();};
 $('trading-history-date').onchange=()=>{$('daily-date').value=$('trading-history-date').value;$('daily-date').onchange();};
 $('trading-history-today').onclick=()=>$('daily-today').onclick();
 $('trading-history-pair').onchange=renderDaily;
@@ -57,6 +57,10 @@ $('trading-history-scope').onchange=()=>{$('daily-scope').value=$('trading-histo
 let reviewData=null,reviewRequest=0;
 let reviewDates={};
 const LOSS_LABELS={EARLY_EXIT_SAVED:'Early exit saved money',GAVE_BACK:'Gave back profit',NOISE_STOP:'Stop too tight / noise',EARLY_ENTRY:'Entered too early (chased)',WRONG_TIMING:'Right direction, wrong timing',WRONG_DIRECTION:'Wrong direction',NO_DATA:'No price data'};
+const signed=v=>(v>=0?'+':'')+fmt(v,2);
+const REVIEW_TAGS={SL_EXIT:'',ADVERSE_FILL_GE_0_1R:'Bad fill (0.1R or more)',SAMPLED_TP1_THEN_NET_LOSS:'Reached TP1, then lost'};
+const exitLabel=t=>t.exit_reason==='Stop loss'&&t.outcome==='WIN'?'Stop in profit (BE / trailed)':({'Expert / algorithm':'Closed by the bot','Desktop/manual':'Closed by hand'})[t.exit_reason]||t.exit_reason;
+let reviewAllPatterns=false;
 function renderReview(){
  const target=$('review-rows');if(!target)return;
  const symbols=[...new Set([...Object.values(data?.meta?.strategies||{}).flatMap(x=>x.symbols||[]),...(reviewData?.reviews||[]).map(x=>x.symbol)])];
@@ -65,19 +69,20 @@ function renderReview(){
  const r=reviewData;
  $('review-state').textContent=!r?'Waiting for review data':r.error?'UNAVAILABLE · '+r.error:(apiOnline&&!paused&&r.updated_epoch&&now()-r.updated_epoch<=120?r.status:'LAST REPORTED / WAITING')+' · '+(r.total||0)+' closed trades reviewed';
  $('review-note').textContent=r?.note||'Observer only. No automatic changes to rules, SL/TP or orders.';
- $('review-totals').innerHTML=Object.entries(r?.currencies||{}).map(([currency,c])=>`<div class="review-total"><span>${esc(currency)} · ${c.count} trades</span><strong class="${c.net>=0?'buy':'sell'}">${fmt(c.net,2)} ${esc(currency)}</strong><small>${c.wins} wins · ${c.losses} losses · ${c.flat} flat</small></div>`).join('');
+ $('review-totals').innerHTML=Object.entries(r?.currencies||{}).map(([currency,c])=>`<div class="review-total"><span>${esc(currency)} · ${c.count} trades</span><strong class="${c.net>=0?'buy':'sell'}">${signed(c.net)} ${esc(currency)}</strong><small>${c.wins} wins · ${c.losses} losses · ${c.flat} flat</small></div>`).join('');
  const pairs=r?.pairs||[];
  $('review-pairs').innerHTML=pairs.length?pairs.map(p=>{
   const known=p.wins+p.losses+p.flat;
   const rate=known?fmt(100*p.wins/known,1)+'%':'—';
-  const net=p.net==null?'—':fmt(p.net,2)+' '+esc(p.currency);
+  const net=p.net==null?'—':`<span class="${p.net>=0?'buy':'sell'}">${signed(p.net)} ${esc(p.currency)}</span>`;
   const missing=p.unknown?' ('+p.unknown+' unknown)':'';
   return `<tr><td>${esc(p.symbol)}</td><td>${p.total}</td><td>${p.tp}</td><td>${p.be??0}</td><td>${p.sl}</td><td>${p.other}</td><td>${p.wins} / ${p.losses} / ${p.flat}${missing}</td><td>${rate}</td><td>${net}</td></tr>`;
  }).join(''):'<tr><td colspan="9" class="empty">'+(r&&!r.error?'No closed trades match these filters.':'Waiting for review data.')+'</td></tr>';
- $('review-patterns').innerHTML=(r?.patterns||[]).map(p=>`<article class="review-pattern"><b>${esc(p.symbol)} · ${esc(p.agent||p.strategy)} · ${esc(p.setup)} · ${esc(p.side)}</b> ${chip(p.status,p.status==='UNDER REVIEW'?'warn':'')}<p class="small">${p.count} trades · ${p.wins} wins / ${p.losses} losses · Net ${fmt(p.net,2)} ${esc(p.currency)} · SL losses ${p.sl_losses} · Sampled TP1 then loss ${p.tp1_then_loss}</p>${p.suggestions.map(t=>`<p>${esc(t)}</p>`).join('')}<small class="muted">${esc(p.evidence)}</small></article>`).join('')||'<p class="muted">COLLECTING DATA · No closed bot-ledger trades available for pattern review.</p>';
+ const pats=r?.patterns||[],shownPats=reviewAllPatterns?pats:pats.slice(0,10);
+ $('review-patterns').innerHTML=shownPats.map(p=>`<article class="review-pattern"><b>${esc(p.symbol)} · ${esc(p.agent||p.strategy)} · ${esc(p.setup)} · ${esc(p.side)}</b> ${chip(p.status,p.status==='UNDER REVIEW'?'warn':'')}<p class="small">${p.count} trades · ${p.wins} wins / ${p.losses} losses · Net ${signed(p.net)} ${esc(p.currency)} · SL losses ${p.sl_losses} · Sampled TP1 then loss ${p.tp1_then_loss}</p>${p.suggestions.map(t=>`<p>${esc(t)}</p>`).join('')}<small class="muted">${esc(p.evidence)}</small></article>`).join('')+(pats.length>10?`<button type="button" class="button" id="review-patterns-more">${reviewAllPatterns?'Show top 10':'Show '+(pats.length-10)+' more'}</button>`:'')||'<p class="muted">COLLECTING DATA · No closed bot-ledger trades available for pattern review.</p>';
  const lw=r?.loss_reasons_week||[];
  $('review-loss-week').innerHTML=lw.length?`<div class="table-wrap"><table><thead><tr><th>Strategy / agent</th><th>Losses</th><th>Most common</th><th>All reasons</th></tr></thead><tbody>${lw.map(x=>`<tr><td><b>${esc(x.strategy)}</b></td><td>${x.losses}</td><td>${esc(x.top_label)} <span class="muted small">${Math.round(100*x.top_share)}%</span></td><td class="small">${Object.entries(x.counts).map(([k,n])=>`${esc(LOSS_LABELS[k]||k)} ${n}`).join(' · ')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted small">No labelled losses in the last 7 days. A losing trade is labelled about 4 hours after it closes.</p>';
- paginate('review-rows','review-pager',(r?.reviews||[]),t=>`<tr data-review="${esc(t.key)}" role="button" tabindex="0"><td>${serverTime(t.entry_epoch,true)}</td><td>${serverTime(t.exit_epoch||t.closed_epoch,true)}</td><td><b>${esc(t.symbol)}</b><small>${esc(t.agent||t.strategy)}</small></td><td>${esc(t.side)}<small>${esc(t.setup)}</small></td><td>${fmt(t.sl)}</td><td>${fmt(t.tp1)}</td><td>${t.be?chip('BE'):'—'}</td><td class="${t.outcome==='LOSS'?'sell':'buy'}">${t.realised==null?'Unavailable':fmt(t.realised,2)+' '+esc(t.currency)}<small>${esc(t.outcome)}</small></td><td>${esc(t.exit_reason)}<small>${t.loss_reason?`<b>${esc(t.loss_reason.label)}</b>`:t.outcome==='LOSS'?'Loss review in ~4 h':esc(t.tags.join(' · ')||t.review_status)}</small></td><td>↗</td></tr>`,{pageSize:10,colspan:10,empty:'No reviewed closed bot trades for these filters.'});
+ paginate('review-rows','review-pager',(r?.reviews||[]),t=>`<tr data-review="${esc(t.key)}" role="button" tabindex="0"><td>${serverTime(t.entry_epoch,true)}</td><td>${serverTime(t.exit_epoch||t.closed_epoch,true)}</td><td><b>${esc(t.symbol)}</b><small>${esc(t.agent||t.strategy)}</small></td><td>${esc(t.side)}<small>${esc(t.setup)}</small></td><td>${pricePx(t.sl,t.symbol,snapshot(),rowDigits(t.sl,t.tp1,t.entry))}</td><td>${pricePx(t.tp1,t.symbol,snapshot(),rowDigits(t.sl,t.tp1,t.entry))}</td><td>${t.be?chip('BE'):'—'}</td><td class="${t.outcome==='LOSS'?'sell':'buy'}">${t.realised==null?'Unavailable':signed(t.realised)+' '+esc(t.currency)}<small>${esc(t.outcome)}</small></td><td>${esc(exitLabel(t))}<small>${t.loss_reason?`<b>${esc(t.loss_reason.label)}</b>`:t.outcome==='LOSS'?'Loss review in ~4 h':esc(t.tags.map(g=>REVIEW_TAGS[g]??g).filter(Boolean).join(' · ')||(t.review_status==='COLLECTING DATA'?'':t.review_status))}</small></td><td>↗</td></tr>`,{pageSize:10,colspan:10,empty:'No reviewed closed bot trades for these filters.'});
 }
 async function refreshReview(){
  const request=++reviewRequest;
@@ -142,12 +147,13 @@ function applyReviewDates(){
   return;
  }
  reviewDates={...(from?{from}:{}),...(to?{to}:{})};
- $('review-range-note').textContent=(from||to?`Close date: ${from||'Any earlier date'} to ${to||'Any later date'}`:'Close date: All dates')+' · MYT (UTC+8), inclusive';
+ $('review-range-note').textContent=(from||to?`Close date: ${from||'Any earlier date'} to ${to||'Any later date'}`:'Close date: All dates')+' · MT5 server day, inclusive';
  reviewData=null;
  renderReview();
  refreshReview();
 }
-$('review-range-note').textContent='Close date: All dates · MYT (UTC+8), inclusive';
+$('review-range-note').textContent='Close date: All dates · MT5 server day, inclusive';
+$('review-patterns').onclick=e=>{if(e.target.id!=='review-patterns-more')return;reviewAllPatterns=!reviewAllPatterns;renderReview();};
 $('review-range').onsubmit=e=>{e.preventDefault();applyReviewDates();};
 $('review-clear').onclick=()=>{$('review-from').value='';$('review-to').value='';applyReviewDates();};
 $('review-strategy').onchange=()=>{reviewData=null;renderReview();refreshReview();};

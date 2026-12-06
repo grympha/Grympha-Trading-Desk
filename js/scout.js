@@ -29,7 +29,7 @@ function renderScout() {
   : '<p class="muted small">Nothing stands out right now.</p>');
  const want = $('ms-filter-role').value;
  const all = r.rows || [], count = k => all.filter(x => k === 'ALL' || (k === 'MINE' ? x.role !== 'CANDIDATE' : x.role === k)).length;
- for (const o of $('ms-filter-role').options) o.textContent = MS_FILTER[o.value] + ' (' + count(o.value) + ')';
+ for (const o of $('ms-filter-role').options) { const n = count(o.value); o.textContent = MS_FILTER[o.value] + ' (' + n + ')'; o.hidden = !n && o.value !== want; }
  // Your pairs first (Live, then Live Test), best score first inside each group; candidates last.
  const rows = all.filter(x => want === 'ALL' || (want === 'MINE' ? x.role !== 'CANDIDATE' : x.role === want))
   .sort((a, b) => (MS_ORDER[a.role] ?? 9) - (MS_ORDER[b.role] ?? 9) || b.score - a.score || a.symbol.localeCompare(b.symbol));

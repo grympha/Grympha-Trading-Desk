@@ -22,7 +22,7 @@ function renderQuant() {
  const r = quantData; if (!r) return;
  $('qa-note').textContent = r.error ? 'Quant Agent unavailable: ' + r.error
   : r.status === 'WAITING' ? r.note
-  : `Last run ${date(r.last_run_epoch, true)} · history ${qaDay(r.window_start)} to ${qaDay(r.window_end)} · ${r.rows.length} agents. `
+  : `Last run ${date(r.last_run_epoch, true)} · history ${qaDay(r.window_start)} to ${qaDay(r.window_end)} · ${r.rows.filter(x => x.agent_status !== 'REMOVED').length} current agents (${r.rows.length} incl. removed). `
     + 'Fills come from M1 candles, not ticks, so quick wicks can trigger stops the live 15 s poll misses. '
     + 'Use Run a backtest above to test a strategy again (MT5 must be open).';
  // Period: each agent keeps its newest result per history length (7/30/90... days). "Latest run" =
@@ -63,14 +63,17 @@ function renderQuant() {
  paginate('qa-rows', 'qa-rows-pager', rows, x => {
   const b = x.backtest, f = x.forward, v = QA_VERDICT[b.verdict] || [b.verdict, ''];
   const oos = b.oos_trades ? `<span class="${qaCls(b.oos_net_r)}">${qaR(b.oos_net_r)}</span><small class="muted"> · ${b.oos_trades}</small>` : '—';
-  const live = f ? `<span class="${qaCls(f.net_r)}">${qaR(f.net_r)}</span><small class="muted"> · ${f.trades} · ${qaPct(f.win_rate)}</small>` : '<span class="muted">no trades</span>';
+  const live = f ? `<span class="${qaCls(f.net_r)}">${qaR(f.net_r)}</span><small class="muted"> · ${f.trades} trades · ${qaPct(f.win_rate)} win</small>` : '<span class="muted">no trades</span>';
   const st = x.agent_status === 'RUNNING' ? chip('Running', 'good') : x.agent_status === 'REMOVED' ? chip('Removed', 'bad') : chip(x.agent_status[0] + x.agent_status.slice(1).toLowerCase(), '');
-  return `<tr><td>${esc(x.label)}${x.days ? `<span class="qa-tag" title="${x.days}-day backtest">${x.days} d</span>` : ''}</td><td><b>${esc(x.symbol)}</b></td><td>${chip(v[0], v[1])}</td><td>${b.trades ?? '—'}</td>`
-   + `<td>${qaPct(b.win_rate)}</td><td class="${qaCls(b.net_r)}"><b>${qaR(b.net_r)}</b></td><td class="${qaCls(b.avg_r)}">${qaR(b.avg_r)}</td>`
+  return `<tr><td>${esc(x.label)}${x.days ? `<span class="qa-tag" title="${x.days}-day backtest">${x.days} d</span>` : ''}</td><td><b>${esc(x.symbol)}</b></td><td>${chip(v[0], v[1])}${qaWhy(b) ? `<small class="muted">${qaWhy(b)}</small>` : ''}</td><td>${b.trades ?? '—'}</td>`
+   + `<td>${qaPct(b.win_rate)}</td><td class="${qaCls(b.net_r)}" title="Without the single best trade: ${qaR(b.net_r_without_best)}"><b>${qaR(b.net_r)}</b></td><td class="${qaCls(b.avg_r)}">${qaR(b.avg_r)}</td>`
    + `<td>${b.profit_factor == null ? '—' : Number(b.profit_factor).toFixed(2)}</td><td class="sell">${qaR(b.max_dd_r)}</td>`
-   + `<td class="${qaCls(b.net_r_without_best)}">${qaR(b.net_r_without_best)}</td><td>${oos}</td><td>${live}</td><td>${st}</td></tr>`;
- }, { pageSize: 15, colspan: 13, empty: 'No backtests match this filter.' });
+   + `<td>${oos}</td><td>${live}</td><td>${st}</td></tr>`;
+ }, { pageSize: 15, colspan: 12, empty: 'No backtests match this filter.' });
 }
+// Why a result is not an edge; mirrors quant_agent.verdict (30 trades, last-30% and best-trade checks, 0.05R average).
+const qaWhy = b => b.verdict === 'EDGE (keep testing live)' ? '' : (b.trades ?? 0) < 30 ? '' : b.verdict === 'LOSING (switch off)' ? 'Average below −0.15R'
+ : (b.oos_net_r ?? 0) <= 0 ? 'Lost in last 30%' : (b.net_r_without_best ?? b.net_r) <= 0 ? 'Depends on one trade' : 'Average under 0.05R';
 // One line per variant: every pair's backtest of that variant added together (trade-weighted).
 function renderQuantVariants(rows) {
  const by = new Map();

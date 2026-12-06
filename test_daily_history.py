@@ -11,10 +11,14 @@ class Daily(unittest.TestCase):
         self.mt5=N(terminal_info=lambda:N(connected=True),account_info=lambda:self.account,history_deals_get=lambda *a:self.deals)
     def tearDown(self):self.tmp.cleanup()
     def deal(self,ticket,stamp,entry=1,position=1,profit=10,commission=-1,type=0):return N(ticket=ticket,time=stamp,time_msc=stamp*1000,entry=entry,position_id=position,profit=profit,commission=commission,swap=0,fee=-.1,type=type,magic=816001,symbol='AUDUSD',volume=.1,price=1.1,reason=3)
-    def test_myt_day_boundary_and_costs(self):
-        start=datetime(2026,11,17,16,tzinfo=timezone.utc).timestamp()
+    def test_mt5_server_day_boundary_and_costs(self):
+        self.cfg['tick_timestamp_offset_hours']=2   # deal epochs are server wall time: the day starts at server 00:00
+        start=datetime(2026,11,18,tzinfo=timezone.utc).timestamp()
         self.deals=[self.deal(1,start-1),self.deal(2,start),self.deal(3,start+86399),self.deal(4,start+86400)]
         result=collect(self.mt5,self.cfg,'2026-11-18');self.assertEqual([r['ticket'] for r in result['deals']],[2,3]);self.assertAlmostEqual(sum(r['net'] for r in result['deals']),17.8)
+    def test_today_follows_server_clock(self):
+        t=datetime(2026,11,18,23,30,tzinfo=timezone.utc).timestamp()
+        self.assertEqual(today(dict(tick_timestamp_offset_hours=2),t),'2026-11-19');self.assertEqual(today({},t),'2026-11-18')
     def test_duplicate_deal_and_balance_exclusion(self):
         t=datetime(2026,11,18,tzinfo=timezone.utc).timestamp();d=self.deal(1,t)
         self.deals=[d,d,self.deal(2,t,type=2,profit=1000)]
@@ -28,7 +32,7 @@ class Daily(unittest.TestCase):
         self.mt5.history_deals_get=changed
         with self.assertRaises(ValueError):collect(self.mt5,self.cfg,'2026-11-18')
     def test_history_offset_independent(self):
-        stamp=datetime(2026,11,18,17,tzinfo=timezone.utc).timestamp();self.deals=[self.deal(1,stamp)]
+        stamp=datetime(2026,11,19,1,tzinfo=timezone.utc).timestamp();self.deals=[self.deal(1,stamp)]
         self.assertEqual(len(collect(self.mt5,self.cfg,'2026-11-18')['deals']),0)
         self.cfg['history_timestamp_offset_hours']=2
         self.assertEqual(len(collect(self.mt5,self.cfg,'2026-11-18')['deals']),1)
