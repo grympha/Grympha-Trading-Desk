@@ -107,7 +107,7 @@ def _charts(store):
     return [best[s] for s in TV_SYMBOLS if s in best]
 
 
-def _orders(store, limit=40):
+def _orders(store, limit=40, mt5_offset=0):
     scope = _safe(lambda: _meta(store, 'demo_scope'), None)   # current account; older accounts' rows stay out
     where, args = ('WHERE account_hash=?', (scope,)) if isinstance(scope, str) and scope else ('', ())
     with store.connect() as db:
@@ -128,26 +128,26 @@ def _orders(store, limit=40):
             events.append(dict(t=sent, who='trader', text=f"Sent {p.get('side', '')} {symbol} {p.get('volume', '')} lot ({name})"))
             if status == 'CLOSED' and p.get('exit_epoch'):
                 r = p.get('realised')
-                events.append(dict(t=p['exit_epoch'], who='trader',
+                events.append(dict(t=p['exit_epoch'] - mt5_offset * 3600, who='trader',  # deal time is MT5 server wall time
                                    text=f"Closed {symbol} {'' if r is None else ('+' if r >= 0 else '') + format(r, '.2f') + ' USD'}".strip()))
     return dict(open=open_n, events=events)
 
 
-def build(store, now=None):
+def build(store, now=None, mt5_offset=0):
     now = now or time.time()
     hit = _cache.get(id(store))
     if hit and now - hit[0] < CACHE_SECONDS:
         return hit[1]
     tc = _safe(lambda: _meta(store, 'trade_controls'), {})
     news = _safe(lambda: _meta(store, 'news_filter'), {})
-    out = dict(server_epoch=now,
+    out = dict(server_epoch=now, mt5_offset=mt5_offset,
                scanner=_safe(lambda: _scanner(store), None),
                grader=_safe(lambda: _grader(store), None),
                gate=_safe(lambda: _gate(store), None),
                scout=_safe(lambda: _scout(store), None),
                quant=_safe(lambda: _quant(store), None),
                review=_safe(lambda: _review(store), None),
-               orders=_safe(lambda: _orders(store), None),
+               orders=_safe(lambda: _orders(store, mt5_offset=mt5_offset), None),
                charts=_safe(lambda: _charts(store), []),
                risk=dict(max_positions=tc.get('max_positions'), risk_on=bool(tc.get('risk_enabled')),
                          news_on=bool(news.get('enabled', True)),

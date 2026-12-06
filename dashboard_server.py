@@ -350,7 +350,9 @@ def build_server(store, port=8765, remote=(), access=None):
                 return self.send(json.dumps(home_build(store,chart=chart),allow_nan=False).encode(),'application/json')
             if path=='/api/bot-desk':
                 import bot_desk
-                return self.send(json.dumps(bot_desk.build(store),allow_nan=False).encode(),'application/json')
+                try:off=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig')).get('tick_timestamp_offset_hours',0) or 0
+                except Exception:off=0
+                return self.send(json.dumps(bot_desk.build(store,mt5_offset=off),allow_nan=False).encode(),'application/json')
             if path=='/api/signal-agent':
                 from signal_agent import report as signal_report
                 return self.send(json.dumps(signal_report(store),allow_nan=False).encode(),'application/json')

@@ -43,6 +43,12 @@ class BotDeskTest(unittest.TestCase):
         self.assertIn('-3.50 USD', d['log'][3]['text'])
         self.assertEqual(d['last_action']['trader'], 500)
 
+    def test_close_time_moves_from_mt5_clock_to_real_time(self):
+        self._order('o1', 'CLOSED', dict(side='BUY', volume=0.01, submitted_epoch=10000,
+                                         exit_epoch=17200, realised=1.0), 100)
+        d = bot_desk.build(self.store, now=20000.0, mt5_offset=2)
+        self.assertEqual([e['t'] for e in d['log']], [10000, 10000])  # closed at once, MT5 wall time 2 h ahead
+
     def test_only_the_current_account_counts(self):
         self._order('old', 'OPEN', dict(side='BUY', volume=0.01, submitted_epoch=50), 50)
         with self.store.connect() as db:

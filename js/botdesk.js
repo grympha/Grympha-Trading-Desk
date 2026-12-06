@@ -70,10 +70,14 @@ function renderBotDeskSide() {
  setHTML('bd-cards', bots.map(b => `<button type="button" class="bd-card" data-bd="${b.id}" aria-pressed="${bdSel === b.id}">`
   + `<span class="bd-state ${b.state}">${b.state}</span><b>${esc(b.name)}</b> <span class="muted small">${esc(b.role)}</span>`
   + `<span class="bd-fact">${esc(b.fact)}</span></button>`).join(''));
- const t = e => new Date(e * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
- setHTML('bd-log', (bdData.log || []).map(l => `<li data-who="${l.who}" class="${bdSel && l.who !== bdSel ? 'dim' : ''}">`
-  + `<time>${t(l.t)}</time><span class="bd-who">${esc(names[l.who] || l.who)}</span><span>${esc(l.text)}</span></li>`).join('') || '<li>No steps yet.</li>');
- $('bd-updated').textContent = 'Updated ' + t(bdData.server_epoch);
+ // MT5 server time; a day line when the date changes; the Grader is capped so trades stay visible
+ const off = (bdData.mt5_offset ?? data?.meta?.tick_offset ?? 2) * 3600, mt = e => new Date((e + off) * 1000).toISOString(), t = e => mt(e).slice(11, 16);
+ let graded = 0, day = '';
+ const log = (bdData.log || []).filter(l => bdSel === 'grader' || l.who !== 'grader' || graded++ < 5);
+ setHTML('bd-log', log.map(l => { const d = mt(l.t).slice(0, 10), head = d !== day ? `<li class="bd-day">${new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })}</li>` : ''; day = d;
+  return head + `<li data-who="${l.who}" class="${bdSel && l.who !== bdSel ? 'dim' : ''}">`
+  + `<time>${t(l.t)}</time><span class="bd-who">${esc(names[l.who] || l.who)}</span><span>${esc(l.text)}</span></li>`; }).join('') || '<li>No steps yet.</li>');
+ $('bd-updated').textContent = 'Updated ' + t(bdData.server_epoch) + ' MT5';
 }
 
 function bdSelect(id) {
