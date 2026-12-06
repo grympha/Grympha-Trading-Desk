@@ -23,6 +23,7 @@ async function refreshAI(){
 }
 
 let platformData=null,platformLoading=false,portfolioDirty=false;
+const MT5_RET={0:'OK',10004:'Requote',10006:'Rejected',10008:'Placed',10009:'Done',10010:'Partly done',10013:'Invalid request',10014:'Invalid volume',10015:'Invalid price',10016:'Invalid stops',10018:'Market closed',10019:'No money',10021:'No prices',10027:'AutoTrading off'};
 function renderPlatform(){
  if(!$('portfolio-mode'))return;
  const p=platformData,r=p?.portfolio,c=p?.controls||{},stale=!apiOnline||paused||!p?.bot_online||!r?.updated_epoch||now()-r.updated_epoch>(p?.freshness_seconds||90);
@@ -38,14 +39,15 @@ function renderPlatform(){
  $('portfolio-rows').innerHTML=(r?.rows||[]).map(x=>`<tr><td><b>${esc(x.symbol)}</b><small>${esc(x.strategy)}</small></td><td>${esc(x.kind)}<small>${esc(x.ticket??'—')}</small></td><td>${esc(x.side)}<small>${esc(x.volume??'UNKNOWN')}</small></td><td>${x.risk==null?'UNKNOWN':fmt(x.risk,2)+' '+esc(r.currency)}</td><td>${esc(x.unknown.join(' · ')||'Calculated')}</td></tr>`).join('')||'<tr><td colspan="5">'+(r?.status==='KNOWN'?'No account positions or pending orders.':'Account exposure unavailable; no empty-account state assumed.')+'</td></tr>';
  const health=p?.health?.components||{};
  const agents=['BBMA Scanner','BBMA Executor','BBMA Trade Monitor','CONFLUENCE Scanner','CONFLUENCE Executor','CONFLUENCE Trade Monitor','ORB Scanner','ORB Executor','ORB Trade Monitor','Risk Check','Dashboard + Journal','Research'];
- $('health-components').innerHTML=agents.map(name=>[name,health[name]||{status:'WAITING',note:'Waiting for first heartbeat'}]).map(([name,h])=>`<div class="health-card"><b>${esc(name)}</b><strong>${esc(!h.updated_epoch?'WAITING':!p?.bot_online||!apiOnline||paused?'LAST REPORTED':h.status!=='DISABLED'&&now()-h.updated_epoch>(h.freshness_seconds||p?.freshness_seconds||90)?'STALE':h.status)}</strong><small>${esc(h.note)} · ${h.updated_epoch?date(h.updated_epoch,true):'—'}</small></div>`).join('')||'<p class="muted">Waiting for module heartbeats.</p>';
+ $('health-components').innerHTML=agents.map(name=>[name,health[name]||{status:'WAITING',note:'Waiting for first heartbeat'}]).map(([name,h])=>`<div class="health-card"><b>${esc(name)}</b><strong>${esc(!h.updated_epoch?'WAITING':!p?.bot_online||!apiOnline||paused?'LAST REPORTED':h.status!=='DISABLED'&&now()-h.updated_epoch>(h.freshness_seconds||p?.freshness_seconds||90)?'STALE':h.status)}</strong><small>${esc(h.note)} · ${h.updated_epoch?mt5Time(h.updated_epoch)+' MT5':'—'}</small></div>`).join('')||'<p class="muted">Waiting for module heartbeats.</p>';
  const w=p?.watchdog;
- $('watchdog-state').textContent=w?'External watchdog: '+(now()-w.updated_epoch>10?'LAST REPORTED / STALE · ':'')+w.status+' · '+date(w.updated_epoch,true):'External watchdog: unavailable, disabled or not yet sampled';
- $('health-alerts').innerHTML=(p?.alerts||[]).slice().reverse().map(a=>`<p>${date(a.updated_epoch,true)} · ${esc(a.status)}</p>`).join('');
- $('platform-updated').textContent=p?.error||'Broker risk snapshot '+date(r?.updated_epoch,true)+(stale?' · STALE':'');
+ $('watchdog-state').textContent=w?'External watchdog: '+(now()-w.updated_epoch>10?'LAST REPORTED / STALE · ':'')+w.status+' · '+mt5Time(w.updated_epoch)+' MT5':'External watchdog: unavailable, disabled or not yet sampled';
+ const recent=(p?.alerts||[]).filter(a=>now()-a.updated_epoch<7*86400);
+ $('health-alerts').innerHTML=recent.slice().reverse().map(a=>`<p>${mt5Time(a.updated_epoch)} MT5 · ${esc(ltCode(a.status))}</p>`).join('')||'<p class="muted">No watchdog alerts in the last 7 days.</p>';
+ $('platform-updated').textContent=p?.error||'Broker risk snapshot '+mt5Time(r?.updated_epoch)+' MT5'+(stale?' · STALE':'');
  const a=p?.audit;
  $('audit-summary').textContent=a?`${a.total} events · ${a.checks} checks · ${a.sends} sends · ${a.rejections} send rejections · ${a.uncertain} ambiguous sends · Mean send ${a.average_send_ms==null?'—':fmt(a.average_send_ms,1)+' ms'}`:'No execution audit available.';
- paginate('audit-rows','audit-pager',a?.events||[],e=>`<tr data-audit="${e.id}" role="button" tabindex="0"><td>${date(e.epoch,true)}</td><td>${esc(e.symbol||'—')}<small>${esc(e.strategy||'')}</small></td><td>${esc(e.event)}<small>${esc(e.operation||'')}</small></td><td>${esc(e.retcode??e.status??'—')}</td><td>${e.latency_ms==null?'—':fmt(e.latency_ms,1)+' ms'}<small>${e.slippage_points==null?'':fmt(e.slippage_points,2)+' signed points'}</small></td><td>↗</td></tr>`,{pageSize:10,colspan:6,empty:'No current-account execution events yet.'});
+ paginate('audit-rows','audit-pager',a?.events||[],e=>`<tr data-audit="${e.id}" role="button" tabindex="0"><td class="nowrap">${mt5Time(e.epoch)}</td><td>${esc(e.symbol||'—')}<small>${esc(e.strategy||'')}</small></td><td>${esc(ltCode(e.event))}<small>${esc(e.operation?ltCode(e.operation):'')}</small></td><td>${esc(e.retcode!=null?(MT5_RET[e.retcode]?MT5_RET[e.retcode]+' ('+e.retcode+')':e.retcode):ltCode(e.status))}</td><td>${e.latency_ms==null?'—':fmt(e.latency_ms,1)+' ms'}<small>${e.slippage_points==null?'':fmt(e.slippage_points,2)+' signed points'}</small></td><td>↗</td></tr>`,{pageSize:10,colspan:6,empty:'No current-account execution events yet.'});
 }
 async function refreshPlatform(){
  if(platformLoading)return;platformLoading=true;

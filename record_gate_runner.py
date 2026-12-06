@@ -20,6 +20,7 @@ from live_test import VALID
 
 ROOT = Path(__file__).resolve().parent
 LOG = ROOT / 'reports' / 'record_gate_run.log'
+STALE_LOG = 1800   # a run whose log is quiet this long is treated as gone
 META_KEY = 'record_gate_job'
 DAYS = 365
 
@@ -185,8 +186,17 @@ def status(store, now=None):
                     _save(store, job)
                     _proc = None
             else:
-                job.update(state='INTERRUPTED', finished=now)
-                _save(store, job)
+                # Not this process's run: another dashboard may own it (same database), or it ended while no one watched.
+                if any(x.startswith('Saved ') for x in _tail(40)):
+                    job.update(state='DONE', finished=now, exit_code=0)
+                    _save(store, job)
+                elif not (LOG.exists() and now - LOG.stat().st_mtime < STALE_LOG):
+                    job.update(state='INTERRUPTED', finished=now)
+                    _save(store, job)
+        elif job.get('state') == 'INTERRUPTED' and any(x.startswith('Saved ') for x in _tail(40)) \
+                and LOG.exists() and LOG.stat().st_mtime >= (job.get('started') or 0):
+            job.update(state='DONE', exit_code=0)   # it finished; marked by an older dashboard that lost track of it
+            _save(store, job)
     done, total = _progress(_tail(400))
     shown = [x for x in _tail() if not x.startswith('PROGRESS ')]
     return dict(job, progress_done=done, progress_total=total,

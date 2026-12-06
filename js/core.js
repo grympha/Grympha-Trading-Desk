@@ -13,6 +13,7 @@ const date=(s,full=false)=>{let d=new Date(typeof s==='number'?s*1000:s);return 
 // MT5 server (broker) wall clock. Broker deal epochs are stored as server time, so reading them
 // in UTC reproduces the broker clock. full=true adds the date; otherwise just HH:MM:SS.
 const serverTime=(s,full=false)=>{if(s==null||s==='')return '—';const d=new Date(typeof s==='number'?s*1000:s);if(!Number.isFinite(+d))return '—';const z=n=>String(n).padStart(2,'0'),t=`${z(d.getUTCHours())}:${z(d.getUTCMinutes())}:${z(d.getUTCSeconds())}`;return full?`${z(d.getUTCMonth()+1)}-${z(d.getUTCDate())} ${t}`:t;};
+const mt5Time=(e,full=true)=>e?serverTime(e+(data?.meta?.tick_offset??2)*3600,full):'—'; // real epoch shown on the MT5 server clock
 const ageText=s=>s<0?'Clock difference':s<60?`${Math.floor(s)}s ago`:s<3600?`${Math.floor(s/60)}m ago`:`${Math.floor(s/3600)}h ago`;
 const chip=(s,cls='')=>`<span class="chip ${cls}">${esc(s)}</span>`;
 // v1.20: rewrite an element only when its markup actually changed (keeps hover/scroll/focus and saves layout work)

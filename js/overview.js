@@ -276,7 +276,7 @@ function renderBackup(s){
  const state=b.running?'BACKING UP':!b.last_ok_epoch?'NO BACKUP YET':b.last_error&&b.last_error_epoch>b.last_ok_epoch?'LAST TRY FAILED':age>every*2?'OVERDUE':'OK';
  $('backup-state').textContent=state;
  $('backup-state').className='chip '+(state==='OK'?'good':state==='BACKING UP'?'':'warn');
- $('backup-detail').textContent=b.last_ok_epoch?`Last backup ${date(b.last_ok_epoch,true)} (${ageText(age)}) · ${b.last_folder} · ${((b.last_size||0)/1e6).toFixed(1)} MB · ${b.kept||1} of ${b.keep||14} kept · every ${b.every_hours||24} h${b.folder?' · '+b.folder:''}`+(b.last_error&&b.last_error_epoch>b.last_ok_epoch?' · last problem: '+b.last_error:''):
+ $('backup-detail').textContent=b.last_ok_epoch?`Last backup ${mt5Time(b.last_ok_epoch)} MT5 (${ageText(age)}) · ${b.last_folder} · ${((b.last_size||0)/1e6).toFixed(1)} MB · ${b.kept||1} of ${b.keep||14} kept · every ${b.every_hours||24} h${b.folder?' · '+b.folder:''}`+(b.last_error&&b.last_error_epoch>b.last_ok_epoch?' · last problem: '+b.last_error:''):
   'Daily verified copy of trades, history and settings (not the Telegram token). The first backup runs shortly after the bot starts.';
 }
 $('backup-now').onclick=async()=>{

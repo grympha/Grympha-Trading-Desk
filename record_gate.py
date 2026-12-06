@@ -398,7 +398,7 @@ def forward_records(store, rows, now=None):
                 p = json.loads(t['payload'])
             except ValueError:
                 continue
-            if p.get('data_quality_status') != 'VALID':
+            if p.get('data_quality_status') != 'OK':  # live_test.VALID
                 continue
             n, r = per_agent.get(t['agent_id'], (0, 0.0))
             per_agent[t['agent_id']] = (n + 1, r + float(p.get('pnl_r') or 0))

@@ -32,6 +32,7 @@ async function refreshValidator() {
  finally { validatorBusy = false; }
 }
 
+const RG_NAME = { LIVE_BBMA: 'BBMA', LIVE_CONFLUENCE: 'Confluence', LIVE_ORB: 'ORB' };
 function renderValidator() {
  const v = validatorData; if (!v) return;
  const err = $('rg-error');
@@ -61,10 +62,10 @@ function renderValidator() {
  setHTML('rg-rows', shown.map(r => {
   const lt = r.live_test || {}, pending = pend(r), manual = r.note === 'MANUAL';
   const days = r.start != null && r.end != null ? Math.round((r.end - r.start) / 86400) + ' days covered' : '';
-  const since = r.since ? 'Since ' + new Date(r.since * 1000).toLocaleDateString() : '';
+  const since = r.since ? 'Since ' + mt5Time(r.since) + ' MT5' : '';
   const k = esc(r.slot_key), n = Number(r.net_r);
   const bar = Number.isFinite(n) ? `<span class="rg-bar ${n >= 0 ? 'g' : 'l'}" style="width:${Math.max(3, Math.round(Math.abs(n) / maxR * 90))}px"></span>` : '';
-  return `<tr><td>${esc(r.strategy)}${r.setup ? ` <small class="muted">${esc(r.setup)}</small>` : ''}</td><td><b>${esc(r.symbol)}</b></td><td class="num" title="${esc(days)}">${r.trades ?? '—'}</td>`
+  return `<tr><td>${esc(RG_NAME[r.strategy] || ltName(r.strategy))}${r.setup ? ` <small class="muted">${esc(setupName(r.setup))}</small>` : ''}</td><td><b>${esc(r.symbol)}</b></td><td class="num" title="${esc(days)}">${r.trades ?? '—'}</td>`
    + `<td><span class="${rgCls(r.net_r)}">${rgR(r.net_r)}</span>${bar}</td><td class="num ${rgCls(r.h1_r)}">${rgR(r.h1_r)}</td><td class="num ${rgCls(r.h2_r)}">${rgR(r.h2_r)}</td>`
    + `<td>${chip(r.verdict === 'TOO_FEW' ? 'Too few' : r.verdict || '—', RG_VERDICT_CLS[r.verdict])}</td><td title="${esc(since)}">${chip((r.state || 'ALLOWED').replace(/_/g, ' '), RG_STATE_CLS[r.state || 'ALLOWED'])}${manual ? ' ' + chip('BY HAND', '') : ''}</td>`
    + `<td class="small">${lt.trades ?? 0} · <span class="${rgCls(lt.net_r)}">${rgR(lt.net_r)}</span></td>`

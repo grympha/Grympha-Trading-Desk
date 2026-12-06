@@ -518,3 +518,5 @@ small.why,.why{color:var(--amber)}
 #bd-log .bd-day{color:var(--muted);font-size:11px;padding:8px 0 2px;border:0;display:block}
 .lt-agent-table td.lt-name small{max-width:240px}.lt-agent-table td.lt-rcell{min-width:170px}.lt-agent-table td.lt-actions{white-space:normal;min-width:0}
 #panel-livetest th,#panel-livetest td{padding-left:7px;padding-right:7px}
+#panel-monitor table{min-width:0}#panel-monitor th,#panel-monitor td{padding-left:7px;padding-right:7px}
+#rg-rows td{white-space:normal}#rg-rows td.num{white-space:nowrap}#rg-rows .rg-bar{display:block;margin:4px 0 0}

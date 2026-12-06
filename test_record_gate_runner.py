@@ -1,5 +1,6 @@
 """Pair-record gate replay runner: slots, rows from results, failed run keeps old verdicts."""
 import json
+import time
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -264,6 +265,27 @@ TestSlotsCfg = Slots.CFG
 class Status(Base):
     def test_status_none_before_any_run(self):
         self.assertIsNone(runner.status(self.store))
+
+    def test_run_owned_by_another_dashboard(self):
+        import os, tempfile
+        from pathlib import Path
+        log = Path(tempfile.mkdtemp()) / 'run.log'
+        now = time.time()
+
+        def state(text, age):
+            log.write_text(text, encoding='utf-8')
+            os.utime(log, (now - age, now - age))
+            runner._save(self.store, dict(state='RUNNING', pid=-1, started=now - age, finished=None))
+            with patch.object(runner, 'LOG', log), patch.object(runner, '_proc', None):
+                return runner.status(self.store, now=now)['state']
+
+        self.assertEqual(state('XAUUSD ...\nSaved 1 verdicts, 0 state changes.\n', 5), 'DONE')
+        self.assertEqual(state('Record gate: 3 slots\n', 60), 'RUNNING')
+        self.assertEqual(state('Record gate: 3 slots\n', runner.STALE_LOG + 60), 'INTERRUPTED')
+        log.write_text('Saved 1 verdicts, 0 state changes.\n', encoding='utf-8')  # finished, but marked interrupted earlier
+        runner._save(self.store, dict(state='INTERRUPTED', pid=-1, started=now - 100, finished=now - 5))
+        with patch.object(runner, 'LOG', log):
+            self.assertEqual(runner.status(self.store, now=now)['state'], 'DONE')
 
 
 if __name__ == '__main__':

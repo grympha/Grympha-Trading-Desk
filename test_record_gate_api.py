@@ -128,8 +128,8 @@ class Helpers(unittest.TestCase):
             for aid, setup in (('LIVE_BBMA|EURUSD|a', 'CSA_REENTRY'), ('LIVE_BBMA|EURUSD|b', 'MHV_REVERSAL')):
                 db.execute('INSERT INTO live_test_agents VALUES (?,?,?,?,?,?,?,?)',
                            (aid, 'LIVE_BBMA', 'EURUSD', 'c', json.dumps({'setup': setup}), 'RUNNING', '{}', 0))
-            for i, (aid, r, q) in enumerate((('LIVE_BBMA|EURUSD|a', 2.0, 'VALID'), ('LIVE_BBMA|EURUSD|a', -0.5, 'VALID'),
-                                             ('LIVE_BBMA|EURUSD|a', 9.0, 'DATA_GAP'), ('LIVE_BBMA|EURUSD|b', 5.0, 'VALID'))):
+            for i, (aid, r, q) in enumerate((('LIVE_BBMA|EURUSD|a', 2.0, 'OK'), ('LIVE_BBMA|EURUSD|a', -0.5, 'OK'),
+                                             ('LIVE_BBMA|EURUSD|a', 9.0, 'DATA_GAP'), ('LIVE_BBMA|EURUSD|b', 5.0, 'OK'))):
                 db.execute('INSERT INTO live_test_trades VALUES (?,?,?,?)',
                            (f't{i}', aid, i, json.dumps({'pnl_r': r, 'data_quality_status': q})))
         g = row(strategy='LIVE_BBMA', setup='CSA_REENTRY')
@@ -143,9 +143,9 @@ class Helpers(unittest.TestCase):
         self.assertEqual(rg.shadow_tally(self.store)['would_block'], 1)
         with self.store.connect() as db:
             db.execute('INSERT INTO live_test_trades VALUES (?,?,?,?)',
-                       ('o', 'LIVE_BBMA|EURUSD|a', old, json.dumps({'pnl_r': 5.0, 'data_quality_status': 'VALID'})))
+                       ('o', 'LIVE_BBMA|EURUSD|a', old, json.dumps({'pnl_r': 5.0, 'data_quality_status': 'OK'})))
             db.execute('INSERT INTO live_test_trades VALUES (?,?,?,?)',
-                       ('n', 'LIVE_BBMA|EURUSD|a', time.time() - 10, json.dumps({'pnl_r': 1.0, 'data_quality_status': 'VALID'})))
+                       ('n', 'LIVE_BBMA|EURUSD|a', time.time() - 10, json.dumps({'pnl_r': 1.0, 'data_quality_status': 'OK'})))
         g = row(strategy='LIVE_BBMA')
         g['slot_key'] = 'LIVE_BBMA|EURUSD|'
         self.assertEqual(rg.forward_records(self.store, [g])[g['slot_key']], {'trades': 1, 'net_r': 1.0})
