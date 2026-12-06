@@ -90,7 +90,7 @@ function renderDesk(s){
   if(Number.isFinite(r.profit)&&r.currency)totals[r.currency]=(totals[r.currency]||0)+r.profit;
   return totals;
  },{})).map(([currency,value])=>(value>=0?'+':'')+fmt(value,2)+' '+currency).join(' / ');
- const d=dailyData,today=d?.status==='READY'&&d.date===d.today,deals=today?d.deals||[]:[];
+ const d=typeof dailyData==='undefined'?null:dailyData,today=d?.status==='READY'&&d.date===d.today,deals=today?d.deals||[]:[];
  const net=deals.reduce((v,e)=>v+e.profit+e.commission+e.swap+e.fee,0),closed=new Set(deals.filter(e=>[1,2,3].includes(e.entry)&&e.position_id>0).map(e=>e.position_id)).size;
  const r=platformData?.portfolio,limit=platformData?.controls,riskKnown=!!(r&&r.total_percent!=null&&!platformData?.error);
  const riskTone=!riskKnown||!limit?.total_percent?'':r.total_percent>=limit.total_percent?'sell':r.total_percent>=limit.total_percent*0.75?'warn-text':'';

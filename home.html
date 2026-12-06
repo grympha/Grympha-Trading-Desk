@@ -108,6 +108,7 @@ header{position:absolute;left:36px;right:36px;top:26px;height:64px;display:flex;
   font:11px var(--mono);color:#d9fff4;text-shadow:0 0 6px rgba(94,224,190,.7);overflow:hidden}
 .agent:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 1px,transparent 1px 3px);pointer-events:none}
 .agent:after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.18),transparent);animation:sweep 4.5s linear infinite;animation-delay:var(--d)}
+.agent{transition:opacity .35s}
 .agent .n{font:700 14px var(--disp);letter-spacing:1.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .agent .addr{color:var(--teal);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .agent .row{display:flex;justify-content:space-between;margin-top:5px;color:var(--muted);font-size:10px}
@@ -241,6 +242,6 @@ html.phone #viewport{position:static;min-height:100vh}
 
 <script src="js/three-r128.js"></script>
 <script src="js/three-bloom.js"></script>
-<script src="js/home.js?v=1.49-chart-pick"></script>
+<script src="js/home.js?v=1.59i-declutter"></script>
 </body>
 </html>

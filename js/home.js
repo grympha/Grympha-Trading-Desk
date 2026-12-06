@@ -147,21 +147,26 @@ setInterval(() => { if (!D) return; const by = {}; STRATS().forEach(s => by[s.id
   cards.forEach(c => { const s = by[c.id], sym = c.el.querySelector('.sym'); if (s && sym && s.pairs.length > 1 && rnd() < .5) { c.k = (c.k + 1) % s.pairs.length; sym.textContent = s.pairs[c.k]; } }); }, 900);
 function makeLabels(list){ return list.map(([text, anchor]) => { const e = document.createElement('div'); e.className = 'hub'; e.textContent = text; holo.appendChild(e); return { el: e, anchor }; }); }
 let tmp, wp;
+const SIDE_L = 36 + 452 + 8;
 function project(v){ tmp.copy(v).project(camera); return [(tmp.x + 1) / 2 * W, (1 - tmp.y) / 2 * H, tmp.z]; }
 function placeCards(){
   const focus = camera.position.distanceTo(V.focus);
   let occ = null;
   if (V.occ) { const c = project(V.occ.c), e = project(V.occ.c.clone().add(new THREE.Vector3(V.occ.r, 0, 0))); occ = { x: c[0], y: c[1], r: Math.abs(e[0] - c[0]), d: camera.position.distanceTo(V.occ.c) }; }
-  for (const c of cards) {
-    c.anchor.getWorldPosition(wp);
-    const d = camera.position.distanceTo(wp), [x, y, z] = project(wp);
+  // Nearest cards first: a card that would overlap a nearer one, or sit under a side panel, fades out of the way.
+  const placed = [], list = cards.map(c => { c.anchor.getWorldPosition(wp); const d = camera.position.distanceTo(wp); return { c, d, p: project(wp) }; }).sort((a, b) => a.d - b.d);
+  for (const { c, d, p: [x, y, z] } of list) {
     if (z > 1) { c.el.style.opacity = '0'; continue; }
     const sc = Math.max(.5, Math.min(1.15, V.cardScale / d)) * (PHONE ? .6 : 1);
     const blur = Math.min(1.2, Math.max(0, Math.abs(d - focus) * .45 - 1.2));   // light depth of field; nearby cards stay crisp
     const behind = occ && d > occ.d && Math.hypot(x - occ.x, y - occ.y) < occ.r * 1.05;
+    const r = { l: x - 98 * sc, t: y - 38 * sc, r: x + 98 * sc, b: y + 38 * sc };
+    const underSide = !PHONE && (r.l < SIDE_L || r.r > W - SIDE_L);   // side panels: 36 + 452 px of the 1920 design
+    const crowded = placed.some(q => r.l < q.r && r.r > q.l && r.t < q.b && r.b > q.t);
+    if (!behind && !underSide && !crowded) placed.push(r);
     c.el.style.transform = `translate(${(x - 98).toFixed(1)}px,${(y - 38).toFixed(1)}px) scale(${sc.toFixed(3)})`;
     c.el.style.filter = blur > .15 ? `blur(${blur.toFixed(2)}px)` : 'none';
-    c.el.style.opacity = (behind ? .12 : Math.max(.25, Math.min(1, 1.2 - (d - focus) * .2))).toFixed(2);
+    c.el.style.opacity = (underSide ? 0 : behind || crowded ? .1 : Math.max(.25, Math.min(1, 1.2 - (d - focus) * .2))).toFixed(2);
     c.el.style.zIndex = String(1000 - Math.round(d * 50));
   }
   for (const l of labels) {
