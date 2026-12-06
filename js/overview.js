@@ -35,7 +35,7 @@ function render(){
  $('bot-status').className=s.bot_online&&!demo?'buy':'';
  $('heartbeat').textContent=s.meta.heartbeat?`Heartbeat ${ageText(now()-s.meta.heartbeat)}`:'Start the bot to begin';
  $('watch-count').textContent=ns.length;
- $('pending-count').textContent=(s.demo_orders||[]).filter(d=>d.strategy===view&&['PENDING','OPEN','OPEN_PARTIAL'].includes(d.status)).length;
+ $('pending-count').textContent=(s.demo_orders||[]).filter(d=>['PENDING','OPEN','OPEN_PARTIAL'].includes(d.status)).length;
  const last=s.symbols.length?Math.max(...s.symbols.map(x=>x.updated_epoch)):0;
  $('last-check').textContent=last?date(last):'—';
  $('cadence').textContent=`Bot checks ${s.meta.poll_seconds||15}s · dashboard refreshes 5s`;
@@ -89,7 +89,7 @@ function renderDesk(s){
  const pnl=Object.entries(active.reduce((totals,r)=>{
   if(Number.isFinite(r.profit)&&r.currency)totals[r.currency]=(totals[r.currency]||0)+r.profit;
   return totals;
- },{})).map(([currency,value])=>fmt(value,2)+' '+currency).join(' / ');
+ },{})).map(([currency,value])=>(value>=0?'+':'')+fmt(value,2)+' '+currency).join(' / ');
  const d=dailyData,today=d?.status==='READY'&&d.date===d.today,deals=today?d.deals||[]:[];
  const net=deals.reduce((v,e)=>v+e.profit+e.commission+e.swap+e.fee,0),closed=new Set(deals.filter(e=>[1,2,3].includes(e.entry)&&e.position_id>0).map(e=>e.position_id)).size;
  const r=platformData?.portfolio,limit=platformData?.controls,riskKnown=!!(r&&r.total_percent!=null&&!platformData?.error);
@@ -98,7 +98,7 @@ function renderDesk(s){
  const metrics=[
   ['Today net P/L',today?(net>=0?'+':'')+fmt(net,2)+' '+(d.currency||''):'—',today?`${closed} closed position${closed===1?'':'s'} · after costs`:'Waiting for broker history',today?(net>=0?'buy':'sell'):'',true],
   ['Bot floating P/L',pnl||'—',active.length?'Open bot positions':'No open bot positions',pnlTone,false],
-  ['Open risk',riskKnown?fmt(r.total_percent,2)+'%':r?'UNKNOWN':'—',riskKnown?`of equity · limit ${fmt(limit?.total_percent,1)}% · ${limit?.enabled?'enforced':'monitor only'}`:'Portfolio guard data unavailable',riskTone,true],
+  ['Open risk',riskKnown?fmt(r.total_percent,2)+'%':r?'UNKNOWN':'—',riskKnown?`of equity · limit ${fmt(limit?.total_percent,1)}% · ${limit?.enabled?'enforced':'monitor only'}`:r?(String(r.unknown?.[0]||'Exposure could not be read').split(';')[0]):'Portfolio guard data unavailable',riskTone,true],
   ['Bot positions',active.length,'Running now','',false],
   ['Pending orders',pending.length,'Waiting to fill','',false],
   ['Needs attention',alerts.length,alerts.length?'See list below':'All clear',alerts.length?'warn-text':'',false]];
@@ -207,7 +207,7 @@ function agentTrade(s,agent){
  return {active:rows.find(d=>active.has(d.status))||null,last:rows[0]||null};
 }
 function renderAgentBrief(s,agent){
- const x=agentSymbolData(s,agent.symbol),digits=x?.quote?.digits??5,t=agentTrade(s,agent),d=t.active;
+ const x=agentSymbolData(s,agent.symbol),t=agentTrade(s,agent),d=t.active,digits=x?.quote?.digits??(d?rowDigits(d.actual_entry,d.reference,d.sl,d.tp2):5);
  $('brief-side').textContent=d?tradeAction(d):'WAITING';
  let html=`<div class="brief-context"><b>Agent</b><p>${esc(agent.label||agent.strategy_id)} · ${esc(agent.symbol)}</p><b>Live trading</b><p>On since ${agent.enabled_epoch?esc(date(agent.enabled_epoch,true)):'—'} · entries copy the Live Test simulation, exits mirror it.</p>`
   +`<b>Now</b><p>${d?esc(tradeAction(d)):'No live trade · waiting for the agent\'s next simulated entry'}</p></div>`;
@@ -218,7 +218,7 @@ function renderAgentBrief(s,agent){
 }
 function renderBrief(s){
  {const agent=chartAgentInfo(s);if(agent)return renderAgentBrief(s,agent);}
- const x=s.symbols.find(x=>x.symbol===selected),p=latest(s,selected),digits=x?.quote?.digits??5;
+ const x=s.symbols.find(x=>x.symbol===selected),p=latest(s,selected),digits=x?.quote?.digits??(p?rowDigits(p.entry,p.stop_loss,p.tp1,p.tp2):5);
  const d=(s.demo_orders||[]).find(d=>d.strategy===view&&d.symbol===selected);
  $('brief-side').textContent=d?tradeAction(d):'WAITING';
  let html=view==='CONFLUENCE'?factors(x,digits):view==='ORB'?orbBrief(x,digits):'';

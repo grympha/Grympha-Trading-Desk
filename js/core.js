@@ -52,6 +52,8 @@ function snapshot(){
 function renderComparison(s){
  const cfg=data.meta?.strategies||{};
  const common=(cfg.BBMA?.symbols||[]).filter(sym=>(cfg.CONFLUENCE?.symbols||[]).includes(sym));
+ const isFresh=sym=>{const b=s.allSymbols.find(x=>x.strategy==='BBMA'&&x.symbol===sym),c=s.allSymbols.find(x=>x.strategy==='CONFLUENCE'&&x.symbol===sym);return b?.fresh&&c?.fresh&&b.health==='OK'&&c.health==='OK';};
+ if(common.length&&!common.some(isFresh)){$('comparison').innerHTML=`<span class="muted small">No current data for the ${common.length} shared pairs (market closed or bot waiting). The comparison returns when fresh scans arrive.</span>`;return;}
  $('comparison').innerHTML=common.length?common.map(sym=>{
  const b=s.allSymbols.find(x=>x.strategy==='BBMA'&&x.symbol===sym),c=s.allSymbols.find(x=>x.strategy==='CONFLUENCE'&&x.symbol===sym);
  const fresh=b?.fresh&&c?.fresh&&b.health==='OK'&&c.health==='OK',bs=b?.condition?.side,cs=c?.condition?.side;

@@ -65,11 +65,11 @@ function renderQuant() {
   const oos = b.oos_trades ? `<span class="${qaCls(b.oos_net_r)}">${qaR(b.oos_net_r)}</span><small class="muted"> · ${b.oos_trades}</small>` : '—';
   const live = f ? `<span class="${qaCls(f.net_r)}">${qaR(f.net_r)}</span><small class="muted"> · ${f.trades} · ${qaPct(f.win_rate)}</small>` : '<span class="muted">no trades</span>';
   const st = x.agent_status === 'RUNNING' ? chip('Running', 'good') : x.agent_status === 'REMOVED' ? chip('Removed', 'bad') : chip(x.agent_status[0] + x.agent_status.slice(1).toLowerCase(), '');
-  return `<tr><td>${esc(x.label)}${x.days ? `<small class="muted" style="display:block">${x.days}-day backtest</small>` : ''}</td><td><b>${esc(x.symbol)}</b></td><td>${chip(v[0], v[1])}</td><td>${b.trades ?? '—'}</td>`
+  return `<tr><td>${esc(x.label)}${x.days ? `<span class="qa-tag" title="${x.days}-day backtest">${x.days} d</span>` : ''}</td><td><b>${esc(x.symbol)}</b></td><td>${chip(v[0], v[1])}</td><td>${b.trades ?? '—'}</td>`
    + `<td>${qaPct(b.win_rate)}</td><td class="${qaCls(b.net_r)}"><b>${qaR(b.net_r)}</b></td><td class="${qaCls(b.avg_r)}">${qaR(b.avg_r)}</td>`
    + `<td>${b.profit_factor == null ? '—' : Number(b.profit_factor).toFixed(2)}</td><td class="sell">${qaR(b.max_dd_r)}</td>`
    + `<td class="${qaCls(b.net_r_without_best)}">${qaR(b.net_r_without_best)}</td><td>${oos}</td><td>${live}</td><td>${st}</td></tr>`;
- }, { pageSize: 20, colspan: 13, empty: 'No backtests match this filter.' });
+ }, { pageSize: 15, colspan: 13, empty: 'No backtests match this filter.' });
 }
 // One line per variant: every pair's backtest of that variant added together (trade-weighted).
 function renderQuantVariants(rows) {
@@ -83,13 +83,13 @@ function renderQuantVariants(rows) {
  }
  const list = [...by.values()].sort((a, b) => b.net - a.net);
  $('qa-variants-wrap').hidden = !list.length;
- setHTML('qa-variants', list.map(g => {
+ paginate('qa-variants', 'qa-variants-pager', list, g => {
   const avg = g.trades ? g.net / g.trades : null;
   return `<tr><td><b>${esc(g.label)}</b></td><td>${g.pairs}</td><td>${g.trades}</td><td>${g.trades ? Math.round(100 * g.wins / g.trades) + '%' : '—'}</td>`
    + `<td class="${qaCls(g.net)}"><b>${qaR(g.net)}</b></td><td class="${qaCls(avg)}">${qaR(avg)}</td><td>${g.pos} / ${g.pairs}</td>`
    + `<td>${g.edge ? chip(g.edge + ' edge', 'good') : ''} ${g.losing ? chip(g.losing + ' losing', 'bad') : ''}${!g.edge && !g.losing ? '<span class="muted">—</span>' : ''}</td>`
    + `<td>${g.lt ? `<span class="${qaCls(g.ltNet)}">${qaR(g.ltNet)}</span><small class="muted"> · ${g.lt} trades</small>` : '<span class="muted">no trades</span>'}</td></tr>`;
- }).join(''));
+ }, { pageSize: 15, colspan: 9 });
 }
 for (const id of ['qa-filter-period', 'qa-filter-verdict', 'qa-filter-variant', 'qa-filter-pair', 'qa-filter-status']) $(id).addEventListener('change', renderQuant);
 $('qa-filter-strategy').addEventListener('change', () => { $('qa-filter-variant').value = 'ALL'; renderQuant(); });

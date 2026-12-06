@@ -113,6 +113,7 @@ function renderLiveTest() {
 
  const positions = [];
  for (const a of agents) for (const p of (a.open_positions || [])) positions.push(Object.assign({ label: a.label }, p));
+ { const c = $('lt-open-count'); c.textContent = positions.length; c.hidden = !positions.length; }
  paginate('lt-positions', 'lt-positions-pager', positions, p => {
   const buy = p.side === 'BUY', pnl = p.unrealized_pnl;
   return `<tr><td>${esc(p.strategy_id)}</td><td><b>${esc(p.symbol)}</b></td><td class="${buy ? 'buy' : 'sell'}">${esc(p.side)}</td>`

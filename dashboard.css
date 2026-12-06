@@ -18,7 +18,7 @@
 
 .review-json{white-space:pre-wrap;overflow-wrap:anywhere;max-height:340px;overflow:auto;font-size:12px}
 
-.health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}.health-card{border:1px solid #2c544a;border-radius:8px;padding:14px}.health-card strong,.health-card small{display:block;margin-top:8px}#portfolio-form input[type=number]{width:110px}#panel-monitor>section{margin-bottom:24px}tr[data-audit]{cursor:pointer}
+.health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}.health-card{border:1px solid #2c544a;border-radius:8px;padding:14px}.health-card strong,.health-card small{display:block;margin-top:8px}#portfolio-form input[type=number]{width:110px}#panel-monitor>section,#panel-monitor>.subpane>section{margin-bottom:24px}tr[data-audit]{cursor:pointer}
 
 /* Trading Desk shell and report pages */
 :root{--sidebar-width:204px;--desk-header:62px}
@@ -492,3 +492,16 @@ small.why,.why{color:var(--amber)}
  .sb-clock{gap:6px}
  .sb-mode{gap:6px}
 }
+
+/* v1.59 System Health / Live Test sub-tabs, Validator filter, one-line Quant rows */
+.subtabs .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#312b21;color:var(--amber);font-size:11px;margin-left:6px;text-align:center}
+.subtabs .count[hidden]{display:none}
+#panel-monitor>.subtabs{margin-top:0}
+#panel-livetest .subtabs{margin-bottom:12px}
+.rg-bar{display:inline-block;height:6px;border-radius:3px;vertical-align:middle;margin-left:8px}
+.rg-bar.g{background:var(--teal)}.rg-bar.l{background:var(--red)}
+#rg-rows td,#qa-rows td,#qa-variants td{white-space:nowrap}
+.qa-tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:6px}
+#rg-rows td small{display:inline;font-size:11px;margin-left:6px}
+#rg-rows .button.small{margin-top:0}
+#qa-rows td small,#qa-variants td small{display:inline}
