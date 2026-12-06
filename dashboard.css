@@ -376,3 +376,43 @@ dialog.sd-dialog{width:min(1000px,96vw);max-width:none;max-height:92vh;padding:0
 .lt-agent-table td.lt-actions .button{padding:4px 10px;margin:0 0 4px}
 .lt-agent-table td.lt-actions .lt-live{display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap}
 #chart-strategy{max-width:260px}
+/* v1.53 Live Test leaderboard: Net R bar from a zero line, gold edge = trades live */
+.lt-totals{display:flex;gap:36px;flex-wrap:wrap;margin:14px 0 6px}
+.lt-totals div{font-size:12px;color:var(--muted)}
+.lt-totals strong{display:block;font-size:22px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.lt-feed{margin:12px 0 0}
+.lt-search{flex:1;min-width:220px;max-width:420px;background:#0f2620;border:1px solid var(--line);border-radius:6px;padding:7px 10px;color:var(--text)}
+.lt-agent-table th.num,.lt-agent-table td.num{text-align:right;color:var(--muted)}
+.lt-agent-table th.lt-r-head{text-align:center}
+.lt-agent-table td.lt-rcell{min-width:240px;width:34%}
+.lt-agent-table tr.lt-row-live td:first-child{box-shadow:inset 3px 0 var(--gold)}
+.lt-agent-table tr.lt-row-old{opacity:.6}
+.lt-agent-table td.lt-name small{max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lt-live-tag{color:var(--gold);font-size:12px;margin-left:8px}
+.warn-text{color:var(--amber)!important}
+.lt-rbar{position:relative;height:18px}
+.lt-rbar:before{content:"";position:absolute;left:50%;top:-5px;bottom:-5px;border-left:1px solid #3a5d54}
+.lt-rbar i{position:absolute;top:3px;height:12px;border-radius:2px}
+.lt-rbar i.g{left:50%;background:var(--teal)}
+.lt-rbar i.l{right:50%;background:var(--red)}
+.lt-rbar span{position:absolute;top:0;font-size:12px;white-space:nowrap}
+.lt-rbar .lt-rbar-none{left:calc(50% + 8px);color:var(--muted)}
+.lt-pairs{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin:8px 0 18px}
+.lt-pairs div{border:1px solid var(--line);border-radius:6px;padding:8px 10px;background:var(--panel);font-size:12px}
+.lt-pairs b{display:block;font-weight:600;font-size:13px}
+.lt-agent-table td.lt-actions{white-space:nowrap}
+.lt-agent-table td.lt-actions .button{margin:0 6px 0 0}
+.lt-agent-table td.lt-actions .lt-live{display:inline-flex;margin:0;padding:4px 8px}
+/* v1.53 thin account bar on wide screens: one line instead of two-line cells */
+@media(min-width:1301px){
+ .status-bar>div{flex-direction:row;align-items:baseline;gap:7px;padding:7px 14px}
+ .status-bar strong{font-size:15px}
+ .status-bar .stat-label{order:-1}
+ .status-bar .sb-item>.small{display:none}
+ .status-bar strong,.status-bar .stat-label{white-space:nowrap;overflow-wrap:normal}
+ .sb-mode{align-items:center!important}
+ .sb-clock{align-items:center!important;justify-content:flex-end}
+ .sb-clock .clock{font-size:14px}
+ .sb-buttons{margin-top:0}
+ .mode-badge{padding:2px 8px;font-size:11px}
+}

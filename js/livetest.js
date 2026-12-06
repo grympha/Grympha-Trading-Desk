@@ -61,18 +61,19 @@ function renderLiveTest() {
  if ($('lt-note')) $('lt-note').textContent = r.error
   ? ('Live Test unavailable: ' + r.error)
   : 'All entries, positions, exits and P/L here are simulated on live MT5 market data. Read-only feed; no orders are sent to MT5.';
- // Sort agents by win rate (highest first); agents with no closed trades sink to the bottom,
- // tie-broken by Net R then valid-trade count.
+ // Sort agents by Net R (best first); replaced versions sink to the bottom.
  const nr = a => (a.stats || {}).net_r || 0, vt = a => (a.stats || {}).valid_trades || 0;
- const oldv = a => (a.superseded && a.status !== 'RUNNING') ? 1 : 0;   // replaced versions sink to the bottom
- const agents = (r.agents || []).slice().sort((a, b) => {
-  if (oldv(a) !== oldv(b)) return oldv(a) - oldv(b);
-  const wa = (a.stats || {}).win_rate, wb = (b.stats || {}).win_rate;
-  if (wa == null && wb == null) return nr(b) - nr(a) || vt(b) - vt(a);
-  if (wa == null) return 1;
-  if (wb == null) return -1;
-  return (wb - wa) || (nr(b) - nr(a)) || (vt(b) - vt(a));
- });
+ const oldv = a => (a.superseded && a.status !== 'RUNNING') ? 1 : 0;
+ const agents = (r.agents || []).slice().sort((a, b) => (oldv(a) - oldv(b)) || (nr(b) - nr(a)) || (vt(b) - vt(a)));
+ const current = agents.filter(a => !oldv(a)), totR = current.reduce((t, a) => t + nr(a), 0);
+ setHTML('lt-totals', `<div><strong>${current.filter(a => a.status === 'RUNNING').length}</strong>agents running</div>`
+  + `<div><strong>${current.filter(a => a.trade_live).length}</strong>trading live</div>`
+  + `<div><strong>${current.reduce((t, a) => t + vt(a), 0).toLocaleString()}</strong>closed trades</div>`
+  + `<div><strong class="${totR >= 0 ? 'buy' : 'sell'}">${totR >= 0 ? '+' : ''}${totR.toFixed(1)}R</strong>net, all agents</div>`);
+ // One feed warning instead of a feed column: shown when no running agent has a live price.
+ const run = current.filter(a => a.status === 'RUNNING'), deadFeed = run.length > 0 && !run.some(a => a.feed_status === 'LIVE');
+ if ($('lt-feed')) { $('lt-feed').hidden = !deadFeed; $('lt-feed').textContent = 'No price feed for any pair. Agents keep their records but take no new trades until MT5 reconnects.'; }
+ const maxR = Math.max(1, ...agents.map(a => Math.abs(nr(a))));
  // Best candidate = highest-win-rate agent that has at least one closed trade.
  if ($('lt-best')) {
   const best = agents.find(a => vt(a) > 0 && (a.stats || {}).win_rate != null);
@@ -87,8 +88,8 @@ function renderLiveTest() {
  // Strategy agents as a list: filter by strategy / pair / status, 25 per page, same sort as before.
  ltFillSelect('lt-agent-strategy', [...new Set(agents.map(a => a.strategy_id))].sort());
  ltFillSelect('lt-agent-symbol', [...new Set(agents.map(a => a.symbol))].sort());
- const fs = $('lt-agent-strategy').value, fy = $('lt-agent-symbol').value, ft = $('lt-agent-status').value;
- const shown = agents.filter(a => (fs === 'ALL' || a.strategy_id === fs) && (fy === 'ALL' || a.symbol === fy)
+ const fs = $('lt-agent-strategy').value, fy = $('lt-agent-symbol').value, ft = $('lt-agent-status').value, q = ($('lt-agent-q') || {}).value?.trim().toLowerCase() || '';
+ const shown = agents.filter(a => (!q || `${a.label || a.strategy_id} ${a.symbol}`.toLowerCase().includes(q)) && (fs === 'ALL' || a.strategy_id === fs) && (fy === 'ALL' || a.symbol === fy)
   && (ft === 'ALL' || (ft === 'LIVE' ? a.trade_live : ft === 'OLD' ? (a.superseded && a.status !== 'RUNNING') : ft === 'PAUSED' ? (a.status === 'PAUSED' && !a.superseded) : a.status === ft)));
  $('lt-agent-count').textContent = `${shown.length} of ${agents.length} agents · ${agents.filter(a => a.status === 'RUNNING').length} running`;
  paginate('lt-agents', 'lt-agents-pager', shown, a => {
@@ -97,13 +98,18 @@ function renderLiveTest() {
   const tick = a.tick_state ? `<small>${esc(LT_TICK_MODE[a.tick_state.mode] || a.tick_state.mode)}</small>` : '';
   const live = a.trade_live_allowed === false ? '<span class="muted small">Trades live as its strategy</span>'
    : `<label class="lt-live${a.trade_live ? ' on' : ''}" title="Place this agent's new entries on MT5 too (real orders)"><input type="checkbox" data-lt-live="${esc(a.id)}" ${a.trade_live ? 'checked' : ''} ${demo ? 'disabled' : ''}> Trade live${a.trade_live ? ' · ON' : ''}</label>`;
-  return `<tr><td><b>${esc(a.label || a.strategy_id)}</b><small>cfg ${esc(a.config_id)} · ${esc(a.strategy_version)}</small></td>`
-   + `<td><b>${esc(a.symbol)}</b></td><td>${old ? chip('OLD VERSION') + '<small>Replaced by current settings</small>' : chip(running ? 'RUNNING' : 'PAUSED', running ? 'good' : 'warn')}</td>`
-   + `<td>${esc(a.feed_status || '—')}<small>${esc(a.last_tick_myt || '—')}</small></td>`
-   + `<td class="lt-sig" title="${esc(a.last_signal ? a.last_signal.side + ' · ' + (a.last_signal.reason || '') : '')}">${a.last_signal ? `<span class="${a.last_signal.side === 'SELL' ? 'sell' : 'buy'}">${esc(a.last_signal.side)}</span> <small>${esc(a.last_signal.reason || '')}</small>` : '—'}${tick}</td>`
-   + `<td>${s.valid_trades ?? 0}</td><td>${wr}</td><td class="${net >= 0 ? 'buy' : 'sell'}">${net >= 0 ? '+' : ''}${net.toFixed(2)}</td><td>${s.affected_by_data ?? 0}</td>`
+  const state = old ? '<small>Old version · replaced by current settings</small>' : running ? '' : '<small class="warn-text">Paused</small>';
+  const feed = !deadFeed && running && a.feed_status !== 'LIVE' ? `<small>Feed: ${esc(a.feed_status || '—')}</small>` : '';
+  const sig = a.last_signal ? `<small title="${esc(a.last_signal.reason || '')}">Last signal ${esc(a.last_signal.side)} · ${esc(a.last_signal.reason || '')}</small>` : '';
+  const w = Math.max(1, Math.abs(net) / maxR * 50), txt = `${net >= 0 ? '+' : ''}${net.toFixed(1)}R`;
+  const bar = !(s.valid_trades > 0) ? '<span class="lt-rbar-none">no trades yet</span>' : net >= 0
+   ? `<i class="g" style="width:${w}%"></i><span class="buy" style="left:calc(50% + ${w}% + 6px)">${txt}</span>`
+   : `<i class="l" style="width:${w}%"></i><span class="sell" style="right:calc(50% + ${w}% + 6px)">${txt}</span>`;
+  return `<tr class="${a.trade_live ? 'lt-row-live' : ''}${old ? ' lt-row-old' : ''}"><td class="lt-name"><b>${esc(a.label || a.strategy_id)}</b>${a.trade_live ? '<span class="lt-live-tag">Live</span>' : ''}${state}${feed}${tick}${sig}</td>`
+   + `<td><b>${esc(a.symbol)}</b></td><td class="lt-rcell" title="${(s.affected_by_data ?? 0)} trade(s) affected by data gaps"><div class="lt-rbar">${bar}</div></td>`
+   + `<td class="num">${wr}</td><td class="num">${s.valid_trades ?? 0}</td>`
    + `<td class="lt-actions">${old ? '<span class="muted small">Trades kept · cannot start</span>' : `<button type="button" class="button" data-lt-agent="${esc(a.id)}" data-lt-action="${running ? 'pause' : 'start'}">${running ? 'Pause' : 'Start'}</button>${live}`}</td></tr>`;
- }, { pageSize: 25, colspan: 10, empty: agents.length ? 'No agents match these filters.' : 'No Live Test agents registered yet. Start the bot to initialise the default agents.' });
+ }, { pageSize: 30, colspan: 6, empty: agents.length ? 'No agents match these filters.' : 'No Live Test agents registered yet. Start the bot to initialise the default agents.' });
 
  const positions = [];
  for (const a of agents) for (const p of (a.open_positions || [])) positions.push(Object.assign({ label: a.label }, p));
@@ -117,12 +123,11 @@ function renderLiveTest() {
 
  // per-symbol summary (R-based roll-up across agents)
  const bySym = r.by_symbol || [];
- setHTML('lt-symbols', bySym.length ? bySym.map(d => {
-  const wr = d.win_rate == null ? '—' : (100 * d.win_rate).toFixed(1) + '%';
-  return `<tr><td><b>${esc(d.symbol)}</b></td><td>${d.agents ?? 0}</td><td>${d.running ?? 0}</td><td>${esc(d.feed || '—')}</td>`
-   + `<td>${d.signals ?? 0}</td><td>${d.no_fill ?? 0}</td><td>${d.closed ?? 0}</td><td>${wr}</td>`
-   + `<td class="${(d.net_r || 0) >= 0 ? 'buy' : 'sell'}">${fmt(d.net_r, 2)}</td><td>${d.data_gap ?? 0}</td></tr>`;
- }).join('') : '<tr><td colspan="10" class="empty">No agents yet.</td></tr>');
+ setHTML('lt-symbols', bySym.length ? bySym.slice().sort((a, b) => (b.net_r || 0) - (a.net_r || 0)).map(d => {
+  const wr = d.win_rate == null ? '—' : Math.round(100 * d.win_rate) + '%', n = d.net_r || 0;
+  return `<div title="${d.agents ?? 0} agents · ${d.signals ?? 0} signals · ${d.no_fill ?? 0} no fill · ${d.data_gap ?? 0} data gaps · feed ${esc(d.feed || '—')}">`
+   + `<b>${esc(d.symbol)}</b><span class="${n >= 0 ? 'buy' : 'sell'}">${n >= 0 ? '+' : ''}${n.toFixed(1)}R</span> <span class="muted">· ${d.valid ?? d.closed ?? 0} trades · ${wr} win</span></div>`;
+ }).join('') : '<p class="empty">No agents yet.</p>');
 
  // signal log: setups that never became a position (skipped / NO_FILL / cancelled)
  paginate('lt-signals', 'lt-signals-pager', r.recent_signals || [], s => {
@@ -190,6 +195,7 @@ $('lt-agents').addEventListener('change', async e => {
 });
 for (const id of ['lt-filter-strategy', 'lt-filter-symbol', 'lt-filter-reason', 'lt-filter-status']) $(id).addEventListener('change', renderLiveTest);
 for (const id of ['lt-agent-strategy', 'lt-agent-symbol', 'lt-agent-status']) $(id).addEventListener('change', () => { pagerState['lt-agents'] = 0; renderLiveTest(); });
+$('lt-agent-q').addEventListener('input', () => { pagerState['lt-agents'] = 0; renderLiveTest(); });
 $('lt-csv-filtered').addEventListener('click', () => ltCsvDownload(ltFiltered(), 'live_test_trades_filtered.csv'));
 $('lt-csv-all').addEventListener('click', () => { if (demo) { ltCsvDownload(ltRows(), 'live_test_trades.csv'); return; } location.href = 'api/live-test.csv'; });
 $('lt-start-all').addEventListener('click', () => ltBulk('start_all'));
