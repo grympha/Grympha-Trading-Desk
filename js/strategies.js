@@ -29,8 +29,9 @@ function advPair(cell){
 function scoutCell(sym){
  const r=settingsAdvice?.scout?.[sym];if(!r)return '<span class="muted small">—</span>';
  const tone=r.regime==='TRENDING'?'good':(r.regime==='CRISIS'||r.regime==='HIGH_VOL')?'warn':'';
- const wide=(r.spread_x||0)>=2.5;
- return `<span class="chip ${tone}">${esc(r.regime_name||'—')}</span>${r.spread_x!=null?` <span class="chip ${wide?'warn':''}">spread ${Number(r.spread_x).toFixed(1)}×</span>`:''}`;
+ const wide=(r.spread_x||0)>=2.5,trend=r.trend?String(r.trend).toLowerCase():'';
+ // score first (0-100, as on the Market Scout page); spread only when clearly above usual
+ return `<span title="Market Scout score 0–100${trend?' · trend '+esc(trend):''}">${r.score!=null?`<b>${esc(r.score)}</b> `:''}<span class="chip ${tone}">${esc(r.regime_name||'—')}</span></span>${(r.spread_x||0)>=1.5?` <span class="chip ${wide?'warn':''}">spread ${Number(r.spread_x).toFixed(1)}×</span>`:''}`;
 }
 function fetchAdvice(force){
  if(demo||!isAdminView()||adviceLoading||(!force&&Date.now()-adviceFetched<60000))return;   // suggestions: Admin only
@@ -86,7 +87,7 @@ function currentTips(){
 function renderDialogAdvice(){
  const tips=currentTips();
  if(!isAdminView()){$('sd-advice-top').innerHTML=$('sd-advice-all').innerHTML='';if(sdCurrent==='CONFLUENCE')renderPairScores(data,currentDialogStrategySettings());renderDialogPairs(true);return;}
- const foot='<p class="sd-src">From the Live Test forward record, Quant Agent backtests and Market Scout\'s latest hourly report'+(settingsAdvice?.generated_epoch?' · read '+esc(new Date(settingsAdvice.generated_epoch*1000).toLocaleTimeString()):'')+'. Use only fills the field; nothing changes until you Save and confirm.</p>';
+ const foot='<p class="sd-src">From the Live Test forward record, Quant Agent backtests and Market Scout\'s latest hourly report'+(settingsAdvice?.scout_epoch?' · Scout report '+esc(mt5Time(settingsAdvice.scout_epoch))+' MT5':'')+'. Use only fills the field; nothing changes until you Save and confirm.</p>';
  $('sd-advice-top').innerHTML=`<div class="sd-advice-box"><h3>💡 Suggestions</h3>${settingsAdvice?tipList(tips.slice(0,2),true):'<p class="small muted">Loading…</p>'}</div>`;
  $('sd-advice-all').innerHTML=`<div class="sd-advice-box"><h3>💡 Suggestions</h3>${settingsAdvice?tipList(tips,true):'<p class="small muted">Loading…</p>'}${foot}</div>`;
  const adv=settingsAdvice?.strategies||{};
@@ -125,7 +126,7 @@ function renderDialogPairs(keepInputs){
  $('sd-pairs-note').textContent=core?'Tick a pair to let this strategy trade it, and set its lot for this strategy only.':'A promoted agent trades one pair. Set its lot here; blank = default lot by pair, else risk-based sizing.';
  const bh=sdCurrent==='BBMA',bhrs=bh?((strategySettings(s).bbma||{}).pair_hours||{}):{};
  if(keepInputs&&bh)for(const el of document.querySelectorAll('#sd-pair-rows [data-bh-on]')){const p=el.dataset.bhOn;(prev[p]=prev[p]||{}).hours={on:el.checked,start:document.querySelector(`[data-bh-start="${CSS.escape(p)}"]`)?.value,end:document.querySelector(`[data-bh-end="${CSS.escape(p)}"]`)?.value};}
- document.querySelector('[data-sd-pane="pairs"] thead tr').innerHTML=core?`<th>Pair</th><th>On</th><th>Lot</th><th>Live Test · forward</th><th>Quant · backtest</th><th>Market Scout</th>${bh?`<th title="Ticked: this pair opens new BBMA entries only inside these hours, instead of the BBMA trade window">Own hours <span class="muted small">${esc(twZoneLabel())}</span></th>`:''}`:'<th>Pair</th><th>Lot</th><th>Live Test · forward</th><th>Quant · backtest</th><th>Market Scout</th>';
+ document.querySelector('[data-sd-pane="pairs"] thead tr').innerHTML=core?`<th>Pair</th><th>On</th><th>Lot</th><th>Live Test · forward</th><th>Quant · backtest</th><th>Market Scout</th>${bh?`<th title="Ticked: this pair opens new BBMA entries only inside these hours, instead of the BBMA trade window">Own hours <span class="muted small">(MT5${esc(twZoneLabel())})</span></th>`:''}`:'<th>Pair</th><th>Lot</th><th>Live Test · forward</th><th>Quant · backtest</th><th>Market Scout</th>';
  $('sd-pair-rows').innerHTML=syms.map(sym=>{
   const l=strategyLot(s,owner,sym),own=l.kind==='own'?l.lot:'',p=prev[sym];
   const on=p?p.on:!disabled.includes(sym),val=p?p.lot:own;

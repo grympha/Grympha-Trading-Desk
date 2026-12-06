@@ -74,7 +74,7 @@ def _load(store):
             for r in db.execute('SELECT agent_id, grade FROM signal_feed ORDER BY epoch'):
                 grades[r['agent_id']] = r['grade']
         meta = {r['key']: r['value'] for r in db.execute(
-            "SELECT key, value FROM meta WHERE key IN ('strategies','agent_execution','strategy_settings')")}
+            "SELECT key, value FROM meta WHERE key IN ('strategies','agent_execution','strategy_settings','disabled_pairs')")}
     return agents, forward, quant, scout, grades, {k: json.loads(v) for k, v in meta.items()}
 
 
@@ -84,7 +84,7 @@ def _scout_rows(scout):
         reg = (r.get('regime') or {}).get('label') if isinstance(r.get('regime'), dict) else r.get('regime')
         out[r['symbol']] = dict(regime=reg, regime_name=REGIME_NAMES.get(reg, reg or '—'),
                                 spread_x=r.get('spread_x'), volatility=(r.get('volatility') or {}).get('regime'),
-                                trend=(r.get('trend') or {}).get('label'))
+                                trend=(r.get('trend') or {}).get('label'), score=r.get('score'))
     return out
 
 
@@ -201,6 +201,7 @@ def build(store, now=None) -> dict:
 
     sc = _scout_rows(scout)
     strategies_cfg = meta.get('strategies') or {}
+    off = meta.get('disabled_pairs') or {}   # pairs switched off per strategy: tips skip them
     out = {}
 
     # ---- BBMA: per setup and per pair (pair = all setups together) ----
@@ -232,7 +233,7 @@ def build(store, now=None) -> dict:
             bb_tips.append(dict(sources=['LIVE_TEST', 'QUANT'], text=f"{v['name']}: forward {_r(v['forward']['avg_r'])} vs backtest {_r(v['quant']['avg_r'])}. They disagree, so keep watching before changing it."))
         elif v['quant'] and v['quant']['n'] >= MIN_QUANT and not (v['forward'] and v['forward']['n'] >= MIN_FORWARD):
             bb_tips.append(dict(sources=['QUANT'], text=f"{v['name']}: backtest {_r(v['quant']['avg_r'])} over {v['quant']['n']} trades; the forward record is too short to judge yet."))
-    bb_live = (strategies_cfg.get('BBMA') or {}).get('symbols') or bb_syms
+    bb_live = [s for s in (strategies_cfg.get('BBMA') or {}).get('symbols') or bb_syms if s not in (off.get('BBMA') or [])]
     bb_tips += _pair_tips('BBMA', {s: v for s, v in bb_pairs.items() if s in bb_live}, sc, bb_live)
     out['BBMA'] = dict(setups=setups, pairs=bb_pairs, tips=bb_tips)
 
@@ -246,7 +247,7 @@ def build(store, now=None) -> dict:
                                                   and rec_of(('CONFLUENCE', s, n_))[1]['avg_r'] > 0),
                                pairs_tested=sum(1 for s in cf_syms if (rec_of(('CONFLUENCE', s, n_))[1] or {}).get('n')))
     cf_pairs, cf_tips, per_pair_best = {}, [], []
-    cf_live = set((strategies_cfg.get('CONFLUENCE') or {}).get('symbols') or cf_syms)   # pairs the live strategy trades
+    cf_live = set((strategies_cfg.get('CONFLUENCE') or {}).get('symbols') or cf_syms) - set(off.get('CONFLUENCE') or [])   # pairs the live strategy trades
     for s in cf_syms:
         row = {}
         best = None
@@ -306,7 +307,8 @@ def build(store, now=None) -> dict:
             orb_tips.append(dict(sources=['LIVE_TEST'], text=f"{s}: {_r(f['avg_r'])} over {_n(f['n'])}" + (', too few to judge yet.' if f['n'] < MIN_FORWARD else '.')))
         if q:
             orb_tips.append(dict(sources=['QUANT'], text=f"{s}: backtest {_r(q['avg_r'])} over {q['n']} trades ({q['days']} days)."))
-    orb_tips += _pair_tips('ORB', orb_pairs, sc, (strategies_cfg.get('ORB') or {}).get('symbols') or list(orb_pairs))
+    orb_live = [s for s in (strategies_cfg.get('ORB') or {}).get('symbols') or list(orb_pairs) if s not in (off.get('ORB') or [])]
+    orb_tips += _pair_tips('ORB', {s: v for s, v in orb_pairs.items() if s in orb_live}, sc, orb_live)
     out['ORB'] = dict(pairs=orb_pairs, tips=orb_tips)
 
     # ---- promoted agents (trading live) ----

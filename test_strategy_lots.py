@@ -126,6 +126,13 @@ class SettingsAdvice(unittest.TestCase):
         flagged = [t for t in r['tips'] if any(a.get('kind') == 'pair_off' for a in t.get('actions', []))]
         self.assertEqual([a['symbol'] for a in flagged[0]['actions']], ['AUDUSD'])
 
+    def test_pairs_switched_off_get_no_tips(self):
+        self.agent('LIVE_BBMA|AUDUSD|v1', 'LIVE_BBMA', 'AUDUSD', {'setup': 'CSA_REENTRY'}, [-1] * 12, (40, -0.2))
+        with self.store.connect() as db:
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('disabled_pairs', json.dumps({'BBMA': ['AUDUSD']})))
+        tips = self.build()['strategies']['BBMA']['tips']
+        self.assertFalse([a for t in tips for a in t.get('actions', []) if a.get('symbol') == 'AUDUSD'])
+
     def test_confluence_types_are_not_added_and_score_suggestion(self):
         self.agent('LIVE_CONFLUENCE|XAUUSD|a', 'LIVE_CONFLUENCE', 'XAUUSD', {'min_score': 3}, [1] * 4)
         self.agent('CONFLUENCE_SCORE|XAUUSD|b', 'CONFLUENCE_SCORE', 'XAUUSD', {'min_score': 3}, [1] * 6, (60, 0.11))
