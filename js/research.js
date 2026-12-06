@@ -7,11 +7,11 @@ function renderAI(){
  if(!$('ai-state'))return;
  const a=aiData;
  $('ai-state').textContent=a?.error?'UNAVAILABLE':(a?.status||'NOT TRAINED')+' · SHADOW';
- $('ai-counts').textContent=`All pairs / both strategies · ${a?.candidates||0} unique candidates · ${a?.labelled||0} known broker outcomes across ${a?.labelled_days||0} UTC days · Training collection threshold: ${a?.minimum_labels||300} labels across ${a?.minimum_days||20} UTC days`;
+ $('ai-counts').textContent=`All pairs and strategies · ${a?.candidates||0} unique candidates · ${a?.labelled||0} known broker outcomes across ${a?.labelled_days||0} days · Training collection threshold: ${a?.minimum_labels||300} labels across ${a?.minimum_days||20} days`;
  $('ai-note').textContent=a?.error||a?.note||'Collecting data. No model estimate is invented; execution rules remain unchanged.';
  const m=a?.model,h=m?.holdout;
  $('ai-model').innerHTML=m?`<p><b>Ridge regression ${esc(m.id)}</b> · ${esc(m.evaluation_status)}</p><p class="small">Training ${m.training_rows} rows · Holdout ${h.count} / model takes ${h.taken}<br>Executed-only holdout sum R: original ${fmt(h.baseline_sum_r,2)} / shadow ${fmt(h.shadow_sum_r,2)} · Drawdown R: original ${fmt(h.baseline_drawdown_r,2)} / shadow ${fmt(h.shadow_drawdown_r,2)}<br>Prediction error R: ${fmt(h.mae,3)} / constant baseline ${fmt(h.baseline_mae,3)}</p><p class="muted small">${esc(m.selection_bias)} Research screen is not approval. No account-equity backtest or causal improvement claim.</p>`:`<p class="muted">${esc(a?.last_training?.status||'COLLECTING DATA')} · No trained model yet.</p>`;
- paginate('ai-rows','ai-pager',(a?.recent||[]),r=>`<tr><td>${date(r.observed,true)}</td><td>${esc(r.symbol)}<small>${esc(r.strategy)}</small></td><td>${r.prediction.estimated_r==null?'NOT TRAINED':fmt(r.prediction.estimated_r,3)+'R'}<small>${esc(r.prediction.model_id||'No model')}</small></td><td>${esc(r.prediction.suggestion)}<small>SHADOW only</small></td><td>${esc(r.execution_status)}</td><td>${r.label_r==null?'UNKNOWN':fmt(r.label_r,3)+'R'}</td></tr>`,{pageSize:10,colspan:6,empty:'No eligible setup candidates captured yet.'});
+ paginate('ai-rows','ai-pager',(a?.recent||[]),r=>`<tr><td class="nowrap">${mt5Time(r.observed)}</td><td>${esc(r.symbol)}<small>${esc(stratLabel(r.strategy))}</small></td><td>${r.prediction.estimated_r==null?'NOT TRAINED':fmt(r.prediction.estimated_r,3)+'R'}<small>${esc(r.prediction.model_id||'No model')}</small></td><td>${esc(r.prediction.suggestion)}<small>SHADOW only</small></td><td>${esc(r.execution_status)}</td><td>${r.label_r==null?'UNKNOWN':fmt(r.label_r,3)+'R'}</td></tr>`,{pageSize:10,colspan:6,empty:'No eligible setup candidates captured yet.'});
 }
 async function refreshAI(){
  if(aiLoading)return;aiLoading=true;

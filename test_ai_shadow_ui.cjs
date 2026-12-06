@@ -1,7 +1,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const src=require('./dashboard_source.cjs'),html=fs.readFileSync(__dirname+'/dashboard.html','utf8');
 const nodes={};const $=id=>nodes[id]??={textContent:'',innerHTML:''};
-const ctx={$ ,setHTML:(id,h)=>{$(id).innerHTML=h;},paginate:(b,_p,items,row,o={})=>{const l=items||[];$(b).innerHTML=l.length?l.slice(0,o.pageSize||10).map((it,i)=>row(it,i)).join(''):'<tr><td colspan="'+(o.colspan||1)+'" class="empty">'+(o.empty||'')+'</td></tr>';},esc:v=>String(v??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),fmt:(v,n=2)=>Number(v).toFixed(n),date:()=>'',demo:false};
+const ctx={$ ,mt5Time:e=>String(e),stratLabel:s=>String(s||''),setHTML:(id,h)=>{$(id).innerHTML=h;},paginate:(b,_p,items,row,o={})=>{const l=items||[];$(b).innerHTML=l.length?l.slice(0,o.pageSize||10).map((it,i)=>row(it,i)).join(''):'<tr><td colspan="'+(o.colspan||1)+'" class="empty">'+(o.empty||'')+'</td></tr>';},esc:v=>String(v??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),fmt:(v,n=2)=>Number(v).toFixed(n),date:()=>'',demo:false};
 vm.createContext(ctx);vm.runInContext(src.slice(src.indexOf('let aiData=null'),src.indexOf('async function refresh(){')),ctx);
 vm.runInContext('renderAI()',ctx);assert.ok($('ai-state').textContent.includes('NOT TRAINED'));assert.ok($('ai-rows').innerHTML.includes('No eligible'));
 ctx.fixture={status:'TRAINED SHADOW ONLY',candidates:301,labelled:300,labelled_days:30,

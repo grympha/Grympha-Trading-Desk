@@ -521,3 +521,4 @@ small.why,.why{color:var(--amber)}
 #panel-monitor table{min-width:0}#panel-monitor th,#panel-monitor td{padding-left:7px;padding-right:7px}
 #rg-rows td{white-space:normal}#rg-rows td.num{white-space:nowrap}#rg-rows .rg-bar{display:block;margin:4px 0 0}
 #panel-lab table{min-width:0}
+#panel-review table{min-width:0}
