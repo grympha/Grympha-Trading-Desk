@@ -1521,6 +1521,23 @@ def live_test_symbols(cfg):
     return out
 
 
+def _add_trail_variant(engine, strategy_id, cfg, base):
+    """Register strategy_id with its TRAIL_1R config beside the baseline, in the baseline's state.
+    Added once: a variant the user removed stays removed."""
+    parent_agent = build_agent(strategy_id, cfg)
+    if parent_agent is None:
+        return
+    var = build_agent(strategy_id, {**cfg, **type(parent_agent).TRAIL_1R})
+    vid = f"{var.strategy_id}|{base}|{var.config_id}"
+    if vid in engine.agents:
+        return
+    with engine.store.connect() as db:
+        if db.execute('SELECT 1 FROM live_test_agents WHERE id=?', (vid,)).fetchone():
+            return
+    parent = engine.agents.get(f"{parent_agent.strategy_id}|{base}|{parent_agent.config_id}")
+    engine.register(var, base, parent.status if parent and parent.status == 'RUNNING' else 'PAUSED')
+
+
 def h4_liq_timeframes(cfg):
     """Entry timeframes to register the H4 Liquidity Sweep + FVG agent on. Baseline is M5 for
     every symbol; config `h4_liq.timeframes` can add M15 and/or M1 as separate agents."""
@@ -1661,19 +1678,12 @@ def ensure_default_agents(engine, cfg=None):
             _reg(build_agent(sid, ov.get(base) or {}), base)
         # Inverse FVG XAUUSD with trail 1R/1R beside the baseline (6 Dec 2026), in the baseline's state.
         # Added once: a variant the user removed stays removed.
+        # H4 Liquidity Sweep M5 XAUUSD with trail 1R/1R likewise (6 Dec 2026).
         if base == 'XAUUSD':
             ov = ((cfg.get('inverse_fvg') or {}).get('symbol_overrides') or {}).get(base) or {}
-            ifvg = build_agent('INVERSE_FVG_RETEST', ov)
-            if ifvg is not None:
-                var = build_agent('INVERSE_FVG_RETEST', {**ov, **type(ifvg).TRAIL_1R})
-                vid = f"{var.strategy_id}|{base}|{var.config_id}"
-                if vid not in engine.agents:
-                    with engine.store.connect() as db:
-                        known = db.execute('SELECT 1 FROM live_test_agents WHERE id=?', (vid,)).fetchone()
-                    if not known:
-                        parent = engine.agents.get(f"{ifvg.strategy_id}|{base}|{ifvg.config_id}")
-                        engine.register(var, base, parent.status if parent and parent.status == 'RUNNING'
-                                        else 'PAUSED')
+            _add_trail_variant(engine, 'INVERSE_FVG_RETEST', ov, base)
+            _add_trail_variant(engine, 'H4_LIQ_SWEEP_FVG', {'entry_timeframe': 'M5', **(h4_overrides.get(base) or {})},
+                               base)
         # S&R Zones: one agent per mode, each with and without the regime filter (side-by-side test).
         for snr in snr_agent_configs(cfg, base):
             _reg(build_agent('SNR_ZONES', snr), base)

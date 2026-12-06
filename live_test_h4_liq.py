@@ -59,6 +59,10 @@ class H4LiquiditySweepFVG:
         max_sweep_to_fvg_bars=6,         # LTF bars sweep-close -> FVG complete
         max_fvg_to_entry_bars=6,         # LTF bars FVG-confirm -> fill (spec: up to 6 more M5)
         max_gap_seconds=120, max_positions=1)
+    # Optional trailing stop (not in DEFAULTS, so the baseline keeps its config id). 6 Dec 2026: a 1-year
+    # XAUUSD tick replay gave +65R with trail 1R/1R (+30R without the top 5, DD -16R) vs +62R without
+    # (-69R without the top 5); Live Test runs it beside the baseline on XAUUSD.
+    TRAIL_1R = dict(trail_activation_r=1.0, trail_distance_r=1.0)
 
     def __init__(self, config: dict | None = None):
         self.config = {**self.DEFAULTS, **(config or {})}
@@ -67,7 +71,9 @@ class H4LiquiditySweepFVG:
 
     def label(self):
         model = self.config.get('entry_model', 'TOUCH_50')
-        return f"H4 Liquidity Sweep + FVG ({self.timeframe} · {model})"
+        ta, td = self.config.get('trail_activation_r'), self.config.get('trail_distance_r')
+        trail = f" · trail {ta:g}R/{td:g}R" if ta is not None and td is not None else ''
+        return f"H4 Liquidity Sweep + FVG ({self.timeframe} · {model}{trail})"
 
     # ---- helpers -----------------------------------------------------------
     def _emit(self, state, event, **kw):
@@ -306,6 +312,9 @@ class H4LiquiditySweepFVG:
         extra['fill_price'] = round(entry, quote.digits)
         extra['config_variant'] = f"{self.timeframe}/{model}"
         extra['target_level'] = pend['target_price']
+        if c.get('trail_activation_r') is not None and c.get('trail_distance_r') is not None:
+            extra['trail_activation_r'] = float(c['trail_activation_r'])   # the Simulator trails the stop
+            extra['trail_distance_r'] = float(c['trail_distance_r'])
         state['pending'] = None
         return dict(side=side, signal_reason=f"{pend['liq_type']} sweep+FVG {model} -> {side}",
                     signal_time=pend['sweep_time'], trigger_price=midpoint,

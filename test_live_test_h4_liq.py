@@ -147,6 +147,43 @@ class DirectAgent(unittest.TestCase):
         self.assertAlmostEqual(sig['extra']['fill_price'], 2001.5)
         self.assertIsNone(st['pending'])                       # setup consumed
 
+    def _buy_fill(self, a):
+        mkt, bars, st = FakeH4Market(h4_eqh()), m5_buy(), {}
+        for i, (qt, n) in enumerate([(q(2000.0, 2000.2), 7), (q(1999.4, 1999.6), 8), (q(2000.4, 2000.6), 9),
+                                     (q(2002.4, 2002.6), 10), (q(2002.9, 2003.1), 11)]):
+            a.evaluate(NOW + i, qt, bars[:n], POINT, st, market=mkt, symbol='XAUUSD')
+        return a.evaluate(NOW + 5, q(2001.4, 2001.5), bars[:11], POINT, st, market=mkt, symbol='XAUUSD')
+
+    def test_trail_variant_puts_trail_on_the_trade(self):
+        sig = self._buy_fill(self._agent(H4LiquiditySweepFVG.TRAIL_1R))
+        self.assertEqual(sig['extra']['trail_activation_r'], 1.0)
+        self.assertEqual(sig['extra']['trail_distance_r'], 1.0)
+        self.assertAlmostEqual(sig['initial_tp'], 2010.0)          # TP kept
+
+    def test_baseline_has_no_trail_and_keeps_its_id(self):
+        base = H4LiquiditySweepFVG()
+        self.assertNotIn('trail_activation_r', base.config)
+        self.assertEqual(base.label(), 'H4 Liquidity Sweep + FVG (M5 · TOUCH_50)')
+        var = H4LiquiditySweepFVG(H4LiquiditySweepFVG.TRAIL_1R)
+        self.assertEqual(var.label(), 'H4 Liquidity Sweep + FVG (M5 · TOUCH_50 · trail 1R/1R)')
+        self.assertNotEqual(var.config_id, base.config_id)
+        self.assertNotIn('trail_activation_r', self._buy_fill(self._agent())['extra'])
+
+    def test_trail_variant_registers_on_xauusd_only_in_baseline_state(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        store = Store(Path(tmp.name) / 'db.sqlite3')
+        eng = LiveTestEngine(store)
+        eng.register(H4LiquiditySweepFVG(), 'XAUUSD', 'RUNNING')
+        ensure_default_agents(eng, {'symbols': ['XAUUSD', 'EURUSD']})
+        var = [la for la in eng.agents.values()
+               if la.agent.strategy_id == 'H4_LIQ_SWEEP_FVG' and la.agent.config.get('trail_activation_r')]
+        self.assertEqual([(la.base_symbol, la.status) for la in var], [('XAUUSD', 'RUNNING')])
+        with store.connect() as db:                                  # removed by the user: stays removed
+            db.execute("UPDATE live_test_agents SET status='REMOVED' WHERE id=?", (var[0].id,))
+        eng2 = LiveTestEngine(store)
+        ensure_default_agents(eng2, {'symbols': ['XAUUSD']})
+        self.assertNotIn(var[0].id, eng2.agents)
+
     def test_full_sell_setup_reaches_fill_signal(self):
         a = self._agent()
         mkt = FakeH4Market(h4_eql())
@@ -434,15 +471,15 @@ class EngineIntegration(unittest.TestCase):
         self.assertEqual(h4_agents, set(symbols))              # all 12 present
         # Start all H4 agents; one symbol (XAGUSD) has no feed -> must not block XAUUSD.
         for la in list(eng.agents.values()):
-            if la.agent.strategy_id == 'H4_LIQ_SWEEP_FVG':
-                eng.set_status(la.id, 'RUNNING')
+            if la.agent.strategy_id == 'H4_LIQ_SWEEP_FVG' and not la.agent.config.get('trail_activation_r'):
+                eng.set_status(la.id, 'RUNNING')                 # baselines only (XAUUSD trail variant stays off)
         mt5 = MultiTFMT5(h4_eqh(), m5_buy(), names=['XAUUSD', 'GBPJPY'])  # others offline
         md = self._md(mt5)
         t = self._t(7); mt5.set_quote(1999.4, 1999.6, t)
         touched = eng.run(md, t)                              # runs every RUNNING agent
         self.assertEqual(touched, 12)
         feeds = {la.base_symbol: la.feed_status for la in eng.agents.values()
-                 if la.agent.strategy_id == 'H4_LIQ_SWEEP_FVG'}
+                 if la.agent.strategy_id == 'H4_LIQ_SWEEP_FVG' and not la.agent.config.get('trail_activation_r')}
         self.assertIn(feeds['XAUUSD'], ('LIVE', 'STALE'))     # resolved + processed
         self.assertEqual(feeds['XAGUSD'], 'SYMBOL_UNAVAILABLE')  # offline, flagged, did not throw
 
@@ -450,9 +487,10 @@ class EngineIntegration(unittest.TestCase):
         eng = self._engine()
         ensure_default_agents(eng, {'symbols': ['XAUUSD'], 'h4_liq': {'timeframes': ['M5', 'M15']}})
         tfs = sorted(la.agent.timeframe for la in eng.agents.values()
-                     if la.agent.strategy_id == 'H4_LIQ_SWEEP_FVG')
+                     if la.agent.strategy_id == 'H4_LIQ_SWEEP_FVG' and not la.agent.config.get('trail_activation_r'))
         self.assertEqual(tfs, ['M15', 'M5'])
-        ids = {la.id for la in eng.agents.values() if la.agent.strategy_id == 'H4_LIQ_SWEEP_FVG'}
+        ids = {la.id for la in eng.agents.values() if la.agent.strategy_id == 'H4_LIQ_SWEEP_FVG'
+               and not la.agent.config.get('trail_activation_r')}
         self.assertEqual(len(ids), 2)                         # separate state per timeframe
 
 
