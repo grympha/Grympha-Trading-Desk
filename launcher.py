@@ -11,6 +11,7 @@ STARTED_BY_WINDOWS='--startup' in sys.argv
 ROOT=Path(__file__).resolve().parent
 VENV=ROOT/'.venv'
 PYTHON_GUIDE='https://www.python.org/downloads/release/python-3119/'
+LOG_LINES=5000
 
 def backup(path):
     if path.exists():shutil.copy2(path,path.with_name(path.name+'.backup.'+datetime.now().strftime('%Y%m%d_%H%M%S_%f')))
@@ -45,14 +46,16 @@ class App:
         self.stop_requested=False;self.last_run=None;self.restart_times=[];self.restarting=False;self.restart_pending=False
         self.update_busy=False;self.update_info=None;self.update_restart_pending=False;self.update_gen=0;self.failed_target=None
         self.login_acct=None;self.lockout=None   # licence login for this launcher session (see licence.py)
-        root.title(self.window_title());root.geometry('1160x1010');root.minsize(900,760)
+        root.title(self.window_title())
+        h=min(1010,root.winfo_screenheight()-90)   # title bar + taskbar must fit
+        root.geometry(f'{min(1160,root.winfo_screenwidth()-40)}x{h}');root.minsize(900,min(760,h))
         try:
             if not ICON_FILE.exists():write_icon(ICON_FILE)
             root.iconbitmap(default=str(ICON_FILE))
         except Exception:pass
         style=ttk.Style();style.theme_use('clam')
         ttk.Label(root,text='Automated Trading Agent',font=('Segoe UI',19,'bold')).pack(anchor='w',padx=18,pady=(15,4))
-        ttk.Label(root,text='Checks and setup first. Default start mode sends no orders. Keep MT5 logged in on this PC.').pack(anchor='w',padx=18)
+        ttk.Label(root,text='Checks and setup first. Only Analysis only sends no orders; the mode you used last is selected. Keep MT5 logged in on this PC.').pack(anchor='w',padx=18)
         self.build_desk_name(root)
         bar=ttk.Frame(root);bar.pack(fill='x',padx=15,pady=10)
         self.buttons=[]
@@ -61,7 +64,7 @@ class App:
             b=ttk.Button(bar,text=label,command=fn);b.grid(row=i//3,column=i%3,padx=4,pady=4,sticky='ew');self.buttons.append(b)
         for i in range(3):bar.columnconfigure(i,weight=1)
         tools=ttk.Frame(root);tools.pack(fill='x',padx=18)
-        for label,name in [('Configure 9 pairs','configure_major_pairs.py'),('Add 8 pairs (20 total)','configure_20_pairs.py'),('Enable MT5 news','configure_v1_8.py'),('Set clock offset','configure_clock_offset.py'),('Calendar diagnostics','diagnose_mt5_calendar.py'),('Time diagnostics','--diagnose-time')]:
+        for label,name in [('Configure 20 pairs','configure_major_pairs.py+configure_20_pairs.py'),('Enable MT5 news','configure_v1_8.py'),('Set clock offset','configure_clock_offset.py'),('Calendar diagnostics','diagnose_mt5_calendar.py'),('Time diagnostics','--diagnose-time')]:
             b=ttk.Button(tools,text=label,command=lambda n=name:self.script(n));b.pack(side='left',padx=3,pady=4);self.buttons.append(b)
         ttk.Button(tools,text='Setup guide',command=self.guide).pack(side='right',padx=3)
         frame=ttk.Frame(root);frame.pack(fill='both',expand=True,padx=18,pady=8)
@@ -121,7 +124,7 @@ class App:
         return name or ('' if ROOT.name=='Grympha Trading Desk' else ROOT.name)
     def window_title(self):
         name=self.desk_label()
-        return (name+' — ' if name else '')+'Grympha Trading Desk · Automated Trading Agent · v1.11'
+        return (name+' — ' if name else '')+'Grympha Trading Desk · Automated Trading Agent'
     def tip(self,text):
         name=self.desk_label()
         return (name+' · ' if name else '')+'Grympha Trading Desk · '+text
@@ -558,9 +561,10 @@ class App:
             self.events.put(('ea_folder',str(dest.parent)))
         self.task('Installing read-only Calendar Bridge source…',work)
     def script(self,name):
-        args=[self.python(),str(ROOT/'bbma_bot.py'),name] if name.startswith('--') else [self.python(),str(ROOT/name)]
+        # 'a.py+b.py' runs the helpers one after another and stops at the first failure
+        runs=[[self.python(),str(ROOT/'bbma_bot.py'),name]] if name.startswith('--') else [[self.python(),str(ROOT/n)] for n in name.split('+')]
         def work():
-            self.command(args,timeout=180)
+            for args in runs:self.command(args,timeout=180)
             if name=='configure_clock_offset.py':self.collect()   # show the quote rows with the new offset
         self.task('Running '+name,work)
     def port_number(self):
@@ -698,7 +702,9 @@ class App:
             while True:
                 kind,data=self.events.get_nowait()
                 if kind=='log':
-                    self.log.insert('end',str(data)+'\n');self.log.see('end')
+                    self.log.insert('end',str(data)+'\n')
+                    if int(self.log.index('end-1c').split('.')[0])>LOG_LINES:self.log.delete('1.0',f'end-{LOG_LINES}l')  # keep the box fast after days of running
+                    self.log.see('end')
                     if 'ANOTHER BOT is trading this account' in str(data) and self.tray:self.tray.balloon('Another bot on this account','New entries are paused. Stop the other bot, then acknowledge in the dashboard (System Health).')
                 elif kind=='report':
                     self.report=data;self.table.delete(*self.table.get_children())
@@ -775,7 +781,8 @@ class App:
         if self.update_busy:messagebox.showinfo('Updating','Wait for the update check/install to finish before closing.');return
         if self.busy:messagebox.showinfo('Working','Wait for setup/checks to finish before closing.');return
         if self.bot and self.bot.poll() is None:
-            if messagebox.askyesno('Stop bot and close?','Stop the bot before closing? Existing demo positions and broker SL/TP remain; local management stops.'):
+            if messagebox.askokcancel('Stop bot and close?','Stop the bot and close the launcher?\n\nOpen positions and their broker SL/TP stay at the broker; '
+                    'break-even, trailing and other local management stop until the bot runs again.',icon='warning',default='cancel'):
                 self.closing=True;self.stop()
             return
         self.quit_app()
