@@ -111,6 +111,9 @@ function tradeAction(d){
   if(['CLOSE_REVIEW','PROTECTION_REVIEW'].includes(d.decision))return 'REVIEW CLOSE';
   return d.profit==null?'WAITING':d.profit>=0?'RUNNING PROFIT':'RUNNING LOSS';
  }
+ if(d.status==='SKIPPED_WINDOW')return 'SKIPPED';
+ if(String(d.status).startsWith('BLOCKED'))return 'BLOCKED';
+ if(['CANCELLED','CHECK_REJECTED','REJECTED','EXPIRED'].includes(d.status))return 'CANCELLED';
  return 'WAITING';
 }
 function riskHTML(r){

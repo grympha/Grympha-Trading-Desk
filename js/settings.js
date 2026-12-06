@@ -11,10 +11,9 @@ function controlChanges(cur,next){
  const ol=cur.pair_lots||{},nl=next.pair_lots||{};
  for(const sym of [...new Set([...Object.keys(ol),...Object.keys(nl)])].sort())if(Number(ol[sym])!==Number(nl[sym])&&!(ol[sym]==null&&nl[sym]==null))out.push(`• ${sym} fixed lot: ${ol[sym]??'auto'} → ${nl[sym]??'auto'}`);
  const ow=cur.trade_windows||{},nw=next.trade_windows||{};
- for(const s of ['BBMA','CONFLUENCE','ORB']){const a=ow[s]||{},b=nw[s]||{},as=a.enabled?`${twServerToLocal(a.start)}–${twServerToLocal(a.end)}`:'OFF',bs=b.enabled?`${twServerToLocal(b.start)}–${twServerToLocal(b.end)}`:'OFF';if(as!==bs)out.push(`• ${s} trade window (your PC time): ${as} → ${bs}`);}
+ for(const s of ['BBMA','CONFLUENCE','ORB']){const a=ow[s]||{},b=nw[s]||{},as=a.enabled?`${twServerToLocal(a.start)}–${twServerToLocal(a.end)}`:'OFF',bs=b.enabled?`${twServerToLocal(b.start)}–${twServerToLocal(b.end)}`:'OFF';if(as!==bs)out.push(`• ${s} trade window (MT5 time): ${as} → ${bs}`);}
  return out;
 }
-document.querySelector('.settings-nav')?.addEventListener('click',e=>{const b=e.target.closest('[data-jump]');if(b)$(b.dataset.jump)?.scrollIntoView({block:'start'});});
 const controlKeys=['max_positions','risk_enabled','risk_percent','partial_enabled','partial_percent','breakeven_enabled','breakeven_offset_points','trailing_enabled','trailing_start_r','trailing_distance_r'];
 function renderControls(s){
  if(controlsDirty)return;
@@ -22,20 +21,19 @@ function renderControls(s){
  for(const k of controlKeys){const v=k==='max_positions'?(c.max_positions??s.meta.demo_execution?.max_positions??6):c[k];if(typeof v==='boolean')$(k).checked=v;else $(k).value=v;}
  const lots=c.pair_lots||{},strategies=data?.meta?.strategies||{};
  const symbols=[...new Set([...Object.values(strategies).flatMap(x=>x.symbols||[]),...(data?.meta?.symbols||[]),...Object.keys(lots)])];
- $('pair-lots').innerHTML=symbols.map(sym=>`<label>${esc(sym)}<input data-pair-lot="${esc(sym)}" aria-label="${esc(sym)} fixed lot for both strategies" type="number" min="0.00000001" max="100" step="any" placeholder="Use global settings" value="${lots[sym]??''}"></label>`).join('');
+ $('pair-lots').innerHTML=symbols.map(sym=>`<label>${esc(sym)}<input data-pair-lot="${esc(sym)}" aria-label="${esc(sym)} default lot" type="number" min="0.00000001" max="100" step="any" placeholder="Use global settings" value="${lots[sym]??''}"></label>`).join('');
  renderTradeWindows(c);
 }
 const WINDOW_STRATEGIES=['BBMA','CONFLUENCE','ORB'];
 // Trade windows are STORED and ENFORCED in MT5 server (broker) time; the UI shows the
 // viewer's local PC time. Conversion only: the bot's enforcement is unchanged.
 // delta = minutes to ADD to a server time to get local PC time.
-function twDelta(){const broker=(data?.meta?.tick_offset||0)*60;const pc=-new Date().getTimezoneOffset();return pc-broker;}
+const twDelta=()=>0; // v1.59 the dashboard shows MT5 server time everywhere, so no conversion
 function twHhmmToMin(t){const p=String(t||'00:00').split(':');return(((Number(p[0])||0)*60+(Number(p[1])||0))%1440+1440)%1440;}
 function twMinToHhmm(m){m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
 const twServerToLocal=t=>twMinToHhmm(twHhmmToMin(t)+twDelta());
 const twLocalToServer=t=>twMinToHhmm(twHhmmToMin(t)-twDelta());
-function twZoneLabel(){const d=twDelta(),sign=d<0?'-':'+',a=Math.abs(d);const bh=data?.meta?.tick_offset||0;
- return ` (broker is UTC${bh>=0?'+':''}${bh}; your PC is ${a?sign+Math.floor(a/60)+'h'+(a%60?String(a%60).padStart(2,'0'):''):'the same'} ${d<0?'behind':d>0?'ahead':''} — times are stored in broker time)`;}
+function twZoneLabel(){const bh=data?.meta?.tick_offset||0;return `, UTC${bh>=0?'+':''}${bh}`;}
 function renderTradeWindows(c){
  const target=$('trade-windows');if(!target)return;
  const w=c.trade_windows||{};
@@ -60,8 +58,7 @@ function renderNews(s){
  const events=(n.events||[]).filter(e=>Number.isFinite(e.epoch)&&Math.floor((e.epoch+offset*60)/86400)===day&&(!watched.size||watched.has(e.currency))).sort((a,b)=>a.epoch-b.epoch).filter(e=>{const key=[e.currency,e.title,e.epoch].join('|');if(seen.has(key))return false;seen.add(key);return true;});
  health.textContent=events.length?`${events.length} TODAY`:'NO NEWS TODAY';
  if(!events.length){body.textContent='No news today';return;}
- const clock=epoch=>{const d=new Date((epoch+offset*60)*1000);return d.toISOString().slice(11,16);};
- const abs=Math.abs(offset),zone='UTC'+(offset>=0?'+':'-')+String(Math.floor(abs/60)).padStart(2,'0')+':'+String(abs%60).padStart(2,'0');
+ const mt5=(s.meta.tick_offset??2)*60,clock=epoch=>new Date((epoch+mt5*60)*1000).toISOString().slice(11,16),zone='MT5';
  body.innerHTML=events.map(e=>`<p class="small"><b>${e.estimated_time?'Time TBC':clock(e.epoch)+' '+zone}</b> · ${esc(e.currency)} · ${esc(e.title)}</p>`).join('');
 }
 $('controls-form').oninput=()=>{controlsDirty=true;};
@@ -134,12 +131,12 @@ function strategySettingsChanges(body){
  const ltOld=skipLateAtr(cur),ltNew=Number(body.bbma.skip_late_atr)||0,ltTxt=v=>v>0?`skip if H1 is > ${v} ATR beyond its EMA50`:'OFF';
  if(ltOld!==ltNew)changes.push(`• BBMA skip if late in trend: ${ltTxt(ltOld)} → ${ltTxt(ltNew)}`);
  const bOld=cur.bbma.pair_hours||{},bNew=body.bbma.pair_hours||{},bTxt=h=>h?`${twServerToLocal(h.start)}–${twServerToLocal(h.end)}`:'BBMA window';
- for(const p of [...new Set([...Object.keys(bOld),...Object.keys(bNew)])].sort())if(JSON.stringify(bOld[p]||null)!==JSON.stringify(bNew[p]||null))changes.push(`• BBMA ${p} hours (your PC time): ${bTxt(bOld[p])} → ${bTxt(bNew[p])}`);
+ for(const p of [...new Set([...Object.keys(bOld),...Object.keys(bNew)])].sort())if(JSON.stringify(bOld[p]||null)!==JSON.stringify(bNew[p]||null))changes.push(`• BBMA ${p} hours (MT5 time): ${bTxt(bOld[p])} → ${bTxt(bNew[p])}`);
  if(cur.confluence.min_score!==score)changes.push(`• Confluence minimum score: ${cur.confluence.min_score}/5 → ${score}/5`);
  const skOld=skipExtR(cur),skNew=body.confluence.skip_extended_r,skTxt=v=>v>0?`skip if moved > ${v}R in the last hour`:'OFF';
  if(skOld!==skNew)changes.push(`• Confluence skip if extended: ${skTxt(skOld)} → ${skTxt(skNew)}`);
  const hOld=cur.confluence.pair_hours||{},hNew=body.confluence.pair_hours||{};
- for(const p of [...new Set([...Object.keys(hOld),...Object.keys(hNew)])].sort())if(JSON.stringify(hOld[p]||null)!==JSON.stringify(hNew[p]||null))changes.push(`• Confluence ${p} hours (your PC time): ${pairHoursText(hOld[p])} → ${pairHoursText(hNew[p])}`);
+ for(const p of [...new Set([...Object.keys(hOld),...Object.keys(hNew)])].sort())if(JSON.stringify(hOld[p]||null)!==JSON.stringify(hNew[p]||null))changes.push(`• Confluence ${p} hours (MT5 time): ${pairHoursText(hOld[p])} → ${pairHoursText(hNew[p])}`);
  const was=cur.confluence.pair_scores||{},now_=body.confluence.pair_scores;
  for(const p of [...new Set([...Object.keys(was),...Object.keys(now_)])].sort())if(was[p]!==now_[p])changes.push(`• Confluence ${p}: ${was[p]?was[p]+'/5':'default'} → ${now_[p]?now_[p]+'/5':'default ('+score+'/5)'}`);
  changes.push(...orbChanges(cur.orb,body.orb));

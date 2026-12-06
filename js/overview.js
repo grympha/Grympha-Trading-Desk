@@ -232,12 +232,13 @@ function renderBrief(s){
  $('brief').innerHTML=html;
 }
 
+const setupName=t=>{t=String(t||'').replaceAll('_',' ').toLowerCase().replace(/reentry/g,'re-entry').replace(/\bcsa\b/g,'CSA');return t.charAt(0).toUpperCase()+t.slice(1);};
 function renderHistory(s){
  const st=$('filter-status').value,fs=$('filter-symbol').value,strategy=$('filter-strategy').value;
  const rows=(s.demo_orders||[]).filter(d=>(strategy==='ALL'||d.strategy===(strategy==='CURRENT'?view:strategy))&&(fs==='ALL'||d.symbol===fs)&&(st==='ALL'||tradeAction(d)===st));
  $('journal-count').textContent='/ '+rows.length+' shown';
  paginate('signals','signals-pager',rows,d=>{const v=d.status==='CLOSED'?d.realised:d.profit,rd=rowDigits(d.actual_entry??d.reference,d.actual_sl??d.sl,d.tp1,d.actual_tp??d.tp2),px=x=>esc(pricePx(x,d.symbol,s,rd)),note=d.actual_entry==null?ledgerNote(d.note):'';
- return `<tr data-trade="${esc(d.key)}" role="button" tabindex="0"><td class="nowrap">${date(d.created,true)}</td><td><b>${esc(d.symbol)}</b><small>${esc(d.strategy)} · ${esc((d.context?.setup||'').replaceAll('_',' ').toLowerCase())}</small></td><td>${sideChip(d.side)}</td><td><span class="lv">${px(d.actual_entry??d.reference)}<span class="sell">${px(d.actual_sl??d.sl)}</span><span class="buy">${px(d.tp1)} / ${px(d.actual_tp??d.tp2)}</span></span>${note?`<small class="why">${esc(note)}</small>`:''}</td><td class="r ${v==null?'':v>=0?'buy':'sell'}">${v==null?'—':(v>=0?'+':'')+Number(v).toFixed(2)+' '+esc(d.currency||'')}</td><td>${chip(tradeAction(d),d.actual_entry==null?'warn':'')}</td></tr>`;},{pageSize:10,colspan:6,empty:'No broker trade records match this view.'});
+ return `<tr data-trade="${esc(d.key)}" role="button" tabindex="0"><td class="nowrap">${serverTime(d.created+(s.meta.tick_offset??2)*3600,true)}</td><td><b>${esc(d.symbol)}</b><small>${esc(d.strategy)} · ${esc(setupName(d.context?.setup))}</small></td><td>${sideChip(d.side)}</td><td><span class="lv">${px(d.actual_entry??d.reference)}<span class="sell">${px(d.actual_sl??d.sl)}</span><span class="buy">${px(d.tp1)} / ${px(d.actual_tp??d.tp2)}</span></span>${note?`<small class="why">${esc(note)}</small>`:''}</td><td class="r ${v==null?'':v>=0?'buy':'sell'}">${v==null?'—':(v>=0?'+':'')+Number(v).toFixed(2)+' '+esc(d.currency||'')}</td><td>${chip(tradeAction(d),d.actual_entry==null?'warn':'')}</td></tr>`;},{pageSize:10,colspan:6,empty:'No broker trade records match this view.'});
 }
 
 // ---- v1.25 another bot copy on the same account ----

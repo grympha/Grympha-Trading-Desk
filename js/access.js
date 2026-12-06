@@ -22,8 +22,8 @@ function applyAccess(){
  const admin=isAdminView();
  // Settings → Strategies: a User sees their licensed live strategies and may change pairs on/off, lots and
  // the Confluence score / own hours per pair (strategies.js lockStrategyDialogForUser); trade management is Admin's.
- const strat=$('set-strategies');if(strat)strat.hidden=!admin&&!(a?.strategies||[]).length;
- const jump=document.querySelector('[data-jump="set-strategies"]');if(jump)jump.hidden=!!strat?.hidden;
+ const noStrat=!admin&&!(a?.strategies||[]).length,jump=document.querySelector('#panel-settings .subtabs [data-pane="strategies"]');
+ if(jump){jump.hidden=noStrat;if(noStrat&&jump.getAttribute('aria-selected')==='true')document.querySelector('#panel-settings .subtabs [data-pane="risk"]')?.click();}
  if(typeof strategyListRendered!=='undefined')strategyListRendered='';
  for(const id of USER_LOCKED_CONTROLS){const el=$(id);if(el){el.disabled=!admin;el.title=admin?'':'Set by Admin';}}
  let note=$('access-note');

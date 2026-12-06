@@ -511,3 +511,6 @@ small.why,.why{color:var(--amber)}
 #qa-rows td,#qa-rows~th,#panel-quant th,#qa-variants td{padding-left:8px;padding-right:8px}
 #qa-rows td:first-child{white-space:normal;min-width:170px}
 #qa-rows td:nth-child(3) small{display:block}
+
+#panel-history table,#panel-settings table{min-width:0}
+.settings-tabs{align-items:center;margin-top:0}.settings-tabs .button{font-size:12px;padding:6px 12px}.settings-tabs a.button{margin-left:auto}

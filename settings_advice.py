@@ -103,6 +103,10 @@ def _judge(fwd, qnt):
     return None
 
 
+def _n(n):
+    return f"{n} forward trade{'' if n == 1 else 's'}"
+
+
 def _r(v):
     return '—' if v is None else f"{v:+.2f}R"
 
@@ -220,7 +224,7 @@ def build(store, now=None) -> dict:
     for su, v in setups.items():
         j = v['verdict']
         if j == 'both_pos':
-            bb_tips.append(dict(sources=['LIVE_TEST', 'QUANT'], text=f"{v['name']}: {_r(v['forward']['avg_r'])} over {v['forward']['n']} forward trades, and the backtest agrees ({_r(v['quant']['avg_r'])})."))
+            bb_tips.append(dict(sources=['LIVE_TEST', 'QUANT'], text=f"{v['name']}: {_r(v['forward']['avg_r'])} over {_n(v['forward']['n'])}, and the backtest agrees ({_r(v['quant']['avg_r'])})."))
         elif j == 'both_neg':
             bb_tips.append(dict(sources=['LIVE_TEST', 'QUANT'], text=f"{v['name']}: negative forward ({_r(v['forward']['avg_r'])} over {v['forward']['n']}) and in the backtest ({_r(v['quant']['avg_r'])}). Consider switching it off.",
                                 actions=[dict(kind='setup_off', setup=v['key'])]))
@@ -299,7 +303,7 @@ def build(store, now=None) -> dict:
     for s, p in orb_pairs.items():
         f, q = p['forward'], p['quant']
         if f:
-            orb_tips.append(dict(sources=['LIVE_TEST'], text=f"{s}: {_r(f['avg_r'])} over {f['n']} forward trades" + (', too few to judge yet.' if f['n'] < MIN_FORWARD else '.')))
+            orb_tips.append(dict(sources=['LIVE_TEST'], text=f"{s}: {_r(f['avg_r'])} over {_n(f['n'])}" + (', too few to judge yet.' if f['n'] < MIN_FORWARD else '.')))
         if q:
             orb_tips.append(dict(sources=['QUANT'], text=f"{s}: backtest {_r(q['avg_r'])} over {q['n']} trades ({q['days']} days)."))
     orb_tips += _pair_tips('ORB', orb_pairs, sc, (strategies_cfg.get('ORB') or {}).get('symbols') or list(orb_pairs))
@@ -323,7 +327,7 @@ def build(store, now=None) -> dict:
         sym = info.get('symbol') or (a or {}).get('symbol')
         tips = []
         if f:
-            tips.append(dict(sources=['LIVE_TEST'], text=f"{_r(f['avg_r'])} over {f['n']} forward trades on {sym}" + (', still a short record.' if f['n'] < MIN_FORWARD else '.')))
+            tips.append(dict(sources=['LIVE_TEST'], text=f"{_r(f['avg_r'])} over {_n(f['n'])} on {sym}" + (', still a short record.' if f['n'] < MIN_FORWARD else '.')))
         else:
             tips.append(dict(sources=['LIVE_TEST'], text=f'No closed forward trades on {sym} yet.'))
         if q:
