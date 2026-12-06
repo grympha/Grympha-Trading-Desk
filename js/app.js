@@ -82,3 +82,12 @@ function labelTableCells(){
 let labelQueued=false;
 new MutationObserver(()=>{if(labelQueued)return;labelQueued=true;requestAnimationFrame(()=>{labelQueued=false;labelTableCells();});}).observe($('dashboard'),{childList:true,subtree:true});
 labelTableCells();
+
+// v1.57 sub-tabs inside a page (Trade Review, Research Lab) and the Settings help toggle
+document.addEventListener('click',e=>{
+ const b=e.target.closest('.subtabs [data-pane]');if(!b)return;
+ const bar=b.parentElement;
+ for(const x of bar.querySelectorAll('[data-pane]'))x.setAttribute('aria-selected',x===b);
+ for(const p of bar.parentElement.querySelectorAll(':scope>.subpane'))p.hidden=p.dataset.pane!==b.dataset.pane;
+});
+$('settings-help').onclick=e=>{const open=$('panel-settings').classList.toggle('help-open');e.currentTarget.setAttribute('aria-pressed',open);e.currentTarget.textContent=open?'Short text':'Show full text';};
