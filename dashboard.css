@@ -79,7 +79,8 @@ header{position:sticky;top:0;z-index:12;height:var(--desk-header);padding:0 24px
 .seg button{background:#143029;color:var(--muted);border:0;padding:6px 12px;font-size:11px;cursor:pointer}
 .seg button+button{border-left:1px solid #33544c}
 .seg button[aria-pressed="true"]{background:#1d3a37;color:var(--gold)}
-@media(max-width:1300px){.status-bar{grid-template-columns:repeat(3,minmax(0,1fr))}.status-bar>div:nth-child(3){border-right:0}.status-bar>div:nth-child(-n+3){border-bottom:1px solid var(--line)}.desk-overview .desk-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1230px){.status-bar{grid-template-columns:repeat(3,minmax(0,1fr))}.status-bar>div:nth-child(3){border-right:0}.status-bar>div:nth-child(-n+3){border-bottom:1px solid var(--line)}}
+@media(max-width:1300px){.desk-overview .desk-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px){.status-bar{position:static;grid-template-columns:1fr 1fr}.status-bar>div{border-right:0;border-bottom:1px solid var(--line)}.sb-mode{grid-column:1/-1;flex-direction:row!important;align-items:center}.sb-clock{grid-column:1/-1;flex-direction:row!important;align-items:center;justify-content:space-between;border-bottom:0!important}.desk-overview .desk-metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin:10px 14px}}
 .sb-clock .clock{white-space:nowrap}@media(max-width:720px){.sb-clock #zone{display:none}}
 
@@ -403,8 +404,8 @@ dialog.sd-dialog{width:min(1000px,96vw);max-width:none;max-height:92vh;padding:0
 .lt-agent-table td.lt-actions{white-space:nowrap}
 .lt-agent-table td.lt-actions .button{margin:0 6px 0 0}
 .lt-agent-table td.lt-actions .lt-live{display:inline-flex;margin:0;padding:4px 8px}
-/* v1.53 thin account bar on wide screens: one line instead of two-line cells */
-@media(min-width:1301px){
+/* v1.53 thin account bar on wide screens: one line instead of two-line cells (from 1231px since v1.58) */
+@media(min-width:1231px){
  .status-bar>div{flex-direction:row;align-items:baseline;gap:7px;padding:7px 14px}
  .status-bar strong{font-size:15px}
  .status-bar .stat-label{order:-1}
@@ -481,3 +482,13 @@ small.why,.why{color:var(--amber)}
 #panel-settings:not(.help-open) p.small.muted,#panel-settings:not(.help-open) p.muted.small,#panel-settings:not(.help-open) .journal-footer{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 #panel-settings:not(.help-open) #strat-rows .sd-tip{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #panel-settings:not(.help-open) #strat-rows td small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+
+/* v1.58 thin account bar fits 1231-1500px: cells size to content, time zone hidden */
+@media(min-width:1231px) and (max-width:1500px){
+ .status-bar{grid-template-columns:auto repeat(4,auto) minmax(0,1fr)}
+ .status-bar>div{padding:7px 8px;overflow:hidden}
+ .status-bar strong{font-size:14px}
+ .sb-clock #zone,.sb-clock .btn-word{display:none}
+ .sb-clock{gap:6px}
+ .sb-mode{gap:6px}
+}
