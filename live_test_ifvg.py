@@ -46,6 +46,9 @@ class InverseFvgRetest:
         sl_buffer_points=1, sl_buffer_atr=None,
         min_sl_atr=0.05, max_sl_atr=20.0, min_sl_points=None, max_sl_points=None,
         min_rr=1.0, time_exit_hours=2, max_gap_seconds=120, max_positions=1)
+    # Optional trailing stop (not in DEFAULTS, so the baseline keeps its config id). 6 Dec 2026: a 1-year
+    # XAUUSD tick replay gave +469R with trail 1R/1R vs +160R without; Live Test runs it beside the baseline.
+    TRAIL_1R = dict(trail_activation_r=1.0, trail_distance_r=1.0)
 
     def __init__(self, config: dict | None = None):
         self.config = {**self.DEFAULTS, **(config or {})}
@@ -53,7 +56,9 @@ class InverseFvgRetest:
         self.timeframe = self.config['entry_timeframe']
 
     def label(self):
-        return f"Inverse FVG Retest ({self.timeframe} · {self.config.get('variant', 'BASELINE')})"
+        ta, td = self.config.get('trail_activation_r'), self.config.get('trail_distance_r')
+        trail = f" · trail {ta:g}R/{td:g}R" if ta is not None and td is not None else ''
+        return f"Inverse FVG Retest ({self.timeframe} · {self.config.get('variant', 'BASELINE')}{trail})"
 
     def _emit(self, state, event, **kw):
         state.setdefault('_emit', []).append(dict(event=event, **kw))
@@ -241,6 +246,9 @@ class InverseFvgRetest:
         extra = self._log_fields(pend, symbol, now)
         extra['fill_price'] = round(entry, quote.digits)
         extra['config_variant'] = c.get('variant', 'BASELINE')
+        if c.get('trail_activation_r') is not None and c.get('trail_distance_r') is not None:
+            extra['trail_activation_r'] = float(c['trail_activation_r'])   # the Simulator trails the stop
+            extra['trail_distance_r'] = float(c['trail_distance_r'])
         state['pending'] = None
         return dict(side=side, signal_reason=f"Inverse FVG retest ({c.get('variant', 'BASELINE')}) -> {side}",
                     signal_time=pend['flip_time'], trigger_price=ref,

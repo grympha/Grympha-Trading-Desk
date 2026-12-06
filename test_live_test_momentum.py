@@ -85,7 +85,8 @@ class MomentumRules(unittest.TestCase):
         self.assertIsNone(sig['initial_tp'])                 # Momentum has no take-profit
         self.assertLess(sig['initial_sl'], trig)             # SL below entry
         self.assertEqual(sig['extra']['be_trigger_r'], 1.0)
-        self.assertEqual(sig['extra']['trail_activation_r'], 1.5)
+        self.assertEqual(sig['extra']['trail_activation_r'], 1.0)
+        self.assertEqual(sig['extra']['trail_distance_r'], 0.5)
         self.assertIsNone(state.get('pending'))              # consumed
 
     def test_sell_arms_then_fills(self):
@@ -170,6 +171,48 @@ class NyOnlyVariant(unittest.TestCase):
         eng2 = LiveTestEngine(store)
         ensure_default_agents(eng2, {'symbols': ['XAUUSD']})
         self.assertNotIn(var[0].id, eng2.agents)
+
+
+class TrailChange(unittest.TestCase):
+    """6 Dec 2026: trail 1.5R/0.75R -> 1R/0.5R. Old versions retire (trades kept), new ones keep running."""
+
+    def _store(self):
+        import tempfile
+        from pathlib import Path
+        from dashboard_store import Store
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        return Store(Path(tmp.name) / 'db.sqlite3')
+
+    def test_old_versions_retire_and_new_ones_keep_running(self):
+        from live_test import LiveTestEngine, ensure_default_agents
+        store = self._store()
+        old = {**MomentumM5M1.DEFAULTS, 'trail_activation_r': 1.5, 'trail_distance_r': 0.75}
+        eng = LiveTestEngine(store)
+        a = eng.register(MomentumM5M1(old), 'XAUUSD', 'RUNNING')
+        b = eng.register(MomentumM5M1({**old, **MomentumM5M1.NY_ONLY}), 'XAUUSD', 'RUNNING')
+        ensure_default_agents(eng, {'symbols': ['XAUUSD']})
+        with store.connect() as db:
+            st = dict(db.execute("SELECT id, status FROM live_test_agents WHERE strategy_id='MOMENTUM_M5_M1'").fetchall())
+        self.assertEqual((st[a.id], st[b.id]), ('REMOVED', 'REMOVED'))
+        new = [la for la in eng.agents.values() if la.agent.strategy_id == 'MOMENTUM_M5_M1']
+        self.assertEqual(sorted((bool(la.agent.config.get('entry_hours_utc')), la.status) for la in new),
+                         [(False, 'RUNNING'), (True, 'RUNNING')])
+        self.assertTrue(all(la.agent.config['trail_activation_r'] == 1.0
+                            and la.agent.config['trail_distance_r'] == 0.5 for la in new))
+
+    def test_removed_ny_variant_stays_removed(self):
+        from live_test import LiveTestEngine, ensure_default_agents
+        store = self._store()
+        eng = LiveTestEngine(store)
+        eng.register(MomentumM5M1(), 'XAUUSD', 'RUNNING')
+        ensure_default_agents(eng, {'symbols': ['XAUUSD']})
+        var = [la for la in eng.agents.values() if la.agent.config.get('entry_hours_utc')][0]
+        with store.connect() as db:
+            db.execute("UPDATE live_test_agents SET status='REMOVED' WHERE id=?", (var.id,))
+        eng2 = LiveTestEngine(store)
+        ensure_default_agents(eng2, {'symbols': ['XAUUSD']})
+        self.assertNotIn(var.id, eng2.agents)
+        self.assertIn(f"MOMENTUM_M5_M1|XAUUSD|{MomentumM5M1().config_id}", eng2.agents)
 
 
 class SimulatorExitManagement(unittest.TestCase):

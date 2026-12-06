@@ -65,6 +65,49 @@ class DirectAgent(unittest.TestCase):
         self.assertAlmostEqual(sig['initial_tp'], 2010.0)
         self.assertAlmostEqual(sig['initial_sl'], 1995.99)
 
+    def test_trail_variant_puts_trail_on_the_trade(self):
+        a = self._a(InverseFvgRetest.TRAIL_1R)
+        mkt = FakeM15(m15_fixture())
+        st = {}
+        self._arm(a, st, mkt)
+        sig = a.evaluate(BASE + 102, q(1997.8, 1998.0, BASE + 102), M5[:5], POINT, st, market=mkt, symbol='XAUUSD')
+        self.assertEqual(sig['extra']['trail_activation_r'], 1.0)
+        self.assertEqual(sig['extra']['trail_distance_r'], 1.0)
+        self.assertAlmostEqual(sig['initial_tp'], 2010.0)           # TP kept
+
+    def test_baseline_has_no_trail_and_keeps_its_id(self):
+        base = InverseFvgRetest()
+        self.assertNotIn('trail_activation_r', base.config)        # same config id as before the variant
+        self.assertEqual(base.label(), 'Inverse FVG Retest (M5 · BASELINE)')
+        var = InverseFvgRetest(InverseFvgRetest.TRAIL_1R)
+        self.assertEqual(var.label(), 'Inverse FVG Retest (M5 · BASELINE · trail 1R/1R)')
+        self.assertNotEqual(var.config_id, base.config_id)
+        mkt = FakeM15(m15_fixture())
+        st = {}
+        self._arm(self._a(), st, mkt)
+        sig = self._a().evaluate(BASE + 102, q(1997.8, 1998.0, BASE + 102), M5[:5], POINT, st, market=mkt,
+                                 symbol='XAUUSD')
+        self.assertNotIn('trail_activation_r', sig['extra'])
+
+    def test_trail_variant_registers_on_xauusd_only_in_baseline_state(self):
+        import tempfile
+        from pathlib import Path
+        from dashboard_store import Store
+        from live_test import LiveTestEngine, ensure_default_agents
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        store = Store(Path(tmp.name) / 'db.sqlite3')
+        eng = LiveTestEngine(store)
+        eng.register(InverseFvgRetest(), 'XAUUSD', 'RUNNING')
+        ensure_default_agents(eng, {'symbols': ['XAUUSD', 'EURUSD']})
+        var = [la for la in eng.agents.values()
+               if la.agent.strategy_id == 'INVERSE_FVG_RETEST' and la.agent.config.get('trail_activation_r')]
+        self.assertEqual([(la.base_symbol, la.status) for la in var], [('XAUUSD', 'RUNNING')])
+        with store.connect() as db:                                  # removed by the user: stays removed
+            db.execute("UPDATE live_test_agents SET status='REMOVED' WHERE id=?", (var[0].id,))
+        eng2 = LiveTestEngine(store)
+        ensure_default_agents(eng2, {'symbols': ['XAUUSD']})
+        self.assertNotIn(var[0].id, eng2.agents)
+
     def test_jumped_past_zone_no_fill(self):
         a = self._a()
         mkt = FakeM15(m15_fixture())

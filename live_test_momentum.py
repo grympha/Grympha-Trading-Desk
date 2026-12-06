@@ -42,7 +42,7 @@ class MomentumM5M1:
         m1_lookback=220, m5_lookback=220, atr_period=14,
         stop_atr=1.2, max_stop_atr=3.0,
         break_even_r=1.0, break_even_offset_points=0.0,
-        trail_activation_r=1.5, trail_distance_r=0.75,
+        trail_activation_r=1.0, trail_distance_r=0.5,   # 6 Dec 2026, was 1.5R/0.75R (1y replay +227R vs +178R)
         max_spread_atr=0.15, max_fill_gap_atr=0.25,
         entry_buffer_atr=0.1, min_body_atr=0.2, min_trend_separation_atr=0.1,
         pending_expiry_seconds=180, max_hold_seconds=900,
