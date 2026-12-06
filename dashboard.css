@@ -442,3 +442,30 @@ dialog.sd-dialog{width:min(1000px,96vw);max-width:none;max-height:92vh;padding:0
 .bd-who{color:var(--gold)}
 @media(max-width:1100px){.bd-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.bd-cards{grid-template-columns:1fr}}
+
+/* v1.56 compact Signal Journal / Execution Ledger, Users layout */
+td.r,th.r{text-align:right}
+td.nowrap{white-space:nowrap}
+.side-chip{display:inline-block;border-radius:4px;padding:1px 7px;font-size:11px;font-weight:600;background:#15332f}
+.side-chip.sell{background:#35232e}
+.lv{display:flex;gap:12px;flex-wrap:wrap;white-space:nowrap}
+small.why,.why{color:var(--amber)}
+.ledger-note{max-width:360px;font-size:12px;color:#a1cac0}
+#panel-history td,#panel-ledger td{padding-top:10px;padding-bottom:10px}
+.users-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:start}
+#panel-users .panel-head h2{font-size:15px}
+#users-list td:nth-child(4),#panel-users thead th:nth-child(4){display:none}
+#panel-users table{min-width:0}#panel-users td,#panel-users th{padding-left:12px;padding-right:12px}
+.users-body{padding:0 20px 18px;display:grid;gap:6px}
+.users-body h3{font-size:13px;font-weight:600;margin:14px 0 6px}
+.users-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+.users-fields label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+.users-fields input{background:#0b201b;border:1px solid #345c52;border-radius:6px;padding:7px 9px;color:var(--text)}
+.users-fields #user-new-password{justify-self:start;margin:0}
+.check-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 12px;font-size:13px}
+.check-grid label{margin:0}
+#user-strategies{grid-template-columns:1fr}
+.agent-box{max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:grid;gap:5px;font-size:13px}
+.users-help{font-size:12px;color:var(--muted);margin-top:8px}
+.users-help summary{cursor:pointer;color:#b9dbd2}
+@media(max-width:1100px){.users-layout{grid-template-columns:1fr}.check-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
