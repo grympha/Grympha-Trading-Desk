@@ -348,6 +348,9 @@ def build_server(store, port=8765, remote=(), access=None):
                 q=parse_qs(urlsplit(self.path).query)
                 chart=dict(strategy=q.get('strategy',['BBMA'])[0][:200],pair=q.get('pair',['AUTO'])[0][:40])
                 return self.send(json.dumps(home_build(store,chart=chart),allow_nan=False).encode(),'application/json')
+            if path=='/api/bot-desk':
+                import bot_desk
+                return self.send(json.dumps(bot_desk.build(store),allow_nan=False).encode(),'application/json')
             if path=='/api/signal-agent':
                 from signal_agent import report as signal_report
                 return self.send(json.dumps(signal_report(store),allow_nan=False).encode(),'application/json')

@@ -1,0 +1,458 @@
+// Grympha Trading Desk dashboard · js/botdesk.js
+// Bot Desk tab: a 3D room where each desk bot works from live desk data (/api/bot-desk). View only.
+// three.js (js/three-r128.js) loads the first time the tab opens, so other pages never pay for it.
+'use strict';
+let bdData = null, bdBusy = false, bdLast = 0, bdThree = null, bdScene = null, bdSel = null;
+const BD_REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const BD_TICKET_PATH = ['scanner', 'grader', 'gate', 'risk', 'trader'];
+const bdR = v => `${v >= 0 ? '+' : ''}${v}R`;
+
+async function refreshBotDesk() {
+ if (bdBusy || Date.now() - bdLast < 15000) return;
+ bdBusy = true; bdLast = Date.now();
+ try {
+  const res = await fetch('api/bot-desk', { cache: 'no-store' });
+  if (!res.ok) throw Error(res.status === 403 ? 'Not on this licence' : 'HTTP ' + res.status);
+  const fresh = await res.json(), firstLog = bdData && bdData.log[0] && bdData.log[0].t;
+  bdData = fresh; renderBotDeskSide();
+  await bdEnsureScene();
+  bdApplyStates();
+  if (firstLog && bdData.log[0] && bdData.log[0].t !== firstLog) bdSendTicket();   // a new step: pass it down the desk
+  $('bd-msg').hidden = true;
+ } catch (e) { $('bd-msg').hidden = false; $('bd-msg').textContent = 'Bot Desk unavailable: ' + e.message; bdLast = 0; }
+ finally { bdBusy = false; }
+}
+
+// ---- what each bot is doing, from the summary ----
+function bdBots() {
+ const d = bdData || {}, now = d.server_epoch || Date.now() / 1000, work = d.work_seconds || 7200, last = d.last_action || {};
+ const ago = e => e ? Math.max(0, Math.round((now - e) / 60)) : null, recent = who => last[who] && now - last[who] < work;
+ const sc = d.scanner, gr = d.grader, gt = d.gate, so = d.scout, qu = d.quant, rv = d.review, od = d.orders, rk = d.risk || {};
+ const lastTrade = (d.log || []).find(l => l.who === 'trader'), lastGrade = (gr && gr.feed || [])[0], best = sc && sc.top && sc.top[0];
+ return [
+  { id: 'scout', name: 'Scout', role: 'reads the market', color: 0x6c94ce,
+   state: !so ? 'idle' : so.ok && !/disconnect/i.test(so.note) ? 'working' : 'alert',
+   fact: !so ? 'No report' : `Report ${ago(so.at)} min ago${so.note ? '. ' + so.note : ''}`,
+   say: so && /disconnect/i.test(so.note) ? 'MT5 is down, no calendar' : 'Market report is fresh' },
+  { id: 'scanner', name: 'Scanner', role: 'Live Test agents', color: 0x5ee0be,
+   state: !sc ? 'idle' : sc.feed ? 'working' : 'alert',
+   fact: !sc ? 'No data' : `${sc.running} agents running${sc.feed ? '' : ', no price feed'}. Best: ${best ? `${best.label} ${best.symbol} ${bdR(best.net_r)}` : 'none yet'}`,
+   say: best ? `Best now: ${best.symbol} ${bdR(best.net_r)}` : 'Still testing' },
+  { id: 'grader', name: 'Grader', role: 'grades each setup', color: 0xb58be0,
+   state: recent('grader') ? 'working' : 'idle',
+   fact: !gr ? 'No data' : `Last grade ${ago(last.grader) ?? '—'} min ago. A ${gr.grades.A || 0}, B ${gr.grades.B || 0}, C ${gr.grades.C || 0}, X ${gr.grades.X || 0}`,
+   say: lastGrade ? `${lastGrade.symbol} ${lastGrade.side}: grade ${lastGrade.grade}` : 'No new setups' },
+  { id: 'gate', name: 'Gatekeeper', role: 'can say no', color: 0xccae76, standing: true,
+   state: gt ? 'working' : 'idle',
+   fact: !gt ? 'No data' : `${gt.mode === 'shadow' ? 'Advising only' : 'Blocking'}: ${gt.allowed} allowed, ${gt.proposed} would block`,
+   say: gt ? `${gt.proposed} pairs I would block` : 'Gate is quiet' },
+  { id: 'trader', name: 'Trader', role: 'sends real orders', color: 0xe9bc75,
+   state: od && od.open ? 'working' : recent('trader') ? 'working' : 'idle',
+   fact: `${od ? od.open : 0} open. ${lastTrade ? 'Last: ' + lastTrade.text : 'No orders yet'}`,
+   say: `${od ? od.open : 0} trade${od && od.open === 1 ? '' : 's'} open` },
+  { id: 'risk', name: 'Risk', role: 'limits and news', color: 0xf28c99,
+   state: 'working',
+   fact: `Max ${rk.max_positions ?? '—'} trades. News pause ${rk.news_on ? (rk.news_minutes || 30) + ' min' : 'off'}. Risk sizing ${rk.risk_on ? 'on' : 'off'}`,
+   say: `Cap ${rk.max_positions ?? '—'} trades, news pause ${rk.news_on ? 'on' : 'off'}` },
+  { id: 'reviewer', name: 'Reviewer', role: 'asks why a trade lost', color: 0x9fb7ae,
+   state: rv && rv.total ? 'working' : 'idle',
+   fact: !rv ? 'No data' : rv.total ? `${rv.total} trades reviewed` : 'Waiting for closed trades to review',
+   say: rv && rv.total ? `${rv.total} trades reviewed` : 'Nothing to review yet' },
+  { id: 'quant', name: 'Quant', role: 'backtests in the back room', color: 0x7fd0e8, standing: true,
+   state: qu && now - qu.at < 6 * 3600 ? 'working' : 'idle',
+   fact: !qu ? 'No data' : `Last run ${ago(qu.at)} min ago: ${qu.edge} with an edge, ${qu.losing} losing`,
+   say: qu ? `${qu.edge} agents show an edge` : 'No backtest yet' },
+ ];
+}
+
+function renderBotDeskSide() {
+ const bots = bdBots(), names = Object.fromEntries(bots.map(b => [b.id, b.name]));
+ setHTML('bd-cards', bots.map(b => `<button type="button" class="bd-card" data-bd="${b.id}" aria-pressed="${bdSel === b.id}">`
+  + `<span class="bd-state ${b.state}">${b.state}</span><b>${esc(b.name)}</b> <span class="muted small">${esc(b.role)}</span>`
+  + `<span class="bd-fact">${esc(b.fact)}</span></button>`).join(''));
+ const t = e => new Date(e * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+ setHTML('bd-log', (bdData.log || []).map(l => `<li data-who="${l.who}" class="${bdSel && l.who !== bdSel ? 'dim' : ''}">`
+  + `<time>${t(l.t)}</time><span class="bd-who">${esc(names[l.who] || l.who)}</span><span>${esc(l.text)}</span></li>`).join('') || '<li>No steps yet.</li>');
+ $('bd-updated').textContent = 'Updated ' + t(bdData.server_epoch);
+}
+
+function bdSelect(id) {
+ bdSel = bdSel === id ? null : id;
+ renderBotDeskSide();
+ if (bdScene) for (const b of bdScene.bots) b.ring.visible = b.id === bdSel;
+}
+document.addEventListener('click', e => { const c = e.target.closest('[data-bd]'); if (c) bdSelect(c.dataset.bd); });
+
+// ---- three.js ----
+function bdLoadThree() {
+ if (window.THREE) return Promise.resolve();
+ return bdThree || (bdThree = new Promise((ok, fail) => {
+  const s = document.createElement('script'); s.src = 'js/three-r128.js'; s.onload = ok; s.onerror = () => fail(Error('3D library failed to load'));
+  document.head.appendChild(s);
+ }));
+}
+
+function bdTexture(w, h, draw) {
+ const c = document.createElement('canvas'); c.width = w; c.height = h;
+ const tex = new THREE.CanvasTexture(c);
+ return { c, g: c.getContext('2d'), tex, draw };
+}
+
+function bdLabel(text) {
+ const t = bdTexture(256, 64); t.g.font = '600 30px Segoe UI, sans-serif'; t.g.textAlign = 'center';
+ t.g.fillStyle = 'rgba(6,17,14,.75)'; t.g.fillRect(28, 8, 200, 44); t.g.fillStyle = '#e8f5f2'; t.g.fillText(text, 128, 41);
+ const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t.tex, depthWrite: false })); s.scale.set(1.3, .32, 1); return s;
+}
+
+const BD_SCREENS = {
+ scanner: (g, w, h, t, on) => { g.fillStyle = '#061a15'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 7; j++) { g.fillStyle = on && Math.sin(t * 3 + i * 1.7 + j * 2.3) > .3 ? '#5ee0be' : '#1d3c34'; g.fillRect(8 + i * 20, 8 + j * 17, 14, 11); } },
+ grader: (g, w, h, t) => { g.fillStyle = '#061a15'; g.fillRect(0, 0, w, h); g.font = 'bold 26px Segoe UI';
+  ['A', 'B', 'C', 'X'].forEach((k, i) => { g.fillStyle = i < 2 ? '#5ee0be' : '#f28c99'; g.fillText(k, 22 + i * 60, 44); });
+  const y = 70 + (t * 40 % 50); g.fillStyle = '#89ada4'; for (let i = 0; i < 4; i++) g.fillRect(16, (y + i * 14) % 128, 120 + 60 * Math.sin(i + t), 4); },
+ trader: (g, w, h, t) => { g.fillStyle = '#061a15'; g.fillRect(0, 0, w, h); g.strokeStyle = '#e9bc75'; g.lineWidth = 2; g.beginPath();
+  for (let x = 0; x <= w; x += 6) { const y = 64 + 26 * Math.sin(x / 28 + t * 1.4) + 10 * Math.sin(x / 9 + t * 3); x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); },
+ scout: (g, w, h, t) => { g.fillStyle = '#061a15'; g.fillRect(0, 0, w, h); for (let i = 0; i < 6; i++) { g.fillStyle = '#6c94ce';
+  g.fillRect(14 + i * 40, 110 - (40 + 30 * Math.sin(t + i)), 26, 40 + 30 * Math.sin(t + i)); } },
+ risk: (g, w, h, t) => { g.fillStyle = '#061a15'; g.fillRect(0, 0, w, h); g.fillStyle = '#f28c99'; g.fillRect(16, 20, 200 * (.5 + .4 * Math.sin(t * .7)), 14);
+  g.fillStyle = '#5ee0be'; g.fillRect(16, 50, 150, 14); g.fillStyle = '#e9bc75'; g.fillRect(16, 80, 90 + 40 * Math.sin(t * 1.3), 14); },
+ reviewer: (g, w, h, t, on) => { g.fillStyle = '#061a15'; g.fillRect(0, 0, w, h); g.fillStyle = on ? '#9fb7ae' : '#2a4a42';
+  for (let i = 0; i < 7; i++) g.fillRect(16, 14 + i * 16, on ? 80 + (i * 37 + t * 20) % 140 : 140, 6); },
+};
+
+
+// ---- office pieces ----
+const BD_COL = { working: 0x5ee0be, idle: 0x3a5d54, alert: 0xe9bc75 };
+const BD_AISLE_Z = -.75, BD_LEFT_X = -7.4, BD_RIGHT_X = 5.8;
+
+function bdCandles(g, w, h, series, title, accent) {
+ g.fillStyle = '#05120f'; g.fillRect(0, 0, w, h);
+ if (!series || !series.bars || !series.bars.length) { g.fillStyle = '#89ada4'; g.font = `${h / 9 | 0}px Segoe UI`; g.fillText('Waiting for prices', 16, h / 2); return; }
+ const bars = series.bars, lo = Math.min(...bars.map(b => b[2])), hi = Math.max(...bars.map(b => b[1])), pad = h * .2, top = h * .18;
+ const y = v => top + (hi - v) / (hi - lo || 1) * (h - top - pad), bw = (w - 20) / bars.length;
+ g.strokeStyle = '#123129'; g.lineWidth = 1; for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, top + i * (h - top - pad) / 4); g.lineTo(w, top + i * (h - top - pad) / 4); g.stroke(); }
+ bars.forEach((b, i) => { const up = b[3] >= b[0], x = 10 + i * bw; g.strokeStyle = g.fillStyle = up ? '#5ee0be' : '#f28c99';
+  g.beginPath(); g.moveTo(x + bw / 2, y(b[1])); g.lineTo(x + bw / 2, y(b[2])); g.stroke();
+  g.fillRect(x + bw * .15, Math.min(y(b[0]), y(b[3])), bw * .7, Math.max(1, Math.abs(y(b[0]) - y(b[3])))); });
+ const last = bars[bars.length - 1][3], dg = last > 100 ? 2 : last > 10 ? 3 : 5;
+ g.fillStyle = accent || '#ccae76'; g.font = `600 ${h / 8 | 0}px Segoe UI`; g.fillText(title || series.symbol, 12, h / 8 + 6);
+ g.fillStyle = '#e8f5f2'; g.textAlign = 'right'; g.fillText(last.toFixed(dg), w - 12, h / 8 + 6); g.textAlign = 'left';
+ if (series.end) { g.fillStyle = '#89ada4'; g.font = `${h / 13 | 0}px Segoe UI`; g.fillText(`${series.tf} · ${new Date(series.end * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`, 12, h - 10); }
+}
+
+function bdLeaders(g, w, h) {
+ const top = ((bdData || {}).scanner || {}).top || [];
+ g.fillStyle = '#05120f'; g.fillRect(0, 0, w, h); g.fillStyle = '#ccae76'; g.font = '600 34px Segoe UI'; g.fillText('Live Test leaders', 24, 50);
+ g.font = '20px Segoe UI'; g.fillStyle = '#89ada4'; g.fillText('Best net R, at least 5 closed trades', 24, 80);
+ const max = Math.max(1, ...top.map(t => Math.abs(t.net_r)));
+ top.forEach((t, i) => { const y = 124 + i * 62;
+  g.fillStyle = '#e8f5f2'; g.font = '600 22px Segoe UI'; g.fillText(`${i + 1}. ${t.symbol}`, 24, y);
+  g.fillStyle = '#b9d4cc'; g.font = '18px Segoe UI'; g.fillText(t.label.slice(0, 34), 24, y + 24);
+  g.fillStyle = t.net_r >= 0 ? '#5ee0be' : '#f28c99'; g.fillRect(330, y - 18, 140 * Math.abs(t.net_r) / max, 18);
+  g.font = '600 22px Segoe UI'; g.fillText(bdR(t.net_r), 330, y + 26); g.fillStyle = '#89ada4'; g.font = '18px Segoe UI'; g.fillText(`${t.trades} trades, ${t.win}% win`, 410, y + 26); });
+ if (!top.length) { g.fillStyle = '#89ada4'; g.fillText('No agent with 5 closed trades yet', 24, 140); }
+}
+
+function bdBubble() {
+ const t = bdTexture(512, 128), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t.tex, depthWrite: false, depthTest: false }));
+ s.scale.set(2.4, .6, 1); s.visible = false; s.renderOrder = 10; s.userData.t = t;
+ s.userData.say = text => { const g = t.g; g.clearRect(0, 0, 512, 128); g.fillStyle = 'rgba(232,245,242,.95)';
+  g.beginPath(); g.moveTo(20, 8); g.lineTo(492, 8); g.quadraticCurveTo(504, 8, 504, 20); g.lineTo(504, 88); g.quadraticCurveTo(504, 100, 492, 100);
+  g.lineTo(80, 100); g.lineTo(56, 124); g.lineTo(60, 100); g.lineTo(20, 100); g.quadraticCurveTo(8, 100, 8, 88); g.lineTo(8, 20); g.quadraticCurveTo(8, 8, 20, 8); g.fill();
+  g.fillStyle = '#04251e'; g.font = '600 34px Segoe UI'; g.fillText(text.slice(0, 26), 26, 66); t.tex.needsUpdate = true; s.visible = true; };
+ return s;
+}
+
+function bdBuildBot(b) {
+ const S = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: .4, metalness: .35 }, o));
+ const body = S(b.color), dark = S(0x0e1a17, { roughness: .2, metalness: .6 }), joint = S(0x2c4a42);
+ const glow = new THREE.MeshStandardMaterial({ color: 0x5ee0be, emissive: 0x5ee0be, emissiveIntensity: 1.4 });
+ const root = new THREE.Group(), lift = b.standing ? .45 : 0;
+ const m = (geo, mat, x, y, z, parent = root) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+ const torso = new THREE.Group(); torso.position.y = .95 + lift; root.add(torso);
+ m(new THREE.CylinderGeometry(.3, .26, .5, 20), body, 0, 0, 0, torso);
+ m(new THREE.SphereGeometry(.3, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), body, 0, .25, 0, torso);
+ m(new THREE.SphereGeometry(.26, 20, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), joint, 0, -.25, 0, torso);
+ m(new THREE.BoxGeometry(.32, .16, .02), dark, 0, .05, .29, torso);   // chest panel
+ const strip = m(new THREE.BoxGeometry(.06, .3, .02), glow.clone(), 0, .02, -.29, torso);
+ const head = new THREE.Group(); head.position.y = .62; torso.add(head);
+ m(new THREE.CylinderGeometry(.06, .08, .12, 10), joint, 0, -.1, 0, head);
+ const skull = m(new THREE.SphereGeometry(.27, 24, 16), body, 0, .14, 0, head); skull.scale.set(1.05, .85, .95);
+ m(new THREE.BoxGeometry(.4, .14, .08), dark, 0, .15, .21, head);
+ const eyes = glow.clone(); for (const x of [-.09, .09]) m(new THREE.SphereGeometry(.035, 10, 8), eyes, x, .15, .255, head);
+ m(new THREE.CylinderGeometry(.012, .012, .2, 6), joint, 0, .42, 0, head);
+ const tip = m(new THREE.SphereGeometry(.04, 10, 8), glow.clone(), 0, .53, 0, head);
+ const arms = [];
+ for (const side of [-1, 1]) {
+  const sh = new THREE.Group(); sh.position.set(side * .36, .16, 0); torso.add(sh);
+  m(new THREE.SphereGeometry(.08, 12, 10), joint, 0, 0, 0, sh);
+  m(new THREE.CylinderGeometry(.05, .05, .3, 10), body, 0, -.15, 0, sh);
+  const el = new THREE.Group(); el.position.y = -.3; sh.add(el);
+  m(new THREE.SphereGeometry(.06, 10, 8), joint, 0, 0, 0, el);
+  const fa = m(new THREE.CylinderGeometry(.045, .04, .28, 10), body, 0, 0, .14, el); fa.rotation.x = Math.PI / 2;
+  const hand = m(new THREE.SphereGeometry(.055, 10, 8), dark, 0, 0, .3, el);
+  sh.rotation.x = b.standing ? .2 : -.5; arms.push({ sh, el, side, hand });
+ }
+ const legs = [];
+ for (const side of [-1, 1]) {
+  if (b.standing) {
+   const hip = new THREE.Group(); hip.position.set(side * .13, .9, 0); root.add(hip);
+   m(new THREE.CylinderGeometry(.07, .055, .85, 10), joint, 0, -.42, 0, hip); m(new THREE.BoxGeometry(.14, .07, .24), dark, 0, -.86, .05, hip);
+   legs.push(hip);
+  } else { const leg = m(new THREE.CylinderGeometry(.06, .05, .5, 10), joint, side * .13, .5, .18); leg.rotation.x = Math.PI / 2.4; }
+ }
+ if (!b.standing) {
+  const chair = new THREE.Group(); root.add(chair);
+  m(new THREE.BoxGeometry(.62, .08, .58), dark, 0, .62, 0, chair); m(new THREE.BoxGeometry(.62, .66, .07), dark, 0, .98, -.31, chair);
+  m(new THREE.CylinderGeometry(.04, .04, .55, 8), joint, 0, .33, 0, chair); m(new THREE.CylinderGeometry(.3, .3, .04, 5), joint, 0, .05, 0, chair);
+ }
+ const ring = new THREE.Mesh(new THREE.RingGeometry(.55, .62, 40), new THREE.MeshBasicMaterial({ color: 0xccae76, side: THREE.DoubleSide }));
+ ring.rotation.x = -Math.PI / 2; ring.position.y = .02; ring.visible = false; root.add(ring);
+ const label = bdLabel(b.name); label.position.y = 2.15 + lift; root.add(label);
+ const bubble = bdBubble(); bubble.position.set(.9, 2.65 + lift, 0); root.add(bubble);
+ root.traverse(o => { o.userData.bd = b.id; });
+ return { root, torso, head, arms, legs, eyes, tip, strip, ring, bubble, phase: Math.random() * 6, id: b.id, standing: !!b.standing };
+}
+
+function bdDesk(scene, b, x, z, charts, k) {
+ const wood = new THREE.MeshStandardMaterial({ color: 0x3b2f24, roughness: .55 }), frame = new THREE.MeshStandardMaterial({ color: 0x0b1512, roughness: .3, metalness: .5 });
+ const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+ const box = (w, h, d, mat, px, py, pz, ry = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); o.position.set(px, py, pz); o.rotation.y = ry; o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+ box(2.4, .07, 1, wood, 0, .8, -.8); box(2.4, .72, .04, wood, 0, .44, -1.28);
+ for (const sx of [-1.15, 1.15]) box(.06, .78, .95, frame, sx, .39, -.8);
+ const screens = [];
+ [[-.78, .38, 'chart'], [0, 0, 'own'], [.78, -.38, 'chart']].forEach(([sx, ry, kind], i) => {
+  const s = new THREE.Group(); s.position.set(sx, 1.3, -1.12 + Math.abs(sx) * .18); s.rotation.y = ry; g.add(s);
+  const fr = new THREE.Mesh(new THREE.BoxGeometry(.78, .48, .04), frame); fr.castShadow = true; s.add(fr);
+  const tx = bdTexture(256, 160), pl = new THREE.Mesh(new THREE.PlaneGeometry(.72, .43), new THREE.MeshBasicMaterial({ map: tx.tex })); pl.position.z = .022; s.add(pl);
+  const st = new THREE.Mesh(new THREE.BoxGeometry(.06, .3, .06), frame); st.position.y = -.36; s.add(st);
+  screens.push({ tx, kind, idx: k * 2 + i });
+ });
+ box(.7, .03, .22, frame, 0, .85, -.5); box(.12, .03, .16, frame, .5, .85, -.5);
+ const mug = new THREE.Mesh(new THREE.CylinderGeometry(.05, .045, .11, 12), new THREE.MeshStandardMaterial({ color: 0xccae76 })); mug.position.set(-.9, .89, -.55); g.add(mug);
+ const bot = bdBuildBot(b); bot.root.rotation.y = Math.PI; bot.base = Math.PI; g.add(bot.root);
+ return Object.assign(bot, { group: g, screens, world: new THREE.Vector3(x, 0, z), stand: new THREE.Vector3(x + 1.45, 0, z + .2) });
+}
+
+function bdPlant(scene, x, z, s = 1) {
+ const pot = new THREE.Mesh(new THREE.CylinderGeometry(.28 * s, .22 * s, .5 * s, 14), new THREE.MeshStandardMaterial({ color: 0x2b2f2c, roughness: .6 })); pot.position.set(x, .25 * s, z); pot.castShadow = true; scene.add(pot);
+ const leaf = new THREE.MeshStandardMaterial({ color: 0x2f7d4f, roughness: .8 });
+ for (let i = 0; i < 7; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(.26 * s, 10, 8), leaf); l.position.set(x + Math.cos(i) * .2 * s, (.7 + (i % 3) * .28) * s, z + Math.sin(i * 1.7) * .2 * s); l.scale.y = 1.4; l.castShadow = true; scene.add(l); }
+}
+
+function bdSkyline() {
+ const t = bdTexture(1024, 384), g = t.g, grad = g.createLinearGradient(0, 0, 0, 384);
+ grad.addColorStop(0, '#0a1a2c'); grad.addColorStop(1, '#25384a'); g.fillStyle = grad; g.fillRect(0, 0, 1024, 384);
+ let x = 0; while (x < 1024) { const w = 40 + Math.random() * 70, h = 120 + Math.random() * 220; g.fillStyle = '#0c1620'; g.fillRect(x, 384 - h, w, h);
+  g.fillStyle = 'rgba(233,188,117,.75)'; for (let wy = 384 - h + 10; wy < 380; wy += 16) for (let wx = x + 6; wx < x + w - 8; wx += 12) if (Math.random() > .55) g.fillRect(wx, wy, 5, 7);
+  x += w + 4; }
+ return t;
+}
+
+function bdTicker() {
+ const t = bdTexture(2048, 64); t.tex.wrapS = THREE.RepeatWrapping;
+ t.draw = () => { const g = t.g, charts = (bdData && bdData.charts) || []; g.fillStyle = '#04100d'; g.fillRect(0, 0, 2048, 64); g.font = '600 34px Segoe UI'; let x = 20;
+  const items = charts.map(c => { const b = c.bars, a = b[0][3], z = b[b.length - 1][3], ch = (z - a) / a * 100; return [c.symbol, z.toFixed(z > 100 ? 2 : z > 10 ? 3 : 5), ch]; });
+  for (let r = 0; r < 3 && items.length; r++) for (const [s, p, ch] of items) { g.fillStyle = '#ccae76'; g.fillText(s, x, 45); x += g.measureText(s).width + 12; g.fillStyle = '#e8f5f2'; g.fillText(p, x, 45); x += g.measureText(p).width + 12;
+   g.fillStyle = ch >= 0 ? '#5ee0be' : '#f28c99'; const c = `${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%`; g.fillText(c, x, 45); x += g.measureText(c).width + 48; }
+  t.tex.needsUpdate = true; };
+ return t;
+}
+
+// ---- walkers ----
+function bdRoute(from, to) {
+ const V = (x, z) => new THREE.Vector3(x, 0, z), side = x => x < 0 ? BD_LEFT_X : BD_RIGHT_X, p = [];
+ if (from.z > 2.6) p.push(V(side(from.x), from.z), V(side(from.x), BD_AISLE_Z)); else p.push(V(from.x, BD_AISLE_Z));
+ if (to.z > 2.6) p.push(V(side(to.x), BD_AISLE_Z), V(side(to.x), to.z)); else p.push(V(to.x, BD_AISLE_Z));
+ p.push(to.clone()); return p;
+}
+
+function bdWalkerStep(S, w, dt, t) {
+ const r = w.bot.root;
+ if (w.wait > 0) { w.wait -= dt; w.walking = false; return; }
+ if (!w.path.length) { if (w.onArrive) { const f = w.onArrive; w.onArrive = null; f(); } return; }
+ const goal = w.path[0], dx = goal.x - r.position.x, dz = goal.z - r.position.z, d = Math.hypot(dx, dz);
+ if (d < .05) { w.path.shift(); return; }
+ const step = Math.min(d, 1.35 * dt); r.position.x += dx / d * step; r.position.z += dz / d * step;
+ const want = Math.atan2(dx, dz); let diff = want - r.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff)); r.rotation.y += diff * Math.min(1, dt * 8);
+ w.walking = true;
+}
+
+function bdPlanLead(S) {
+ const w = S.lead, live = S.bots.filter(b => (S.states[b.id] || 'idle') !== 'idle');
+ const target = live.length ? live[w.next++ % live.length] : S.bots[w.next++ % S.bots.length];
+ w.path = bdRoute(w.bot.root.position, target.stand);
+ w.onArrive = () => { w.talk = { with: target, t: 0 }; };
+}
+
+function bdPlanRunner(S) {
+ const w = S.runner, stops = BD_TICKET_PATH.map(id => S.bots.find(b => b.id === id));
+ const go = i => { if (i >= stops.length) { w.carry = false; w.path = bdRoute(w.bot.root.position, S.coffee); w.onArrive = () => { w.busy = false; }; return; }
+  w.path = bdRoute(w.bot.root.position, stops[i].stand); w.onArrive = () => { w.handoff = { with: stops[i], t: 0 }; w.wait = 1.4; S.passing = stops[i].id; setTimeout(() => go(i + 1), 1400); }; };
+ w.busy = true; w.carry = true; go(0);
+}
+
+function bdSendTicket() { if (bdScene && !BD_REDUCED && !bdScene.runner.busy) bdPlanRunner(bdScene); }
+
+// ---- scene ----
+async function bdEnsureScene() {
+ if (bdScene) return;
+ await bdLoadThree();
+ const canvas = $('bd-gl'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+ renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+ const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b1b17);
+ const camera = new THREE.PerspectiveCamera(46, 16 / 10, .1, 80);
+ scene.add(new THREE.HemisphereLight(0xe6f2ee, 0x1a2420, .75));
+ const sun = new THREE.DirectionalLight(0xfff0d8, .7); sun.position.set(6, 12, 8); sun.castShadow = true;
+ sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 10, bottom: -10 }); scene.add(sun);
+ const tvGlow = new THREE.PointLight(0x5ee0be, .5, 12); tvGlow.position.set(-2, 3, -4.5); scene.add(tvGlow);
+ const charts = (bdData && bdData.charts) || [];
+ // floor: carpet with a lighter walkway
+ const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), new THREE.MeshStandardMaterial({ color: 0x27322f, roughness: .95 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+ const walk = new THREE.Mesh(new THREE.PlaneGeometry(16, 1.1), new THREE.MeshStandardMaterial({ color: 0x3a4743, roughness: .9 })); walk.rotation.x = -Math.PI / 2; walk.position.set(0, .004, BD_AISLE_Z); walk.receiveShadow = true; scene.add(walk);
+ const wallM = new THREE.MeshStandardMaterial({ color: 0x223a33, roughness: .9 });
+ const back = new THREE.Mesh(new THREE.PlaneGeometry(18, 5), wallM); back.position.set(0, 2.5, -6); back.receiveShadow = true; scene.add(back);
+ const left = new THREE.Mesh(new THREE.PlaneGeometry(12, 5), wallM); left.rotation.y = Math.PI / 2; left.position.set(-9, 2.5, 0); scene.add(left);
+ const right = new THREE.Mesh(new THREE.PlaneGeometry(12, 5), wallM); right.rotation.y = -Math.PI / 2; right.position.set(9, 2.5, 0); scene.add(right);
+ // window wall with the city at night
+ const sky = bdSkyline(), glassFrame = new THREE.MeshStandardMaterial({ color: 0x0b1512, metalness: .6, roughness: .3 });
+ const win = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.2), new THREE.MeshBasicMaterial({ map: sky.tex })); win.rotation.y = -Math.PI / 2; win.position.set(8.97, 2.35, -.8); scene.add(win);
+ for (let i = 0; i <= 5; i++) { const mul = new THREE.Mesh(new THREE.BoxGeometry(.08, 3.3, .08), glassFrame); mul.position.set(8.92, 2.35, -5.3 + i * 1.8); scene.add(mul); }
+ // TV wall: six live charts, the leaders board and a ticker tape
+ const tvs = [], frame = new THREE.MeshStandardMaterial({ color: 0x050a09, metalness: .5, roughness: .3 });
+ for (let i = 0; i < 6; i++) {
+  const col = i % 3, row = Math.floor(i / 3), x = -7.3 + col * 2.35, y = 3.25 - row * 1.4;
+  const f = new THREE.Mesh(new THREE.BoxGeometry(2.25, 1.32, .08), frame); f.position.set(x, y, -5.94); scene.add(f);
+  const tx = bdTexture(512, 300), pl = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 1.22), new THREE.MeshBasicMaterial({ map: tx.tex })); pl.position.set(x, y, -5.89); scene.add(pl);
+  tvs.push({ tx, i });
+ }
+ const lf = new THREE.Mesh(new THREE.BoxGeometry(3.7, 2.75, .08), frame); lf.position.set(.9, 2.55, -5.94); scene.add(lf);
+ const lead = bdTexture(600, 440), lp = new THREE.Mesh(new THREE.PlaneGeometry(3.58, 2.62), new THREE.MeshBasicMaterial({ map: lead.tex })); lp.position.set(.9, 2.55, -5.89); scene.add(lp);
+ const ticker = bdTicker(), tk = new THREE.Mesh(new THREE.PlaneGeometry(17.6, .36), new THREE.MeshBasicMaterial({ map: ticker.tex })); tk.position.set(0, 4.45, -5.93); scene.add(tk);
+ ticker.tex.repeat.set(.45, 1);
+ // ceiling light panels (seen as glowing strips)
+ for (const x of [-5, 3]) { const lamp = new THREE.PointLight(0xffe2b0, .35, 9); lamp.position.set(x, 4.2, 0); scene.add(lamp); }
+ // server rack corner for Quant, coffee bar, door and gate, plants
+ const rackM = new THREE.MeshStandardMaterial({ color: 0x0b1512, metalness: .6, roughness: .3 }), leds = [];
+ for (const rx of [6.4, 7.5]) { const r = new THREE.Mesh(new THREE.BoxGeometry(1, 2.4, .9), rackM); r.position.set(rx, 1.2, -5.3); r.castShadow = true; scene.add(r);
+  for (let i = 0; i < 8; i++) { const l = new THREE.Mesh(new THREE.BoxGeometry(.1, .05, .02), new THREE.MeshBasicMaterial({ color: i % 3 ? 0x5ee0be : 0xe9bc75 })); l.position.set(rx - .25 + (i % 2) * .3, .5 + Math.floor(i / 2) * .45, -4.84); scene.add(l); leds.push(l); } }
+ const bar = new THREE.Mesh(new THREE.BoxGeometry(2.2, .95, .7), new THREE.MeshStandardMaterial({ color: 0x3b2f24, roughness: .5 })); bar.position.set(7.4, .48, 4.2); bar.castShadow = true; scene.add(bar);
+ const machine = new THREE.Mesh(new THREE.BoxGeometry(.4, .5, .35), rackM); machine.position.set(7.9, 1.2, 4.2); scene.add(machine);
+ const door = new THREE.Mesh(new THREE.BoxGeometry(.1, 2.6, 1.4), new THREE.MeshStandardMaterial({ color: 0x4a3826 })); door.position.set(-8.94, 1.3, 3.9); scene.add(door);
+ const gatePivot = new THREE.Group(); gatePivot.position.set(-7.9, .95, 2.9); scene.add(gatePivot);
+ const gbar = new THREE.Mesh(new THREE.BoxGeometry(1.5, .08, .08), new THREE.MeshStandardMaterial({ color: 0xccae76, metalness: .5, roughness: .3 })); gbar.position.x = .75; gbar.castShadow = true; gatePivot.add(gbar);
+ const post = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .95, 12), rackM); post.position.set(-7.9, .47, 2.9); scene.add(post);
+ for (const [px, pz, s] of [[-8.3, -5.3, 1.2], [8.2, 2.6, 1.1], [-8.3, 1.2, .9], [5.4, -5.3, .9], [4.6, 4.6, 1]]) bdPlant(scene, px, pz, s);
+ // desks and bots
+ const place = { scout: [-5, -2.4], scanner: [-1, -2.4], grader: [3, -2.4], trader: [-5, 1.9], risk: [-1, 1.9], reviewer: [3, 1.9] };
+ const defs = bdBots(), bots = [];
+ defs.forEach((b, k) => {
+  if (place[b.id]) { bots.push(bdDesk(scene, b, ...place[b.id], charts, k)); return; }
+  const bot = bdBuildBot(b); scene.add(bot.root);
+  if (b.id === 'quant') { bot.root.position.set(6.95, 0, -4.2); bot.root.rotation.y = Math.PI; bot.base = Math.PI; bot.stand = new THREE.Vector3(6.95, 0, -3.1); }
+  else { bot.root.position.set(-7.6, 0, 3.6); bot.root.rotation.y = Math.PI / 2; bot.base = Math.PI / 2; bot.stand = new THREE.Vector3(-6.6, 0, 3.6); }
+  bot.world = bot.root.position.clone(); bots.push(bot);
+ });
+ const mkWalker = (name, color, x, z) => { const bot = bdBuildBot({ id: 'walker-' + name, name, color, standing: true }); bot.root.position.set(x, 0, z); scene.add(bot.root); return { bot, path: [], wait: 0, next: 0 }; };
+ const leadW = mkWalker('Desk Lead', 0xe8f5f2, 0, BD_AISLE_Z), runner = mkWalker('Runner', 0xccae76, 6.6, 3.3);
+ const ticket = new THREE.Mesh(new THREE.BoxGeometry(.26, .02, .18), new THREE.MeshStandardMaterial({ color: 0xccae76, emissive: 0xccae76, emissiveIntensity: .9 })); ticket.visible = false; scene.add(ticket);
+ const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+ canvas.addEventListener('click', e => {
+  const r = canvas.getBoundingClientRect(); ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ptr, camera); const hit = ray.intersectObjects(scene.children, true).find(h => h.object.userData.bd && !String(h.object.userData.bd).startsWith('walker'));
+  if (hit) bdSelect(hit.object.userData.bd);
+ });
+ bdScene = { renderer, scene, camera, bots, tvs, ticker, leds, gatePivot, ticket, lead: leadW, leadBoard: lead, runner, coffee: new THREE.Vector3(6.6, 0, 3.3), t0: performance.now(), last: performance.now(), states: {}, defs };
+ const resize = () => { const w = canvas.parentElement.clientWidth, h = Math.round(w * .62); renderer.setSize(w, h, false); canvas.style.height = h + 'px'; camera.aspect = w / h; camera.updateProjectionMatrix(); };
+ new ResizeObserver(resize).observe(canvas.parentElement); resize();
+ if (!BD_REDUCED) setInterval(() => { if (bdVisible()) bdSendTicket(); }, 14000);
+ requestAnimationFrame(bdFrame);
+}
+
+function bdVisible() { const p = $('panel-botdesk'); return p && !p.hidden && !document.hidden; }
+
+function bdApplyStates() {
+ const S = bdScene; if (!S) return;
+ S.defs = bdBots();
+ for (const b of S.defs) {
+  S.states[b.id] = b.state;
+  const bot = S.bots.find(x => x.id === b.id); if (!bot) continue;
+  bot.say = b.say;
+  for (const m of [bot.eyes, bot.tip.material, bot.strip.material]) { m.color.setHex(BD_COL[b.state]); m.emissive.setHex(BD_COL[b.state]); }
+ }
+ const charts = (bdData && bdData.charts) || [], names = ['XAUUSD', 'BTCUSD', 'ETHUSD', 'XAGUSD', 'EURUSD', 'GBPUSD'];
+ for (const tv of S.tvs) { const series = charts.find(c => c.symbol === names[tv.i]) || charts[tv.i]; bdCandles(tv.tx.g, 512, 300, series, null); tv.tx.tex.needsUpdate = true; }
+ for (const b of S.bots) for (const sc of b.screens || []) if (sc.kind === 'chart') { bdCandles(sc.tx.g, 256, 160, charts[sc.idx % Math.max(1, charts.length)], null); sc.tx.tex.needsUpdate = true; }
+ bdLeaders(S.leadBoard.g, 600, 440); S.leadBoard.tex.needsUpdate = true; S.ticker.draw();
+ if (BD_REDUCED) bdFrame(performance.now(), true);
+}
+
+function bdPose(b, st, t, mo, talking) {
+ const p = b.phase;
+ if (talking) {
+  for (const a of b.arms) { a.sh.rotation.x = -.6 + Math.sin(t * 3 + a.side) * .25 * mo; a.el.rotation.x = -.7 + Math.sin(t * 4 + a.side * 2) * .3 * mo; a.sh.rotation.z = a.side * .15; }
+  b.head.rotation.x = Math.sin(t * 5) * .06 * mo; b.tip.visible = true; return;
+ }
+ for (const a of b.arms) a.sh.rotation.z = 0;
+ if (st === 'working') {
+  for (const a of b.arms) { a.sh.rotation.x = (b.standing ? .1 : -.55) + Math.sin(t * 2 + p) * .05 * mo; a.el.rotation.x = (b.standing ? -.9 : -.95) + Math.sin(t * 16 + p + a.side) * .14 * mo; }
+  b.head.rotation.x = .18 + Math.sin(t * 3 + p) * .04 * mo; b.head.rotation.y = Math.sin(t * .5 + p) > .92 ? .7 * mo : 0; b.tip.visible = true;
+ } else if (st === 'alert') {
+  for (const a of b.arms) { a.sh.rotation.x = -.2; a.el.rotation.x = -.4; }
+  b.head.rotation.y = Math.sin(t * 2.2 + p) * .8 * mo; b.head.rotation.x = 0; b.tip.visible = mo ? Math.sin(t * 8) > 0 : true;
+ } else {
+  for (const a of b.arms) { a.sh.rotation.x = .05; a.el.rotation.x = -.25; }
+  b.head.rotation.x = .05; b.head.rotation.y = Math.sin(t * .3 + p) * .25 * mo; b.tip.visible = true;
+ }
+}
+
+function bdWalkPose(w, t) {
+ const b = w.bot, s = w.walking ? Math.sin(t * 7) : 0;
+ b.legs.forEach((leg, i) => { leg.rotation.x = s * .5 * (i ? -1 : 1); });
+ b.arms.forEach((a, i) => { a.sh.rotation.x = w.carry && i ? -1.1 : s * .45 * (i ? 1 : -1); a.el.rotation.x = w.carry && i ? -.6 : -.2; a.sh.rotation.z = 0; });
+ b.torso.position.y = .95 + .45 + Math.abs(s) * .03; b.head.rotation.y = 0; b.head.rotation.x = 0;
+}
+
+function bdFrame(now, once) {
+ const S = bdScene; if (!S) return;
+ if (!once) requestAnimationFrame(bdFrame);
+ if (!once && !bdVisible()) { S.last = now; return; }
+ const t = (now - S.t0) / 1000, dt = Math.min(.1, Math.max(0, (now - S.last) / 1000)), mo = BD_REDUCED ? 0 : 1; S.last = now;
+ const sway = Math.sin(t * .07) * .22 * mo;
+ S.camera.position.set(Math.sin(sway) * 11, 6.3, 2.6 + Math.cos(sway) * 8.4); S.camera.lookAt(0, 1.5, -1.8);
+ // walkers
+ const L = S.lead, R = S.runner;
+ if (mo) {
+  if (!L.path.length && !L.talk && !L.onArrive && L.wait <= 0) bdPlanLead(S);
+  bdWalkerStep(S, L, dt, t); bdWalkerStep(S, R, dt, t);
+  if (L.talk) {
+   const T = L.talk; T.t += dt;
+   const face = T.with.world, r = L.bot.root; let df = Math.atan2(face.x - r.position.x, face.z - r.position.z) - r.rotation.y; r.rotation.y += Math.atan2(Math.sin(df), Math.cos(df)) * .1;
+   if (T.t < .1) { L.bot.bubble.userData.say('Status?'); }
+   if (T.t > 1.6 && !T.answered) { T.answered = true; L.bot.bubble.visible = false; T.with.bubble.userData.say(T.with.say || 'All good'); }
+   if (T.t > 5.2) { T.with.bubble.visible = false; L.talk = null; L.wait = .6; }
+  }
+ }
+ const talkingTo = L.talk && L.talk.with, handTo = R.handoff && R.wait > 0 ? R.handoff.with : null;
+ for (const b of S.bots) {
+  const st = S.states[b.id] || 'idle', talking = b === talkingTo && L.talk.answered, near = b === talkingTo || b === handTo;
+  bdPose(b, st, t, mo, talking);
+  // swivel toward a visitor, then back to the desk
+  const vis = b === talkingTo ? L.bot.root.position : b === handTo ? R.bot.root.position : null;
+  const want = vis ? Math.atan2(vis.x - b.world.x, vis.z - b.world.z) : b.base;
+  let diff = want - b.root.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff)); b.root.rotation.y += diff * Math.min(1, dt * 4) * (near || Math.abs(diff) > .01 ? 1 : 0);
+  b.torso.scale.y = 1 + Math.sin(t * 1.6 + b.phase) * .012 * mo;
+  if (b.screens && (once || Math.floor(t * 8) !== b.lastDraw)) {
+   b.lastDraw = Math.floor(t * 8);
+   const own = b.screens.find(s => s.kind === 'own'), draw = BD_SCREENS[b.id];
+   if (own && draw) { draw(own.tx.g, 256, 160, t * mo, st !== 'idle'); own.tx.tex.needsUpdate = true; }
+  }
+ }
+ bdWalkPose(L, t * mo); bdWalkPose(R, t * mo);
+ if (R.carry) { R.bot.arms[1].hand.getWorldPosition(S.ticket.position); S.ticket.position.y += .12; S.ticket.rotation.y = t * 3; S.ticket.visible = true; } else S.ticket.visible = false;
+ const gateOpen = R.carry && R.handoff && R.handoff.with.id === 'gate' && R.wait > 0;
+ S.gatePivot.rotation.z += ((gateOpen ? 1.2 : 0) - S.gatePivot.rotation.z) * .08;
+ S.ticker.tex.offset.x = (t * .02 * mo) % 1;
+ S.leds.forEach((l, i) => { l.visible = !mo || Math.sin(t * (3 + i * .7) + i) > -.3; });
+ S.renderer.render(S.scene, S.camera);
+}

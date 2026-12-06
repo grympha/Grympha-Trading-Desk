@@ -25,6 +25,7 @@ TAB_GETS = {
     'lab': ('/api/replay', '/api/ai-shadow'),
     'scout': ('/api/market-scout',),
     'home': ('/home', '/api/home'),
+    'botdesk': ('/api/bot-desk',),
 }
 ADMIN_GETS = frozenset({'/api/settings-advice', '/api/users', '/api/users-licence'})
 

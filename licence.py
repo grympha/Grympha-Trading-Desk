@@ -45,11 +45,12 @@ LOCAL_FILE = ROOT / 'licence_local.json'
 LICENCE_GLOB = 'grympha_licence*.json'
 
 ALL_TABS = ('overview', 'positions', 'ledger', 'trades', 'history', 'review', 'lab', 'livetest',
-            'scout', 'quant', 'monitor', 'settings', 'home')
+            'scout', 'quant', 'botdesk', 'monitor', 'settings', 'home')
 TAB_NAMES = {'overview': 'Overview', 'positions': 'Positions', 'ledger': 'Execution Ledger',
              'trades': 'Trading History', 'history': 'Signal Journal', 'review': 'Trade Review',
              'lab': 'Research Lab', 'livetest': 'Live Test', 'scout': 'Market Scout', 'quant': 'Quant Agent',
-             'monitor': 'System Health', 'settings': 'Settings', 'home': 'Home (command center)'}
+             'botdesk': 'Bot Desk', 'monitor': 'System Health', 'settings': 'Settings',
+             'home': 'Home (command center)'}
 DEFAULT_TABS = ('overview', 'positions', 'ledger', 'trades', 'review', 'scout', 'monitor', 'settings')
 DEFAULT_DAYS = 30
 LIVE_STRATEGIES = ('BBMA', 'CONFLUENCE', 'ORB')
