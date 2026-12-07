@@ -860,9 +860,10 @@ def compute_stats(trades: list[dict]) -> dict:
     wins = sum(1 for t in valid if (t.get('pnl_r') or 0) > 0)
     affected = sum(1 for t in trades if t.get('data_quality_status') != VALID)
     net_r = sum((t.get('pnl_r') or 0) for t in valid)
+    capped = sum(max(-5, min(5, t.get('pnl_r') or 0)) for t in valid)   # +-5R cap, as in the Grade check: one huge result cannot make the best agent
     return dict(total_trades=len(trades), valid_trades=len(valid), wins=wins,
                 losses=len(valid) - wins, win_rate=(wins / len(valid)) if valid else None,
-                net_r=round(net_r, 4), affected_by_data=affected)
+                net_r=round(net_r, 4), net_r_capped=round(capped, 4), affected_by_data=affected)
 
 
 # --------------------------------------------------------------------------- live agent instance

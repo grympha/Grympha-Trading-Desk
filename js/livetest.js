@@ -34,15 +34,17 @@ function ltBulk(action) {
 
 // v1.59 readable names and MT5 time for the Live Test tables
 const ltMt5 = e => e == null ? '—' : mt5Time(e);
-const ltCode = v => { v = String(v ?? ''); return !v ? '—' : v.length <= 3 ? v : v.replaceAll('_', ' ').toLowerCase().replace(/^./, c => c.toUpperCase()); };
+const ltCode = v => { v = String(v ?? ''); return !v ? '—' : v.length <= 3 ? v : v.replaceAll('_', ' ').toLowerCase().replace(/(\d+)pct/g, '$1%').replace(/^./, c => c.toUpperCase()); };
 const ltAge = sec => { const m = Math.round((sec || 0) / 60), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`; };
 const ltDg = v => v == null ? 2 : Math.abs(v) < 20 ? 5 : Math.abs(v) < 1000 ? 3 : 2; // same digits as saPx
-let ltNames = {};
+let ltNames = {}, ltLabels = {};
+const ltAgent = x => ltLabels[x.agent_id] || ltName(x.strategy_id);
 function ltNameMap(agents) {
  const m = {}; for (const a of agents) { const n = String(a.label || '').split(/ \(| · /)[0].trim(); if (n && !m[a.strategy_id]) m[a.strategy_id] = n; }
  const seen = {}; for (const n of Object.values(m)) seen[n] = (seen[n] || 0) + 1;
  for (const [k, n] of Object.entries(m)) if (seen[n] > 1) m[k] = n + ' · ' + k.split('_').pop().toLowerCase();
  ltNames = m;
+ ltLabels = Object.fromEntries(agents.map(a => [a.id, a.label]).filter(([, l]) => l));
 }
 const ltName = id => ltNames[id] || ltCode(id);
 function ltRows() { return (liveTestData && liveTestData.recent_trades) || []; }
@@ -90,11 +92,12 @@ function renderLiveTest() {
  const maxR = Math.max(1, ...agents.map(a => Math.abs(nr(a))));
  // Best candidate = highest-win-rate agent that has at least one closed trade.
  if ($('lt-best')) {
-  const best = agents.find(a => vt(a) > 0 && (a.stats || {}).win_rate != null);
+  const cn = a => (a.stats || {}).net_r_capped ?? nr(a);   // one huge trade cannot make the best agent
+  const best = agents.filter(a => vt(a) > 0 && (a.stats || {}).win_rate != null).sort((a, b) => cn(b) - cn(a))[0];
   if (best) {
-   const s = best.stats, net = nr(best);
+   const s = best.stats, net = nr(best), c = cn(best), sg = v => (v >= 0 ? '+' : '') + v.toFixed(1) + 'R';
    $('lt-best').textContent = `Best: ${best.label || best.strategy_id} · ${best.symbol} — `
-    + `${(100 * s.win_rate).toFixed(1)}% win · ${net >= 0 ? '+' : ''}${net.toFixed(1)}R · ${vt(best)} trade${vt(best) === 1 ? '' : 's'}`;
+    + `${sg(c)} with each trade capped at ±5R (net ${sg(net)}) · ${(100 * s.win_rate).toFixed(1)}% win · ${vt(best)} trade${vt(best) === 1 ? '' : 's'}`;
   } else {
    $('lt-best').textContent = 'No candidate yet — no closed trades.';
   }
@@ -147,7 +150,7 @@ function renderLiveTest() {
  // signal log: setups that never became a position (skipped / NO_FILL / cancelled)
  paginate('lt-signals', 'lt-signals-pager', r.recent_signals || [], s => {
   const sell = s.side === 'SELL';
-  return `<tr><td class="nowrap">${esc(ltMt5(s.epoch))}</td><td>${esc(ltName(s.strategy_id))}</td><td><b>${esc(s.symbol || '—')}</b></td>`
+  return `<tr><td class="nowrap">${esc(ltMt5(s.epoch))}</td><td>${esc(ltAgent(s))}</td><td><b>${esc(s.symbol || '—')}</b></td>`
    + `<td class="${s.side ? (sell ? 'sell' : 'buy') : ''}">${esc(s.side || '—')}</td><td>${esc(ltCode(s.event))}</td>`
    + `<td>${esc(s.reason ? ltCode(s.reason) : s.detail || '—')}</td><td>${saPx(s.h4_target_price)}</td></tr>`;
  }, { pageSize: 10, colspan: 7, empty: 'No signal-log entries yet.' });
@@ -157,7 +160,7 @@ function renderLiveTest() {
  ltFillSelect('lt-filter-reason', [...new Set(ltRows().map(t => t.exit_reason).filter(Boolean))]);
  paginate('lt-trades', 'lt-trades-pager', ltFiltered(), t => {
   const buy = t.side === 'BUY', r2 = t.pnl_r;
-  return `<tr data-lt-trade="${esc(t.trade_id)}"><td class="nowrap">${esc(ltMt5(t.exit_time))}</td><td>${esc(ltName(t.strategy_id))}</td><td><b>${esc(t.symbol)}</b></td>`
+  return `<tr data-lt-trade="${esc(t.trade_id)}"><td class="nowrap">${esc(ltMt5(t.exit_time))}</td><td>${esc(ltAgent(t))}</td><td><b>${esc(t.symbol)}</b></td>`
    + `<td class="${buy ? 'buy' : 'sell'}">${esc(t.side)}</td><td>${saPx(t.entry_price)}</td><td>${saPx(t.exit_price)}</td>`
    + `<td>${esc(ltCode(t.exit_reason))}</td><td class="${(t.price_pnl || 0) >= 0 ? 'buy' : 'sell'}">${fmt(t.price_pnl, ltDg(t.entry_price))}</td>`
    + `<td>${r2 == null ? '—' : fmt(r2, 2) + 'R'}</td><td>${esc(ltCode(t.data_quality_status || 'OK'))}</td></tr>`;

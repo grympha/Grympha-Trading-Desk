@@ -284,6 +284,11 @@ class Simulation(unittest.TestCase):
         self.assertEqual(stats['valid_trades'], 0)
         self.assertEqual(stats['affected_by_data'], 1)
 
+    def test_capped_net_limits_each_result_to_5r(self):
+        s = compute_stats([dict(pnl_r=r, data_quality_status=VALID) for r in (45.0, -1.0, -7.0)])
+        self.assertEqual(s['net_r'], 37.0)
+        self.assertEqual(s['net_r_capped'], -1.0)   # 5 - 1 - 5
+
     def test_csv_rows_stable_fields_and_iso_utc(self):
         eng, _ = self._engine()
         now, hour = in_session_now()
