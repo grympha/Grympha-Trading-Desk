@@ -1,7 +1,7 @@
 // Run: node test_overview_levels.cjs. Offline regression for Overview overlays.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=require('./dashboard_source.cjs');
-const context={esc:v=>String(v??''),date:()=>''};vm.createContext(context);
+const context={esc:v=>String(v??''),date:()=>'',mt5Time:()=>'',tzTag:()=>'MT5',axisLabel:()=>'',clockTime:()=>''};vm.createContext(context);
 vm.runInContext(source.slice(source.indexOf('function overviewLevels('),source.indexOf('function chart(){')),context);
 vm.runInContext(source.slice(source.indexOf('function levelChart('),source.indexOf('function tradeDetails(')),context);
 const signal=(extra={})=>({strategy:'BBMA',symbol:'AUDUSD',key:'setup1',created:100,lifecycle:'PENDING',actionable:true,entry:1.1,stop_loss:1.09,tp1:1.11,tp2:1.12,...extra});

@@ -35,7 +35,7 @@ function chart(){
  $('chart-tf').classList.toggle('hidden',tfs.length<2);
  $('chart-bands').setAttribute('aria-pressed',String(showBands));
  const hasLevels=Object.keys(levels).length>0;
- $('chart-footer').textContent=(x?`MT5 candles · ${mt5Time(x.updated_epoch)} MT5${!x.fresh?' · STALE':''}`:'Waiting for MT5 candles')+(tfs.length<2&&x?' · Restart the bot to load H1 / M15 / M5 switching':'')+(hasLevels?'':agent?' · No live trade for this agent right now':' · No active entry — waiting for a new entry')+(typeof autoPairNote==='function'?autoPairNote():'');
+ $('chart-footer').textContent=(x?`MT5 candles · ${mt5Time(x.updated_epoch)} ${tzTag()}${!x.fresh?' · STALE':''}`:'Waiting for MT5 candles')+(tfs.length<2&&x?' · Restart the bot to load H1 / M15 / M5 switching':'')+(hasLevels?'':agent?' · No live trade for this agent right now':' · No active entry — waiting for a new entry')+(typeof autoPairNote==='function'?autoPairNote():'');
  setHTML('chart',candleChart(frames[tf]||[],levels,selected,{width:$('chart').clientWidth-24,digits:x?.quote?.digits,bid:x?.fresh&&x.health==='OK'?x.quote?.bid:null,tf,bands:showBands,levelName:agent||view==='BBMA'?'Entry':'Ref'}));
 }
 // ---- v1.15 candlestick chart (self-contained SVG: works offline and under the dashboard CSP) ----
@@ -65,7 +65,7 @@ function candleChart(all,d,symbol,o={}){
  const gs=niceStep(hi-lo,6);for(let v=Math.ceil(lo/gs)*gs;v<=hi;v+=gs){svg+=`<line x1="${L}" x2="${L+pw}" y1="${p(y(v))}" y2="${p(y(v))}" stroke="#1c3a33"/><text x="${L+pw+6}" y="${p(y(v)+4)}" fill="#6f9a8f" font-size="11">${price(v)}</text>`;}
  // time axis
  const every=Math.max(1,Math.round(bars.length/(narrow?4:7))),daily=['H4','D1'].includes(o.tf);
- bars.forEach((b,i)=>{if(i%every)return;const t=new Date((b.time+(data?.meta?.tick_offset??2)*3600)*1000);const label=daily||t.getUTCHours()===0&&t.getUTCMinutes()===0?t.toLocaleDateString(undefined,{day:'numeric',month:'short',timeZone:'UTC'}):t.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'UTC'});svg+=`<line x1="${p(cx(i))}" x2="${p(cx(i))}" y1="${T}" y2="${T+ph}" stroke="#162f29"/><text x="${p(Math.max(L+24,Math.min(L+pw-24,cx(i))))}" y="${H-9}" fill="#6f9a8f" font-size="11" text-anchor="middle">${esc(label)}</text>`;});
+ bars.forEach((b,i)=>{if(i%every)return;const hm=axisLabel(b.time,false),label=daily||hm==='00:00'?axisLabel(b.time,true):hm;svg+=`<line x1="${p(cx(i))}" x2="${p(cx(i))}" y1="${T}" y2="${T+ph}" stroke="#162f29"/><text x="${p(Math.max(L+24,Math.min(L+pw-24,cx(i))))}" y="${H-9}" fill="#6f9a8f" font-size="11" text-anchor="middle">${esc(label)}</text>`;});
  // Bollinger Bands
  if(o.bands){
   const path=k=>{let s='',open=false;bars.forEach((b,i)=>{if(fin(b[k])){s+=(open?'L':'M')+p(cx(i))+' '+p(y(b[k]));open=true;}else open=false;});return s;};
@@ -95,7 +95,7 @@ function chartHover(e){
  const b=g.bars[i],v=g.hi-(vy-g.T)/g.ph*(g.hi-g.lo),chg=b.open?(b.close-b.open)/b.open*100:0;
  $('cross-x').setAttribute('x1',g.cx(i));$('cross-x').setAttribute('x2',g.cx(i));$('cross-y').setAttribute('y1',vy);$('cross-y').setAttribute('y2',vy);
  $('cross-tag').setAttribute('y',vy-8);$('cross-price').setAttribute('y',vy+4);$('cross-price').textContent=fmt(v,g.dg);cross.setAttribute('visibility','visible');
- tip.innerHTML=`<b>${esc(new Date(b.time*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}))}</b><span>O ${fmt(b.open,g.dg)}</span><span>H ${fmt(b.high,g.dg)}</span><span>L ${fmt(b.low,g.dg)}</span><span>C ${fmt(b.close,g.dg)}</span><span class="${chg>=0?'buy':'sell'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span>${Number.isFinite(b.mid)&&showBands?`<span class="muted">BB ${fmt(b.upper,g.dg)} / ${fmt(b.mid,g.dg)} / ${fmt(b.lower,g.dg)}</span>`:''}`;
+ tip.innerHTML=`<b>${esc(clockTime(b.time).slice(0,11))}</b><span>O ${fmt(b.open,g.dg)}</span><span>H ${fmt(b.high,g.dg)}</span><span>L ${fmt(b.low,g.dg)}</span><span>C ${fmt(b.close,g.dg)}</span><span class="${chg>=0?'buy':'sell'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span>${Number.isFinite(b.mid)&&showBands?`<span class="muted">BB ${fmt(b.upper,g.dg)} / ${fmt(b.mid,g.dg)} / ${fmt(b.lower,g.dg)}</span>`:''}`;
  tip.classList.remove('hidden');
  const box=$('chart').getBoundingClientRect(),px=e.clientX-box.left,left=px>box.width/2?px-tip.offsetWidth-14:px+14;
  tip.style.left=Math.max(4,left)+'px';tip.style.top=Math.max(4,e.clientY-box.top-tip.offsetHeight-10)+'px';
@@ -125,7 +125,7 @@ function levelChart(bars,d,symbol){
  const levels=[['Plan',d.reference],['Fill',d.actual_entry],['SL',d.actual_sl??d.sl],['TP1',d.tp1],['TP2',d.actual_tp??d.tp2]].filter(([k,v])=>Number.isFinite(v)&&v>0);
  let lo=Math.min(...bars.map(b=>b.low),...levels.map(v=>v[1])),hi=Math.max(...bars.map(b=>b.high),...levels.map(v=>v[1]));const pad=(hi-lo||1)*.08;lo-=pad;hi+=pad;
  const W=850,H=310,y=v=>20+(hi-v)/(hi-lo)*250,xx=i=>12+(i+.5)*720/bars.length;
- let svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(symbol)} MT5 candles and trade levels"><rect width="850" height="310" fill="#102a24"/>`;
+ let svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(symbol)} ${tzTag()} candles and trade levels"><rect width="850" height="310" fill="#102a24"/>`;
  bars.forEach((b,i)=>{const color=b.close>=b.open?'#5ee0be':'#e08797';svg+=`<line x1="${xx(i)}" x2="${xx(i)}" y1="${y(b.high)}" y2="${y(b.low)}" stroke="${color}"/><rect x="${xx(i)-2}" y="${y(Math.max(b.open,b.close))}" width="4" height="${Math.max(1,Math.abs(y(b.open)-y(b.close)))}" fill="${color}"/>`;});
  levels.forEach(([k,v],i)=>{const c=k==='SL'?'#e08797':k.startsWith('TP')?'#5ee0be':k==='Fill'?'#71b9ff':'#e9bc75';svg+=`<line x1="12" x2="740" y1="${y(v)}" y2="${y(v)}" stroke="${c}" stroke-dasharray="5 4"/><text x="746" y="${y(v)+4}" fill="${c}" font-size="11">${esc(k)} ${Number(v).toPrecision(7)}</text>`;});
  svg+=`<text x="14" y="300" fill="#dce7f4" font-size="11">${esc(symbol)} · MT5 candle snapshot ${date(bars.at(-1)?.time,true)}</text></svg>`;return svg;

@@ -9,11 +9,18 @@ let view='BBMA';
 let data=null,selected='',paused=false,apiOnline=false,serverDelta=0,fetching=false;
 const now=()=>Date.now()/1000+serverDelta;
 const fmt=(p,d=3)=>p!==null&&p!==undefined&&p!==''&&Number.isFinite(Number(p))?Number(p).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d}):'—';
-const date=(s,full=false)=>{let d=new Date(typeof s==='number'?s*1000:s);return Number.isFinite(+d)?d.toLocaleString(undefined,full?{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}:{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';};
+// Settings → Display: times on the MT5 server clock (default) or this computer's clock; kept in this browser.
+let timeMode='MT5';try{if(localStorage.getItem('gtd.timeMode')==='LOCAL')timeMode='LOCAL';}catch{}
+const tzTag=()=>timeMode==='LOCAL'?'local':'MT5';
+const tzShift=()=>timeMode==='LOCAL'?0:(data?.meta?.tick_offset??2)*3600;
+// real epoch (or date string) -> 'MM-DD HH:MM:SS' / 'HH:MM:SS' on the chosen clock
+const clockTime=(e,full=true)=>{if(e==null||e==='')return '—';const s=typeof e==='number'?e:Date.parse(e)/1000;if(!Number.isFinite(s))return '—';const d=new Date((s+tzShift())*1000),L=timeMode==='LOCAL',z=n=>String(n).padStart(2,'0');const t=`${z(L?d.getHours():d.getUTCHours())}:${z(L?d.getMinutes():d.getUTCMinutes())}:${z(L?d.getSeconds():d.getUTCSeconds())}`;return full?`${z((L?d.getMonth():d.getUTCMonth())+1)}-${z(L?d.getDate():d.getUTCDate())} ${t}`:t;};
+const axisLabel=(e,day)=>{const d=new Date((e+tzShift())*1000),o=timeMode==='LOCAL'?{}:{timeZone:'UTC'};return day?d.toLocaleDateString(undefined,{...o,day:'numeric',month:'short'}):d.toLocaleTimeString(undefined,{...o,hour:'2-digit',minute:'2-digit',hour12:false});};
+const date=(s,full=false)=>clockTime(s,full);
 // MT5 server (broker) wall clock. Broker deal epochs are stored as server time, so reading them
 // in UTC reproduces the broker clock. full=true adds the date; otherwise just HH:MM:SS.
-const serverTime=(s,full=false)=>{if(s==null||s==='')return '—';const d=new Date(typeof s==='number'?s*1000:s);if(!Number.isFinite(+d))return '—';const z=n=>String(n).padStart(2,'0'),t=`${z(d.getUTCHours())}:${z(d.getUTCMinutes())}:${z(d.getUTCSeconds())}`;return full?`${z(d.getUTCMonth()+1)}-${z(d.getUTCDate())} ${t}`:t;};
-const mt5Time=(e,full=true)=>e?serverTime(e+(data?.meta?.tick_offset??2)*3600,full):'—'; // real epoch shown on the MT5 server clock
+const serverTime=(s,full=false)=>clockTime(typeof s==='number'?s-(data?.meta?.tick_offset??2)*3600:s,full);   // s = MT5 server wall-clock epoch (deals, candles from MT5)
+const mt5Time=(e,full=true)=>e?clockTime(e,full):'—';   // real epoch on the chosen clock
 const ageText=s=>s<0?'Clock difference':s<60?`${Math.floor(s)}s ago`:s<3600?`${Math.floor(s/60)}m ago`:`${Math.floor(s/3600)}h ago`;
 const chip=(s,cls='')=>`<span class="chip ${cls}">${esc(s)}</span>`;
 // v1.20: rewrite an element only when its markup actually changed (keeps hover/scroll/focus and saves layout work)

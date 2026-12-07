@@ -492,12 +492,16 @@ function drawLead(t){
     glow(g, col, 10); g.fillStyle = gr; g.fillRect(zx, y + rh * .28, bw, rh * .44); g.fillStyle = col; g.fillText(signR(v), zx + bw + 6, y + rh / 2 + 4); });
   g.shadowBlur = 0;
 }
+// Settings → Display on the main dashboard: MT5 server clock (default) or this computer's clock
+const TIME_MODE = (() => { try { return localStorage.getItem('gtd.timeMode') === 'LOCAL' ? 'LOCAL' : 'MT5'; } catch (e) { return 'MT5'; } })();
+const homeTime = ms => TIME_MODE === 'LOCAL' ? new Date(ms).toLocaleTimeString('en-GB')
+  : new Date(ms + ((typeof D !== 'undefined' && D && D.mt5_offset != null) ? D.mt5_offset : 2) * 3600e3).toLocaleTimeString('en-GB', { timeZone: 'UTC' });
 const feedEl = $('feed'); let feedSeen = null;
 function renderFeed(){
   const F = D.feed || [];
   if (!F.length) { feedEl.innerHTML = '<div class="empty-note" style="display:block;border:0">NO SIGNAL AGENT ENTRIES YET</div>'; return; }
   const key = f => `${f.epoch}|${f.strategy_id}|${f.symbol}`, seen = feedSeen; feedSeen = new Set(F.map(key));
-  feedEl.innerHTML = F.map(f => { const d = f.epoch ? new Date(f.epoch * 1000).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kuala_Lumpur' }) : '—', gr = /^[ABCX]$/.test(f.grade) ? f.grade : 'C', side = f.side === 'SELL' ? 'SELL' : 'BUY';
+  feedEl.innerHTML = F.map(f => { const d = f.epoch ? homeTime(f.epoch * 1000) : '—', gr = /^[ABCX]$/.test(f.grade) ? f.grade : 'C', side = f.side === 'SELL' ? 'SELL' : 'BUY';
     return `<div class="${seen && !seen.has(key(f)) ? 'new' : ''}"><span class="t">${d}</span><span class="g ${gr}">${gr}</span><span class="ad">${esc((f.strategy_id || '').toLowerCase())}/${esc(f.symbol)}</span><span class="s ${side}">${side}</span></div>`; }).join('');
 }
 function renderTape(){
@@ -544,7 +548,7 @@ svg.innerHTML = '<defs><filter id="gl" x="-20%" y="-20%" width="140%" height="14
     return `<path d="${d}" fill="none" stroke="rgba(94,224,190,.12)" stroke-width="1"/><path class="flow" d="${d}" fill="none" stroke="url(#sg)" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 22 40 400" filter="url(#gl)"/>`; }).join('');
 const flows = [...svg.querySelectorAll('.flow')];
 
-function clock(){ $('clock').firstChild.nodeValue = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kuala_Lumpur' }); }
+function clock(){ $('clock').firstChild.nodeValue = homeTime(Date.now()); $('clock').lastChild.textContent = TIME_MODE === 'LOCAL' ? 'LOCAL TIME' : 'MT5 SERVER TIME'; }
 setInterval(clock, 1000); clock();
 
 // ---------- boot + cinematic camera ----------

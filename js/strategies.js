@@ -87,7 +87,7 @@ function currentTips(){
 function renderDialogAdvice(){
  const tips=currentTips();
  if(!isAdminView()){$('sd-advice-top').innerHTML=$('sd-advice-all').innerHTML='';if(sdCurrent==='CONFLUENCE')renderPairScores(data,currentDialogStrategySettings());renderDialogPairs(true);return;}
- const foot='<p class="sd-src">From the Live Test forward record, Quant Agent backtests and Market Scout\'s latest hourly report'+(settingsAdvice?.scout_epoch?' · Scout report '+esc(mt5Time(settingsAdvice.scout_epoch))+' MT5':'')+'. Use only fills the field; nothing changes until you Save and confirm.</p>';
+ const foot='<p class="sd-src">From the Live Test forward record, Quant Agent backtests and Market Scout\'s latest hourly report'+(settingsAdvice?.scout_epoch?' · Scout report '+esc(mt5Time(settingsAdvice.scout_epoch))+' '+tzTag():'')+'. Use only fills the field; nothing changes until you Save and confirm.</p>';
  $('sd-advice-top').innerHTML=`<div class="sd-advice-box"><h3>💡 Suggestions</h3>${settingsAdvice?tipList(tips.slice(0,2),true):'<p class="small muted">Loading…</p>'}</div>`;
  $('sd-advice-all').innerHTML=`<div class="sd-advice-box"><h3>💡 Suggestions</h3>${settingsAdvice?tipList(tips,true):'<p class="small muted">Loading…</p>'}${foot}</div>`;
  const adv=settingsAdvice?.strategies||{};

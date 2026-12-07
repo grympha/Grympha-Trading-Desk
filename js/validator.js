@@ -62,7 +62,7 @@ function renderValidator() {
  setHTML('rg-rows', shown.map(r => {
   const lt = r.live_test || {}, pending = pend(r), manual = r.note === 'MANUAL';
   const days = r.start != null && r.end != null ? Math.round((r.end - r.start) / 86400) + ' days covered' : '';
-  const since = r.since ? 'Since ' + mt5Time(r.since) + ' MT5' : '';
+  const since = r.since ? 'Since ' + mt5Time(r.since) + ' ' + tzTag() : '';
   const k = esc(r.slot_key), n = Number(r.net_r);
   const bar = Number.isFinite(n) ? `<span class="rg-bar ${n >= 0 ? 'g' : 'l'}" style="width:${Math.max(3, Math.round(Math.abs(n) / maxR * 90))}px"></span>` : '';
   return `<tr><td>${esc(RG_NAME[r.strategy] || ltName(r.strategy))}${r.setup ? ` <small class="muted">${esc(setupName(r.setup))}</small>` : ''}</td><td><b>${esc(r.symbol)}</b></td><td class="num" title="${esc(days)}">${r.trades ?? '—'}</td>`

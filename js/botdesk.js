@@ -71,13 +71,13 @@ function renderBotDeskSide() {
   + `<span class="bd-state ${b.state}">${b.state}</span><b>${esc(b.name)}</b> <span class="muted small">${esc(b.role)}</span>`
   + `<span class="bd-fact">${esc(b.fact)}</span></button>`).join(''));
  // MT5 server time; a day line when the date changes; the Grader is capped so trades stay visible
- const off = (bdData.mt5_offset ?? data?.meta?.tick_offset ?? 2) * 3600, mt = e => new Date((e + off) * 1000).toISOString(), t = e => mt(e).slice(11, 16);
+ const off = timeMode === 'LOCAL' ? -new Date().getTimezoneOffset() * 60 : (bdData.mt5_offset ?? data?.meta?.tick_offset ?? 2) * 3600, mt = e => new Date((e + off) * 1000).toISOString(), t = e => mt(e).slice(11, 16);
  let graded = 0, day = '';
  const log = (bdData.log || []).filter(l => bdSel === 'grader' || l.who !== 'grader' || graded++ < 5);
  setHTML('bd-log', log.map(l => { const d = mt(l.t).slice(0, 10), head = d !== day ? `<li class="bd-day">${new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })}</li>` : ''; day = d;
   return head + `<li data-who="${l.who}" class="${bdSel && l.who !== bdSel ? 'dim' : ''}">`
   + `<time>${t(l.t)}</time><span class="bd-who">${esc(names[l.who] || l.who)}</span><span>${esc(l.text)}</span></li>`; }).join('') || '<li>No steps yet.</li>');
- $('bd-updated').textContent = 'Updated ' + t(bdData.server_epoch) + ' MT5';
+ $('bd-updated').textContent = 'Updated ' + t(bdData.server_epoch) + ' ' + tzTag();
 }
 
 function bdSelect(id) {
@@ -141,7 +141,7 @@ function bdCandles(g, w, h, series, title, accent) {
  const last = bars[bars.length - 1][3], dg = last > 100 ? 2 : last > 10 ? 3 : 5;
  g.fillStyle = accent || '#ccae76'; g.font = `600 ${h / 8 | 0}px Segoe UI`; g.fillText(title || series.symbol, 12, h / 8 + 6);
  g.fillStyle = '#e8f5f2'; g.textAlign = 'right'; g.fillText(last.toFixed(dg), w - 12, h / 8 + 6); g.textAlign = 'left';
- if (series.end) { g.fillStyle = '#89ada4'; g.font = `${h / 13 | 0}px Segoe UI`; g.fillText(`${series.tf} · ${new Date(series.end * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}`, 12, h - 10); }
+ if (series.end) { g.fillStyle = '#89ada4'; g.font = `${h / 13 | 0}px Segoe UI`; g.fillText(`${series.tf} · ${clockTime(series.end).slice(0, 11)}`, 12, h - 10); }
 }
 
 function bdLeaders(g, w, h) {

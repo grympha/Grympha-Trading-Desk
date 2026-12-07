@@ -33,7 +33,7 @@ function ltBulk(action) {
 }
 
 // v1.59 readable names and MT5 time for the Live Test tables
-const ltMt5 = e => e == null ? '—' : serverTime(e + (data?.meta?.tick_offset ?? 2) * 3600, true);
+const ltMt5 = e => e == null ? '—' : mt5Time(e);
 const ltCode = v => { v = String(v ?? ''); return !v ? '—' : v.length <= 3 ? v : v.replaceAll('_', ' ').toLowerCase().replace(/^./, c => c.toUpperCase()); };
 const ltAge = sec => { const m = Math.round((sec || 0) / 60), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`; };
 const ltDg = v => v == null ? 2 : Math.abs(v) < 20 ? 5 : Math.abs(v) < 1000 ? 3 : 2; // same digits as saPx

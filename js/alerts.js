@@ -33,7 +33,7 @@ function pushAlert(kind,title,body,tone='info',good=true){
 }
 function renderAlerts(){
  $('alerts-count').textContent=alertUnread>9?'9+':String(alertUnread);$('alerts-count').classList.toggle('hidden',!alertUnread);
- $('alerts-list').innerHTML=alertLog.length?alertLog.map(a=>`<li class="${a.tone}"><span class="alert-time">${new Date(a.time).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}</span><b>${esc(a.title)}</b><span>${esc(a.body)}</span></li>`).join(''):'<li class="muted small">No alerts yet. New entries, fills, closes, review flags and connection problems will appear here.</li>';
+ $('alerts-list').innerHTML=alertLog.length?alertLog.map(a=>`<li class="${a.tone}"><span class="alert-time">${clockTime(a.time/1000,false).slice(0,5)}</span><b>${esc(a.title)}</b><span>${esc(a.body)}</span></li>`).join(''):'<li class="muted small">No alerts yet. New entries, fills, closes, review flags and connection problems will appear here.</li>';
  const perm='Notification' in window?Notification.permission:'unsupported';
  $('alerts-setup').innerHTML=`<label><input type="checkbox" data-pref="sound" ${alertPrefs.sound?'checked':''}> Sound</label><label><input type="checkbox" data-pref="desktop" ${alertPrefs.desktop&&perm==='granted'?'checked':''} ${perm==='unsupported'||perm==='denied'?'disabled':''}> Desktop notifications</label>`+
   (perm==='denied'?'<p class="small muted">Desktop notifications are blocked for this site in your browser settings.</p>':perm==='unsupported'?'<p class="small muted">This browser does not support desktop notifications.</p>':'')+

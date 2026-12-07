@@ -223,5 +223,5 @@ def build(store, now=None, chart=None):
                     strategies=len(strategies), trades_30d=len(valid), net_r_30d=_r(sum(float(t['pnl_r']) for t in valid)),
                     signals_24h=sum(1 for f in feed if (f.get('entry_time') or 0) >= now - DAY)),
         strategies=strategies, pairs=pairs, pair_stats=pair_stats, quotes=[quotes[s] for s in sorted(quotes)], candles=candles, chart=dict(pick, candles=None),
-        dist=dist, heat=heat, heat_days=HEAT_DAYS, leaders=leaders, feed=sig,
+        dist=dist, heat=heat, heat_days=HEAT_DAYS, leaders=leaders, feed=sig, mt5_offset=meta.get('tick_offset', 2),
         note='Read-only summary. Live Test figures are SIMULATED; nothing on this page can trade.')

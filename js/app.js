@@ -14,7 +14,9 @@ async function refresh(){if(fetching||paused)return;fetching=true;try{
 function showDeskName(name){const el=$('desk-name');if(!el)return;el.textContent=name;el.hidden=!name;document.title=(name?name+' — ':'')+'Grympha Trading Desk';}
 $('chart-strategy').onchange=()=>{const v=$('chart-strategy').value;if(v.startsWith('agent:')){chartAgent=v.slice(6);}else{chartAgent=null;view=v;}selected='';render();chart();};
 $('demo-banner').classList.toggle('hidden',!demo);
-$('zone').textContent=Intl.DateTimeFormat().resolvedOptions().timeZone||'Local time';
+$('zone').textContent=timeMode==='LOCAL'?(Intl.DateTimeFormat().resolvedOptions().timeZone||'Local time'):'MT5 server time';
+if(timeMode==='LOCAL'){const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);for(let n;(n=w.nextNode());)if(/\(MT5( server)?\)/.test(n.nodeValue))n.nodeValue=n.nodeValue.replace(/\(MT5( server)?\)/g,'(local)');}   // static headers
+$('time-mode').value=timeMode;$('time-mode').onchange=e=>{try{localStorage.setItem('gtd.timeMode',e.target.value);}catch{}location.reload();};
 $('refresh').onclick=()=>{if(paused){paused=false;$('pause').textContent='Pause';$('pause').setAttribute('aria-pressed','false');}refresh();};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause';$('pause').setAttribute('aria-pressed',String(paused));render();chart();if(!paused)refresh();};
 $('chart-symbol').onchange=()=>{const v=$('chart-symbol').value;autoPair=v==='__AUTO__';if(autoPair)autoPick.hour=null;else selected=v;try{localStorage.setItem('gtd.autoPair',autoPair?'1':'0');}catch{}render();chart();};
@@ -30,7 +32,7 @@ $('close-dialog').onclick=()=>$('details').close();
 $('export').onclick=()=>{const fields=['strategy','symbol','side','status','actual_entry','reference','volume','sl','tp1','tp2','profit','realised','currency','close_reason'];const q=v=>'"'+String(v??'').replaceAll('"','""')+'"';const rows=(data?.demo_orders||[]).filter(d=>$('filter-strategy').value==='ALL'||d.strategy===($('filter-strategy').value==='CURRENT'?view:$('filter-strategy').value));const csv=[fields.join(','),...rows.map(d=>fields.map(k=>q(String(d[k]??'').replace(/^([=+@-])/,"'$1"))).join(','))].join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='mt5_trades.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 
 let lastTemporalState='';
-setInterval(()=>{ if(document.hidden)return;$('clock').textContent=new Date().toLocaleTimeString();const s=snapshot();if(s){const signature=JSON.stringify([s.bot_online,view,s.allSymbols.map(x=>x.fresh),[s.meta.mt5_account?.updated_epoch,Math.floor(now()/10)]]);if(signature!==lastTemporalState){lastTemporalState=signature;render();chart();}}},1000);
+setInterval(()=>{ if(document.hidden)return;$('clock').textContent=clockTime(now(),false);const s=snapshot();if(s){const signature=JSON.stringify([s.bot_online,view,s.allSymbols.map(x=>x.fresh),[s.meta.mt5_account?.updated_epoch,Math.floor(now()/10)]]);if(signature!==lastTemporalState){lastTemporalState=signature;render();chart();}}},1000);
 // v1.20: poll every 5 s while visible; every 15 s while the browser tab is hidden (alerts still fire).
 let lastStatusFetch=0;
 setInterval(()=>{if(!paused&&(!document.hidden||Date.now()-lastStatusFetch>=15000))refresh();},5000);

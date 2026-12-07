@@ -37,7 +37,7 @@ function render(){
  $('watch-count').textContent=ns.length;
  $('pending-count').textContent=(s.demo_orders||[]).filter(d=>['PENDING','OPEN','OPEN_PARTIAL'].includes(d.status)).length;
  const last=s.symbols.length?Math.max(...s.symbols.map(x=>x.updated_epoch)):0;
- $('last-check').textContent=last?mt5Time(last,false)+' MT5':'—';
+ $('last-check').textContent=last?mt5Time(last,false)+' '+tzTag():'—';
  $('cadence').textContent=`Bot checks ${s.meta.poll_seconds||15}s · dashboard refreshes 5s`;
  renderBrief(s);if(page==='history')renderHistory(s);
 }
@@ -62,7 +62,7 @@ function renderStatusBar(s){
 }
 function renderActual(s){
  const source=s.meta.mt5_positions,t=now(),fresh=apiOnline&&!paused&&s.bot_online&&source&&t-source.updated_epoch<=60;
- $('actual-health').textContent=!source?'Waiting for read-only MT5 data':source.error?source.error:!fresh?'STALE · last read '+mt5Time(source.updated_epoch)+' MT5':'Read '+ageText(t-source.updated_epoch);
+ $('actual-health').textContent=!source?'Waiting for read-only MT5 data':source.error?source.error:!fresh?'STALE · last read '+mt5Time(source.updated_epoch)+' '+tzTag():'Read '+ageText(t-source.updated_epoch);
  const rows=source?.positions||[];
  $('actual-positions').innerHTML=rows.length?rows.map(p=>`<tr><td><b>${esc(p.symbol)}</b><small>Ticket ${esc(p.ticket)}</small></td><td>${esc(p.side)}<small>${esc(p.volume)} lots</small></td><td>${esc(pricePx(p.entry,p.symbol,s))}</td><td>${p.stop_loss?esc(pricePx(p.stop_loss,p.symbol,s))+((p.side==='SELL'?p.stop_loss<p.entry:p.stop_loss>p.entry)?'<small class="buy">Locks profit</small>':''):'<span class="sell">None</span>'}</td><td>${p.take_profit?esc(pricePx(p.take_profit,p.symbol,s)):'—'}</td><td>${esc(pricePx(p.current,p.symbol,s))}</td><td class="${p.profit>=0?'buy':'sell'}">${p.profit>=0?'+':''}${Number(p.profit).toFixed(2)} ${esc(p.currency)}${!fresh?' · STALE':''}<small>Swap ${Number(p.swap||0).toFixed(2)} · commissions not included</small></td><td>${esc(({UNASSIGNED:'Not linked','NOT WATCHED':'Not watched'})[p.attribution||'UNASSIGNED']||stratLabel(p.attribution))}<small>${esc(p.decision?setupName(p.decision):p.attribution==='NOT WATCHED'?'Pair not watched by the bot · never managed':'No automatic strategy link or close')}</small></td></tr>`).join(''):`<tr><td colspan="8" class="empty">${!source||source.error?'Broker position data unavailable. No empty-account state is assumed.':!fresh?'Last broker snapshot is stale. Current open positions are unknown.':'No open MT5 positions.'}</td></tr>`;
 }
@@ -138,7 +138,7 @@ function renderDemo(s){
  const value=d.status==='CLOSED'?d.realised:d.profit;
  const decision=['OPEN','OPEN_PARTIAL'].includes(d.status)&&(!fresh||d.quote_fresh===false)?'REVIEW_DATA':d.decision||'REVIEW_DATA';
  const review=decision==='CLOSE_REVIEW'||decision==='PROTECTION_REVIEW',note=ledgerNote(d.note);
- return `<tr data-trade="${esc(d.key)}" tabindex="0" role="button" aria-label="Trade details ${esc(d.symbol)}"><td class="nowrap">${serverTime(d.created+(s.meta.tick_offset??2)*3600,true)}${d.exit_epoch?`<small>Closed ${serverTime(d.exit_epoch,true)}</small>`:''}</td><td><b>${esc(d.symbol)}</b> ${sideChip(d.side)}<small>${esc(stratLabel(d.strategy))}</small></td><td>${chip(d.tp1_observed&&d.status==='CLOSED'?'Closed, TP1 hit':(t=>t.charAt(0)+t.slice(1).toLowerCase())(tradeAction(d)),['OPEN','OPEN_PARTIAL'].includes(d.status)?'good':d.actual_entry==null?'warn':'')}${review?chip(decision,'warn'):''}</td><td>${d.actual_entry==null?`<span class="muted">${d.status==='SKIPPED_WINDOW'||String(d.status).startsWith('BLOCKED')?'Not sent':esc(d.volume)+' lots, no fill'}</span>`:`${esc(d.volume)} @ ${esc(pricePx(d.actual_entry,d.symbol,s))}`}</td><td class="r ${(value||0)>=0?'buy':'sell'}">${value==null?'—':(value>=0?'+':'')+Number(value).toFixed(2)+' '+esc(d.currency||'')}${['OPEN','OPEN_PARTIAL'].includes(d.status)?`<small>${fresh&&d.quote_fresh!==false?'Floating':'Last reported'}</small>`:''}</td><td class="ledger-note">${note?`<span class="${d.actual_entry==null?'why':''}">${esc(note)}</span>`:''}${structuralTargetNote(d)}${d.status==='CLOSED'?`<small>${esc(closeLabel(d))}${d.exit_price!=null?' @ '+esc(pricePx(d.exit_price,d.symbol,s)):''}</small>`:d.trade_monitor?`<small>${esc(d.trade_monitor.status)} · ${esc(d.trade_monitor.reason)}${d.trade_monitor.remaining_r==null?'':' · '+fmt(d.trade_monitor.remaining_r,2)+'R to TP'}</small>`:''}${d.early_exit_order?`<small>Auto exit · ${esc(d.early_exit_order.status)}</small>`:''}${d.weekend_close_order?`<small>Weekend close · ${esc(d.weekend_close_order.status)}</small>`:''}${d.early_exit_review?`<small>Original TP/SL follow-up · ${esc(d.early_exit_review.outcome)}</small>`:''}</td></tr>`;},{pageSize:10,colspan:6,empty:'No demo order requests yet. Only new qualifying setups can submit orders.'});
+ return `<tr data-trade="${esc(d.key)}" tabindex="0" role="button" aria-label="Trade details ${esc(d.symbol)}"><td class="nowrap">${mt5Time(d.created)}${d.exit_epoch?`<small>Closed ${serverTime(d.exit_epoch,true)}</small>`:''}</td><td><b>${esc(d.symbol)}</b> ${sideChip(d.side)}<small>${esc(stratLabel(d.strategy))}</small></td><td>${chip(d.tp1_observed&&d.status==='CLOSED'?'Closed, TP1 hit':(t=>t.charAt(0)+t.slice(1).toLowerCase())(tradeAction(d)),['OPEN','OPEN_PARTIAL'].includes(d.status)?'good':d.actual_entry==null?'warn':'')}${review?chip(decision,'warn'):''}</td><td>${d.actual_entry==null?`<span class="muted">${d.status==='SKIPPED_WINDOW'||String(d.status).startsWith('BLOCKED')?'Not sent':esc(d.volume)+' lots, no fill'}</span>`:`${esc(d.volume)} @ ${esc(pricePx(d.actual_entry,d.symbol,s))}`}</td><td class="r ${(value||0)>=0?'buy':'sell'}">${value==null?'—':(value>=0?'+':'')+Number(value).toFixed(2)+' '+esc(d.currency||'')}${['OPEN','OPEN_PARTIAL'].includes(d.status)?`<small>${fresh&&d.quote_fresh!==false?'Floating':'Last reported'}</small>`:''}</td><td class="ledger-note">${note?`<span class="${d.actual_entry==null?'why':''}">${esc(note)}</span>`:''}${structuralTargetNote(d)}${d.status==='CLOSED'?`<small>${esc(closeLabel(d))}${d.exit_price!=null?' @ '+esc(pricePx(d.exit_price,d.symbol,s)):''}</small>`:d.trade_monitor?`<small>${esc(d.trade_monitor.status)} · ${esc(d.trade_monitor.reason)}${d.trade_monitor.remaining_r==null?'':' · '+fmt(d.trade_monitor.remaining_r,2)+'R to TP'}</small>`:''}${d.early_exit_order?`<small>Auto exit · ${esc(d.early_exit_order.status)}</small>`:''}${d.weekend_close_order?`<small>Weekend close · ${esc(d.weekend_close_order.status)}</small>`:''}${d.early_exit_review?`<small>Original TP/SL follow-up · ${esc(d.early_exit_review.outcome)}</small>`:''}</td></tr>`;},{pageSize:10,colspan:6,empty:'No demo order requests yet. Only new qualifying setups can submit orders.'});
 }
 function factors(x,digits){
  if(!x?.factors)return '';
@@ -173,7 +173,7 @@ function applyAutoPair(s){
 function autoPairNote(){
  if(!autoPair||chartAgent||autoPick.symbol!==selected||autoPick.view!==view||autoPick.ratio==null)return '';
  const next=new Date((Math.floor(Date.now()/3600000)+1)*3600000);
- return ` · Auto: most active open market this hour (H1 range ${autoPick.ratio.toFixed(1)}× its usual) · next check ${mt5Time(next/1000,false).slice(0,5)} MT5`;
+ return ` · Auto: most active open market this hour (H1 range ${autoPick.ratio.toFixed(1)}× its usual) · next check ${mt5Time(next/1000,false).slice(0,5)} ${tzTag()}`;
 }
 function renderPairOptions(ns,allowAuto){
  const el=$('chart-symbol'),auto=allowAuto&&autoPair;
@@ -231,7 +231,7 @@ function renderBrief(s){
  if(p)html+=`<div class="levels">${[['Planned entry',p.entry],['SL',p.stop_loss],['TP1',p.tp1],['TP2',p.tp2]].map(([k,v])=>`<div class="level"><span>${esc(k)}</span><strong>${fmt(v,digits)}</strong></div>`).join('')}</div>`;
  html+=riskHTML(x?.risk_preview);
  if(p)html+=structuralTargetNote(p);
- if(last)html+=`<p>${d?'':`Last order ${esc(mt5Time(last.created))} MT5 · ${esc(tradeAction(last).toLowerCase())}`}${last.actual_entry!=null?`${d?'':' · '}Actual fill: ${fmt(last.actual_entry,digits)} · ${esc(last.volume)} lots`:''}</p><button class="button" data-trade="${esc(last.key)}">Open trade detail</button>`;
+ if(last)html+=`<p>${d?'':`Last order ${esc(mt5Time(last.created))} ${tzTag()} · ${esc(tradeAction(last).toLowerCase())}`}${last.actual_entry!=null?`${d?'':' · '}Actual fill: ${fmt(last.actual_entry,digits)} · ${esc(last.volume)} lots`:''}</p><button class="button" data-trade="${esc(last.key)}">Open trade detail</button>`;
  $('brief').innerHTML=html;
 }
 
@@ -241,7 +241,7 @@ function renderHistory(s){
  const rows=(s.demo_orders||[]).filter(d=>(strategy==='ALL'||d.strategy===(strategy==='CURRENT'?view:strategy))&&(fs==='ALL'||d.symbol===fs)&&(st==='ALL'||tradeAction(d)===st));
  $('journal-count').textContent='/ '+rows.length+' shown';
  paginate('signals','signals-pager',rows,d=>{const v=d.status==='CLOSED'?d.realised:d.profit,rd=rowDigits(d.actual_entry??d.reference,d.actual_sl??d.sl,d.tp1,d.actual_tp??d.tp2),px=x=>esc(pricePx(x,d.symbol,s,rd)),note=d.actual_entry==null?ledgerNote(d.note):'';
- return `<tr data-trade="${esc(d.key)}" role="button" tabindex="0"><td class="nowrap">${serverTime(d.created+(s.meta.tick_offset??2)*3600,true)}</td><td><b>${esc(d.symbol)}</b><small>${esc(d.strategy)} · ${esc(setupName(d.context?.setup))}</small></td><td>${sideChip(d.side)}</td><td><span class="lv">${px(d.actual_entry??d.reference)}<span class="sell">${px(d.actual_sl??d.sl)}</span><span class="buy">${px(d.tp1)} / ${px(d.actual_tp??d.tp2)}</span></span>${note?`<small class="why">${esc(note)}</small>`:''}</td><td class="r ${v==null?'':v>=0?'buy':'sell'}">${v==null?'—':(v>=0?'+':'')+Number(v).toFixed(2)+' '+esc(d.currency||'')}</td><td>${chip(tradeAction(d),d.actual_entry==null?'warn':'')}</td></tr>`;},{pageSize:10,colspan:6,empty:'No broker trade records match this view.'});
+ return `<tr data-trade="${esc(d.key)}" role="button" tabindex="0"><td class="nowrap">${mt5Time(d.created)}</td><td><b>${esc(d.symbol)}</b><small>${esc(d.strategy)} · ${esc(setupName(d.context?.setup))}</small></td><td>${sideChip(d.side)}</td><td><span class="lv">${px(d.actual_entry??d.reference)}<span class="sell">${px(d.actual_sl??d.sl)}</span><span class="buy">${px(d.tp1)} / ${px(d.actual_tp??d.tp2)}</span></span>${note?`<small class="why">${esc(note)}</small>`:''}</td><td class="r ${v==null?'':v>=0?'buy':'sell'}">${v==null?'—':(v>=0?'+':'')+Number(v).toFixed(2)+' '+esc(d.currency||'')}</td><td>${chip(tradeAction(d),d.actual_entry==null?'warn':'')}</td></tr>`;},{pageSize:10,colspan:6,empty:'No broker trade records match this view.'});
 }
 
 // ---- v1.25 another bot copy on the same account ----
@@ -279,7 +279,7 @@ function renderBackup(s){
  const state=b.running?'BACKING UP':!b.last_ok_epoch?'NO BACKUP YET':b.last_error&&b.last_error_epoch>b.last_ok_epoch?'LAST TRY FAILED':age>every*2?'OVERDUE':'OK';
  $('backup-state').textContent=state;
  $('backup-state').className='chip '+(state==='OK'?'good':state==='BACKING UP'?'':'warn');
- $('backup-detail').textContent=b.last_ok_epoch?`Last backup ${mt5Time(b.last_ok_epoch)} MT5 (${ageText(age)}) · ${b.last_folder} · ${((b.last_size||0)/1e6).toFixed(1)} MB · ${b.kept||1} of ${b.keep||14} kept · every ${b.every_hours||24} h${b.folder?' · '+b.folder:''}`+(b.last_error&&b.last_error_epoch>b.last_ok_epoch?' · last problem: '+b.last_error:''):
+ $('backup-detail').textContent=b.last_ok_epoch?`Last backup ${mt5Time(b.last_ok_epoch)} ${tzTag()} (${ageText(age)}) · ${b.last_folder} · ${((b.last_size||0)/1e6).toFixed(1)} MB · ${b.kept||1} of ${b.keep||14} kept · every ${b.every_hours||24} h${b.folder?' · '+b.folder:''}`+(b.last_error&&b.last_error_epoch>b.last_ok_epoch?' · last problem: '+b.last_error:''):
   'Daily verified copy of trades, history and settings (not the Telegram token). The first backup runs shortly after the bot starts.';
 }
 $('backup-now').onclick=async()=>{
