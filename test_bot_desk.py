@@ -41,6 +41,7 @@ class BotDeskTest(unittest.TestCase):
         self.assertEqual([e['who'] for e in d['log']], ['trader', 'gate', 'risk', 'trader', 'trader'])
         self.assertIn('news pause', d['log'][2]['text'])
         self.assertIn('-3.50 USD', d['log'][3]['text'])
+        self.assertIn('USD · Conf', d['log'][3]['text'])          # whose trade closed, without the #id
         self.assertEqual(d['last_action']['trader'], 500)
 
     def test_close_time_moves_from_mt5_clock_to_real_time(self):

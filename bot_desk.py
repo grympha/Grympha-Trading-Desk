@@ -7,6 +7,7 @@ Each section is guarded so one broken report leaves the other bots working.
 from __future__ import annotations
 
 import json
+import re
 import time
 
 CACHE_SECONDS = 15              # the Live Test report takes seconds; polls inside this reuse the last build
@@ -40,10 +41,11 @@ def _scanner(store):
     live = agent_execution.load(store)
     running = [a for a in agents if a.get('status') == 'RUNNING']
     tested = [a for a in agents if ((a.get('stats') or {}).get('valid_trades') or 0) >= TOP_MIN_TRADES]
-    top = sorted(tested, key=lambda a: -((a.get('stats') or {}).get('net_r') or 0))[:5]
+    capped = lambda a: (a.get('stats') or {}).get('net_r_capped', (a.get('stats') or {}).get('net_r')) or 0
+    top = sorted(tested, key=lambda a: -capped(a))[:5]   # +-5R cap per trade, as Live Test's Best
     return dict(running=len(running), live=sum(a.get('id') in live for a in agents),
                 top=[dict(label=a.get('label') or a.get('strategy_id'), symbol=a.get('symbol'),
-                          net_r=round((a.get('stats') or {}).get('net_r') or 0, 1),
+                          net_r=round(capped(a), 1),
                           trades=(a.get('stats') or {}).get('valid_trades') or 0,
                           win=round(100 * ((a.get('stats') or {}).get('win_rate') or 0))) for a in top],
                 feed=sum(a.get('feed_status') == 'LIVE' for a in running),
@@ -118,18 +120,18 @@ def _orders(store, limit=40, mt5_offset=0):
     events = []
     for status, strategy, symbol, payload in rows:
         p = _safe(lambda: json.loads(payload or '{}'), {})
-        name = p.get('tag') or strategy
+        name = p.get('agent_label') or re.sub(r'\s*#\w+$', '', p.get('tag') or '') or strategy   # agent's own name; tag without its #id
         sent = p.get('submitted_epoch') or p.get('created')
         if status in RISK_SAID_NO:
             events.append(dict(t=p.get('created') or sent, who='risk', text=f'Stopped {symbol} {name}: {RISK_SAID_NO[status]}'))
         elif status == 'BLOCKED':
             events.append(dict(t=p.get('created') or sent, who='gate', text=f'Blocked {symbol} {name}'))
         elif sent and status in ('OPEN', 'CLOSED'):
-            events.append(dict(t=sent, who='trader', text=f"Sent {p.get('side', '')} {symbol} {p.get('volume', '')} lot ({name})"))
+            events.append(dict(t=sent, who='trader', text=f"Sent {p.get('side', '')} {symbol} {p.get('volume', '')} lot · {name}"))
             if status == 'CLOSED' and p.get('exit_epoch'):
                 r = p.get('realised')
                 events.append(dict(t=p['exit_epoch'] - mt5_offset * 3600, who='trader',  # deal time is MT5 server wall time
-                                   text=f"Closed {symbol} {'' if r is None else ('+' if r >= 0 else '') + format(r, '.2f') + ' USD'}".strip()))
+                                   text=f"Closed {symbol} {'' if r is None else ('+' if r >= 0 else '') + format(r, '.2f') + ' USD'} · {name}"))
     return dict(open=open_n, events=events)
 
 

@@ -26,13 +26,13 @@ async function refreshBotDesk() {
 // ---- what each bot is doing, from the summary ----
 function bdBots() {
  const d = bdData || {}, now = d.server_epoch || Date.now() / 1000, work = d.work_seconds || 7200, last = d.last_action || {};
- const ago = e => e ? Math.max(0, Math.round((now - e) / 60)) : null, recent = who => last[who] && now - last[who] < work;
+ const ago = e => { if (!e) return '—'; const m = Math.max(0, Math.round((now - e) / 60)); return m < 60 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; }, recent = who => last[who] && now - last[who] < work;
  const sc = d.scanner, gr = d.grader, gt = d.gate, so = d.scout, qu = d.quant, rv = d.review, od = d.orders, rk = d.risk || {};
  const lastTrade = (d.log || []).find(l => l.who === 'trader'), lastGrade = (gr && gr.feed || [])[0], best = sc && sc.top && sc.top[0];
  return [
   { id: 'scout', name: 'Scout', role: 'reads the market', color: 0x6c94ce,
    state: !so ? 'idle' : so.ok && !/disconnect/i.test(so.note) ? 'working' : 'alert',
-   fact: !so ? 'No report' : `Report ${ago(so.at)} min ago${so.note ? '. ' + so.note : ''}`,
+   fact: !so ? 'No report' : `Report ${ago(so.at)} ago${so.note ? '. ' + so.note : ''}`,
    say: so && /disconnect/i.test(so.note) ? 'MT5 is down, no calendar' : 'Market report is fresh' },
   { id: 'scanner', name: 'Scanner', role: 'Live Test agents', color: 0x5ee0be,
    state: !sc ? 'idle' : sc.feed ? 'working' : 'alert',
@@ -40,7 +40,7 @@ function bdBots() {
    say: best ? `Best now: ${best.symbol} ${bdR(best.net_r)}` : 'Still testing' },
   { id: 'grader', name: 'Grader', role: 'grades each setup', color: 0xb58be0,
    state: recent('grader') ? 'working' : 'idle',
-   fact: !gr ? 'No data' : `Last grade ${ago(last.grader) ?? '—'} min ago. A ${gr.grades.A || 0}, B ${gr.grades.B || 0}, C ${gr.grades.C || 0}, X ${gr.grades.X || 0}`,
+   fact: !gr ? 'No data' : `Last grade ${ago(last.grader)} ago. A ${gr.grades.A || 0}, B ${gr.grades.B || 0}, C ${gr.grades.C || 0}, X ${gr.grades.X || 0}`,
    say: lastGrade ? `${lastGrade.symbol} ${lastGrade.side}: grade ${lastGrade.grade}` : 'No new setups' },
   { id: 'gate', name: 'Gatekeeper', role: 'can say no', color: 0xccae76, standing: true,
    state: gt ? 'working' : 'idle',
@@ -60,7 +60,7 @@ function bdBots() {
    say: rv && rv.total ? `${rv.total} trades reviewed` : 'Nothing to review yet' },
   { id: 'quant', name: 'Quant', role: 'backtests in the back room', color: 0x7fd0e8, standing: true,
    state: qu && now - qu.at < 6 * 3600 ? 'working' : 'idle',
-   fact: !qu ? 'No data' : `Last run ${ago(qu.at)} min ago: ${qu.edge} with an edge, ${qu.losing} losing`,
+   fact: !qu ? 'No data' : `Last run ${ago(qu.at)} ago: ${qu.edge} with an edge, ${qu.losing} losing`,
    say: qu ? `${qu.edge} agents show an edge` : 'No backtest yet' },
  ];
 }
@@ -147,7 +147,7 @@ function bdCandles(g, w, h, series, title, accent) {
 function bdLeaders(g, w, h) {
  const top = ((bdData || {}).scanner || {}).top || [];
  g.fillStyle = '#05120f'; g.fillRect(0, 0, w, h); g.fillStyle = '#ccae76'; g.font = '600 34px Segoe UI'; g.fillText('Live Test leaders', 24, 50);
- g.font = '20px Segoe UI'; g.fillStyle = '#89ada4'; g.fillText('Best net R, at least 5 closed trades', 24, 80);
+ g.font = '20px Segoe UI'; g.fillStyle = '#89ada4'; g.fillText('Net R, each trade capped at ±5R, at least 5 closed trades', 24, 80);
  const max = Math.max(1, ...top.map(t => Math.abs(t.net_r)));
  top.forEach((t, i) => { const y = 124 + i * 62;
   g.fillStyle = '#e8f5f2'; g.font = '600 22px Segoe UI'; g.fillText(`${i + 1}. ${t.symbol}`, 24, y);
