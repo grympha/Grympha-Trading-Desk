@@ -12,6 +12,12 @@ function pageAllowed(page){
  if(a.role==='admin')return true;
  return (a.tabs||[]).includes(page);
 }
+// Follow Admin (the default on a User licence): only lots and risk sizing stay editable. The trade-window rows
+// are redrawn by settings.js, so they are re-locked after every render (settings.js calls this too).
+function lockFollowAdmin(){
+ const lock=!isAdminView()&&accessInfo()?.follow_admin===true;
+ for(const el of [$('max_positions'),...document.querySelectorAll('#trade-windows input,#trade-windows select')])if(el){el.disabled=lock;el.title=lock?'Set by Admin':'';}
+}
 let accessSig='';
 function applyAccess(){
  const a=accessInfo(),sig=JSON.stringify(a);
@@ -26,10 +32,13 @@ function applyAccess(){
  if(jump){jump.hidden=noStrat;if(noStrat&&jump.getAttribute('aria-selected')==='true')document.querySelector('#panel-settings .subtabs [data-pane="risk"]')?.click();}
  if(typeof strategyListRendered!=='undefined')strategyListRendered='';
  for(const id of USER_LOCKED_CONTROLS){const el=$(id);if(el){el.disabled=!admin;el.title=admin?'':'Set by Admin';}}
+ lockFollowAdmin();
  let note=$('access-note');
  if(!admin){
   if(!note){note=document.createElement('p');note.id='access-note';note.className='small muted';$('controls-form')?.prepend(note);}
-  note.textContent=`Logged in: ${a.name||''} · account ${a.acct||''}${a.expires?' · licence valid until '+new Date(a.expires*1000).toLocaleDateString():''}. Partial close, break-even and trailing are set by Admin; you can change lots, risk, the position limit and trading hours, and in Strategies the pairs on/off and the Confluence score and own hours per pair.`;
+  note.textContent=`Logged in: ${a.name||''} · account ${a.acct||''}${a.expires?' · licence valid until '+new Date(a.expires*1000).toLocaleDateString():''}. `+(a.follow_admin
+   ?'Your settings follow Admin: strategies, pairs, trading hours and the position limit. You can change your lot size and risk sizing.'
+   :'Partial close, break-even and trailing are set by Admin; you can change lots, risk, the position limit and trading hours, and in Strategies the pairs on/off and the Confluence score and own hours per pair.');
  }else if(note)note.remove();
  const page=currentPage();
  if(!pageAllowed(page))location.hash='#overview';

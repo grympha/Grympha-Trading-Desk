@@ -213,9 +213,10 @@ const USER_STRATEGY_FIELDS='[data-pair-score],[data-ph-on],[data-ph-start],[data
 function lockStrategyDialogForUser(id){
  if(isAdminView())return;
  const dlg=$('strategy-dialog');
- for(const el of dlg.querySelectorAll('input,select,textarea'))if(!el.matches(USER_STRATEGY_FIELDS)){el.disabled=true;el.title='Set by Admin';}
+ const follow=accessInfo()?.follow_admin===true,mine=follow?'[data-sd-lot]':USER_STRATEGY_FIELDS;   // follow Admin: lots only
+ for(const el of dlg.querySelectorAll('input,select,textarea'))if(!el.matches(mine)){el.disabled=true;el.title='Set by Admin';}
  for(const b of dlg.querySelectorAll('[data-use-tip],[data-use-score],#sd-agent-off'))b.hidden=true;
- $('sd-message').textContent=`Greyed settings are set by Admin. You can switch pairs on or off and set lots${id==='CONFLUENCE'?', and the score and own hours per pair (Score per pair)':id==='BBMA'?', and own hours per pair':''}; until you change them, Admin's choices apply.`;
+ $('sd-message').textContent=follow?'Your settings follow Admin. You can set the lot per pair (Pairs & lot); everything else is set by Admin.':`Greyed settings are set by Admin. You can switch pairs on or off and set lots${id==='CONFLUENCE'?', and the score and own hours per pair (Score per pair)':id==='BBMA'?', and own hours per pair':''}; until you change them, Admin's choices apply.`;
 }
 function closeStrategy(){if($('strategy-dialog').open)$('strategy-dialog').close();}
 $('strategy-dialog').addEventListener('close',()=>{sdCurrent=null;strategyDirty=false;if(data)renderStrategySettings(data);});

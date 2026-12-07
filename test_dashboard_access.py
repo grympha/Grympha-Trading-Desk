@@ -16,6 +16,7 @@ from dashboard_store import Store
 USER = dict(role='user', acct=12345678, name='Ali', tabs=['overview', 'positions', 'ledger', 'trades', 'review',
                                                            'scout', 'monitor', 'settings'],
             agents=['IFVG|XAUUSD|x'], agent_rules={}, expires=9e9, licence_id='abc')
+OWN = dict(USER, desk={'follow_admin': False})   # Admin unticked Follow my settings
 ADMIN = dict(role='admin', tabs=['overview'], agents=None, name='Admin')
 
 
@@ -82,12 +83,27 @@ class Server(unittest.TestCase):
 
     def test_user_controls_save_only_their_keys(self):
         from trade_controls import DEFAULTS, controls
-        url = self.serve(USER)
+        url = self.serve(OWN)
         body = dict(DEFAULTS, trailing_enabled=True, partial_enabled=True, max_positions=3)
         self.assertEqual(self.code(lambda: self.post(url, '/api/controls', body)), 200)
         saved = controls(self.store, {'trade_controls': {}})
         self.assertEqual(saved['max_positions'], 3)
         self.assertFalse(saved['trailing_enabled'])            # the User could not switch trailing on
+
+    def test_following_admin_user_keeps_only_lots(self):
+        from trade_controls import DEFAULTS, controls
+        url = self.serve(USER)                                  # follow_admin is the default
+        body = dict(DEFAULTS, max_positions=3, pair_lots={'XAUUSD': 0.05},
+                    trade_windows={'BBMA': {'enabled': True, 'start': '01:00', 'end': '02:00'}})
+        self.assertEqual(self.code(lambda: self.post(url, '/api/controls', body)), 200)
+        saved = controls(self.store, {'trade_controls': {}})
+        self.assertEqual(saved['pair_lots'], {'XAUUSD': 0.05})
+        self.assertEqual(saved['max_positions'], DEFAULTS['max_positions'])   # Admin's, not 3
+        self.assertFalse((saved['trade_windows'].get('BBMA') or {}).get('enabled'))
+        self.assertEqual(self.code(lambda: self.post(url, '/api/pair-controls', {'BBMA': [], 'CONFLUENCE': [], 'ORB': []})), 403)
+        self.assertEqual(self.code(lambda: self.post(url, '/api/strategy-settings', {})), 403)
+        self.assertTrue(da.public_view(USER)['follow_admin'])
+        self.assertFalse(da.public_view(OWN)['follow_admin'])
 
     def test_admin_has_everything(self):
         url = self.serve(ADMIN)
@@ -105,7 +121,7 @@ class UserStrategyChoices(unittest.TestCase):
         with self.store.connect() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('strategies',?)",
                        (json.dumps({s: {'symbols': ['XAUUSD', 'BTCUSD']} for s in ('BBMA', 'CONFLUENCE', 'ORB')}),))
-        server = build_server(self.store, 0, access=dict(USER, strategies=['CONFLUENCE']))
+        server = build_server(self.store, 0, access=dict(OWN, strategies=['CONFLUENCE']))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(lambda: (server.shutdown(), server.server_close()))
         return f'http://127.0.0.1:{server.server_port}'
@@ -190,7 +206,7 @@ class LicenceDeskSettings(unittest.TestCase):
         with admin.connect() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('trade_controls',?)",
                        (json.dumps(dict(DEFAULTS, trailing_enabled=True, partial_enabled=True, max_positions=8)),))
-        desk = la.snapshot(admin, cfg)
+        desk = dict(la.snapshot(admin, cfg), follow_admin=False)
 
         user = self.store(['XAUUSD', 'EURUSD'])                     # the User's config lacks BTCUSD
         with user.connect() as db:
@@ -211,7 +227,7 @@ class LicenceDeskSettings(unittest.TestCase):
         cur = ss.load(user, {})
         cur['confluence']['pair_scores'] = {'XAUUSD': 4}
         desk = dict(strategy_settings=dict(cur, confluence=dict(cur['confluence'], min_score=3, pair_scores={'XAUUSD': 3})),
-                    disabled_pairs={'CONFLUENCE': ['EURUSD']})
+                    disabled_pairs={'CONFLUENCE': ['EURUSD']}, follow_admin=False)
         with user.connect() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (da.CHOICES_KEY, json.dumps(
                 {'pair_scores': {'XAUUSD': 5}, 'disabled_pairs': {'CONFLUENCE': ['XAUUSD']}})))
@@ -234,10 +250,33 @@ class LicenceDeskSettings(unittest.TestCase):
         with user.connect() as db:
             db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (da.CHOICES_KEY, json.dumps(
                 {'bbma_pair_hours': {'XAUUSD': {'start': '20:00', 'end': '11:00'}}})))
-        la.apply(user, {}, ['BBMA'], dict(strategy_settings=cur))
+        la.apply(user, {}, ['BBMA'], dict(strategy_settings=cur, follow_admin=False))
         self.assertEqual(ss.load(user, {})['bbma']['pair_hours'], {'XAUUSD': {'start': '20:00', 'end': '11:00'}})
-        la.apply(user, {}, ['CONFLUENCE'], dict(strategy_settings=cur))           # licence drops BBMA
+        la.apply(user, {}, ['CONFLUENCE'], dict(strategy_settings=cur, follow_admin=False))           # licence drops BBMA
         self.assertNotIn('pair_hours', ss.load(user, {})['bbma'])
+
+    def test_follow_admin_ignores_user_picks_and_takes_admin_hours(self):
+        import licence_apply as la
+        import strategy_settings as ss
+        from trade_controls import DEFAULTS, controls
+        admin = self.store(['XAUUSD', 'EURUSD'])
+        win = {'CONFLUENCE': {'enabled': True, 'start': '03:00', 'end': '21:00'}}
+        with admin.connect() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('trade_controls',?)",
+                       (json.dumps(dict(DEFAULTS, max_positions=8, trade_windows=win)),))
+        desk = dict(la.snapshot(admin, {}), disabled_pairs={'CONFLUENCE': ['EURUSD']})   # no follow_admin key = follow
+        user = self.store(['XAUUSD', 'EURUSD'])
+        with user.connect() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('trade_controls',?)",
+                       (json.dumps(dict(DEFAULTS, max_positions=3, pair_lots={'XAUUSD': 0.07})),))
+            db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (da.CHOICES_KEY, json.dumps(
+                {'pair_scores': {'XAUUSD': 5}, 'disabled_pairs': {'CONFLUENCE': ['XAUUSD']}})))
+        out = la.apply(user, {}, ['CONFLUENCE'], desk)
+        self.assertEqual(out['pairs_on']['CONFLUENCE'], ['XAUUSD'])           # Admin's on/off
+        self.assertNotEqual(ss.load(user, {})['confluence'].get('pair_scores'), {'XAUUSD': 5})
+        c = controls(user, {})
+        self.assertEqual((c['max_positions'], c['trade_windows']['CONFLUENCE']['start']), (8, '03:00'))
+        self.assertEqual(c['pair_lots'], {'XAUUSD': 0.07})                     # the User's lot size kept
 
     def test_no_strategies_switches_every_pair_off(self):
         import licence_apply as la

@@ -40,6 +40,7 @@ function renderTradeWindows(c){
  const note=$('tw-zone-note');if(note)note.textContent=twZoneLabel();
  target.innerHTML=WINDOW_STRATEGIES.map(s=>{const x=w[s]||{enabled:false,start:'00:00',end:'00:00'};
   return `<div class="trade-window-row"><label class="tw-strategy"><input type="checkbox" data-tw-enabled="${s}" ${x.enabled?'checked':''} ${demo?'disabled':''}> <b>${s}</b></label><label>From<input type="time" data-tw-start="${s}" value="${esc(twServerToLocal(x.start||'00:00'))}" ${demo?'disabled':''}></label><label>To<input type="time" data-tw-end="${s}" value="${esc(twServerToLocal(x.end||'00:00'))}" ${demo?'disabled':''}></label></div>`;}).join('');
+ if(typeof lockFollowAdmin==='function')lockFollowAdmin();
 }
 function readTradeWindows(){
  return Object.fromEntries(WINDOW_STRATEGIES.map(s=>[s,{enabled:document.querySelector(`[data-tw-enabled="${s}"]`)?.checked||false,start:twLocalToServer(document.querySelector(`[data-tw-start="${s}"]`)?.value||'00:00'),end:twLocalToServer(document.querySelector(`[data-tw-end="${s}"]`)?.value||'00:00')}]));

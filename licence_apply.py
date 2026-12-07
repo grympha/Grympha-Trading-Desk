@@ -8,6 +8,8 @@ them in the dashboard). Strategies not in the licence trade nothing: all their p
 (and ORB trading is off). The User keeps their own lots, risk %, position cap and trading hours, and the
 pairs on/off and Confluence score / own hours per pair they chose (meta licence_user_choices; until
 they choose, Admin's apply).
+Follow Admin (desk['follow_admin'], on unless Admin unticks it in the Users tab): the User's own picks are
+ignored and Admin's trading hours and position cap apply too; the User keeps only lots and risk sizing.
 To give a User new settings, Admin renews (re-issues) their licence.
 """
 from __future__ import annotations
@@ -33,6 +35,7 @@ def snapshot(store, cfg) -> dict:
     t = controls(store, cfg)
     return dict(strategy_settings=load(store, cfg), disabled_pairs=disabled_pairs(store),
                 management={k: t[k] for k in MGMT_KEYS}, bbma_tp_mode=mode(store),
+                trade_windows=t['trade_windows'], max_positions=t['max_positions'],
                 auto_early_exit=_meta(store, 'auto_early_exit'))
 
 
@@ -56,7 +59,8 @@ def apply(store, cfg, strategies, desk) -> dict:
     settings = json.loads(json.dumps(settings))
     if 'ORB' not in licensed:
         settings.setdefault('orb', {})['trade'] = False
-    choices = _meta(store, 'licence_user_choices', {}) or {}     # the User's own picks (dashboard_access)
+    follow = desk.get('follow_admin', True) is not False
+    choices = {} if follow else (_meta(store, 'licence_user_choices', {}) or {})   # the User's own picks (dashboard_access)
     if 'CONFLUENCE' in licensed:
         for k in ('pair_scores', 'pair_hours'):
             if k in choices:
@@ -77,9 +81,11 @@ def apply(store, cfg, strategies, desk) -> dict:
         chosen = user_off[s] if s in user_off else admin_off.get(s, [])
         off[s] = mine if s not in licensed else [p for p in chosen if p in mine]
     save_pairs(store, off)
-    if desk.get('management'):
+    hours = {k: desk[k] for k in ('trade_windows', 'max_positions') if follow and k in desk}
+    if desk.get('management') or hours:
         cur = {k: v for k, v in controls(store, cfg).items() if k != 'strategy_lots'}
-        cur.update({k: desk['management'][k] for k in MGMT_KEYS if k in desk['management']})
+        cur.update({k: desk['management'][k] for k in MGMT_KEYS if k in (desk.get('management') or {})})
+        cur.update(hours)
         values = validate(cur)
         with store.connect() as db:
             db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('trade_controls', json.dumps(values)))

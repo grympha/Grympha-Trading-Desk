@@ -218,7 +218,7 @@ def issue(acct, name, password, tabs=None, agents=None, agent_rules=None, days=D
         _write_json(out, lic)
         issued = _read_json(root / 'admin' / ISSUED_FILE.name, {}) or {}
         issued[str(acct)] = dict(name=name, licence_id=payload['licence_id'], tabs=payload['tabs'], agents=agents,
-                                 strategies=strategies, online=True,
+                                 strategies=strategies, online=True, follow_admin=(desk or {}).get('follow_admin', True) is not False,
                                  agent_rules=rules, issued=payload['issued'], expires=payload['expires'], file=out.name)
         _write_json(root / 'admin' / ISSUED_FILE.name, issued)
     return lic

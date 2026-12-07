@@ -17,6 +17,7 @@ USER_POSTS = frozenset({'/api/controls', '/api/strategy-lots', '/api/portfolio-c
                         '/api/strategy-settings', '/api/pair-controls', '/api/record-gate'})   # merged: only the User's own choices
 CHOICES_KEY = 'licence_user_choices'   # meta: what the User chose; kept when the licence is applied again
 USER_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'max_positions', 'trade_windows')
+LOT_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent')   # all a User keeps when following Admin
 # Data a tab needs; a User without the tab cannot read it.
 TAB_GETS = {
     'livetest': ('/api/live-test', '/api/live-test.csv', '/api/live-test-signals.csv', '/api/signal-agent',
@@ -47,10 +48,16 @@ def post_allowed(access, path) -> bool:
     return is_admin(access) or ((access or {}).get('role') == 'user' and path in USER_POSTS)
 
 
-def user_controls(current: dict, body: dict) -> dict:
+def follows_admin(access) -> bool:
+    """A User whose licence follows Admin's settings (the default): only lots and risk sizing are theirs."""
+    a = access or {}
+    return a.get('role') == 'user' and (a.get('desk') or {}).get('follow_admin', True) is not False
+
+
+def user_controls(current: dict, body: dict, follow: bool = False) -> dict:
     """A User's Settings save: only the keys a User may change; the rest stays as Admin set it."""
     merged = dict(current or {})
-    for k in USER_CONTROL_KEYS:
+    for k in (LOT_CONTROL_KEYS if follow else USER_CONTROL_KEYS):
         if k in (body or {}):
             merged[k] = body[k]
     return merged
@@ -104,7 +111,7 @@ def public_view(access) -> dict:
     a = access or {}
     out = dict(role=a.get('role', 'none'), name=a.get('name'), acct=a.get('acct'), expires=a.get('expires'),
                tabs=list(a.get('tabs') or []), agents=a.get('agents'), reason=a.get('reason'),
-               strategies=a.get('strategies'))
+               strategies=a.get('strategies'), follow_admin=follows_admin(a))
     if is_admin(a):
         out['tabs'] = out['tabs'] + ['users']
     return out

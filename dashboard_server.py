@@ -61,7 +61,7 @@ def build_server(store, port=8765, remote=(), access=None):
             import licence
             held['access']=licence.access();held['at']=time.time()
         return held['access']
-    from dashboard_access import get_allowed,post_allowed,user_controls,public_view,is_admin,CHOICES_KEY
+    from dashboard_access import get_allowed,post_allowed,user_controls,public_view,is_admin,follows_admin,CHOICES_KEY
     def user_choices(update):
         """Remember a User's own strategy choices so applying the licence again keeps them."""
         with store.connect() as db:
@@ -93,6 +93,8 @@ def build_server(store, port=8765, remote=(), access=None):
                 return self.send(b'Forbidden','text/plain',403)
             if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots','/api/users-issue','/api/record-gate'):return self.send(b'Not found','text/plain',404)
             if not post_allowed(acc(),self.path):return self.send(b'Admin only: this change is not available on a User licence','text/plain',403)
+            if self.path in ('/api/strategy-settings','/api/pair-controls') and follows_admin(acc()):
+                return self.send(b"Your licence follows Admin's settings: only lots and risk sizing can change",'text/plain',403)
             try:
                 size=int(self.headers.get('Content-Length','0'))
                 if not 0<size<=4096:raise ValueError('Invalid length')
@@ -131,7 +133,7 @@ def build_server(store, port=8765, remote=(), access=None):
                         elif mode=='renew':expires=min(max(time.time(),old['expires'])+days*86400,time.time()+366*86400)
                         lic=licence.issue(body.get('acct'),body.get('name'),body.get('password') if mode in ('create','reset') else None,
                                           tabs=body.get('tabs'),agents=agents,agent_rules=rules,days=days,expires=expires,keep=mode!='create',
-                                          strategies=body.get('strategies') or [],desk=licence_apply.snapshot(store,cfg))
+                                          strategies=body.get('strategies') or [],desk=dict(licence_apply.snapshot(store,cfg),follow_admin=body.get('follow_admin',True) is not False))
                     except licence.LicenceError as exc:return self.send(str(exc).encode(),'text/plain',400)
                     import licence_sync
                     pub=licence_sync.publish(ROOT,lic)
@@ -277,7 +279,7 @@ def build_server(store, port=8765, remote=(), access=None):
                     try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
                     except Exception:cfg={}
                     saved={k:v for k,v in current_controls(store,cfg).items() if k!='strategy_lots'}
-                    body=user_controls(saved,body if isinstance(body,dict) else {})
+                    body=user_controls(saved,body if isinstance(body,dict) else {},follows_admin(acc()))
                 values=validate(body)
                 with store.connect() as db:db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',('trade_controls',json.dumps(values)))
                 return self.send(json.dumps({'ok':True,'controls':values}).encode(),'application/json')

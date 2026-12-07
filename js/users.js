@@ -22,6 +22,7 @@ function renderUsersForm(){
  $('user-agents').innerHTML=u.agents.length?u.agents.map(a=>usersAgentBox(a.id,esc(a.label)+' · '+esc(a.symbol),false)).join('<br>'):'<span class="small muted">No agent trades live on this desk yet. Switch agents on to offer them to Users.</span>';
  $('user-strategies').innerHTML=Object.entries(u.strategies||{}).map(([k,pairs])=>`<label class="opt-inline"><input type="checkbox" data-user-strategy="${esc(k)}" ${k!=='ORB'&&pairs.length?'checked':''}> <b>${USER_STRATEGY_NAMES[k]||esc(k)}</b> <span class="muted">· ${pairs.length} pair(s) on${pairs.length?': '+esc(pairs.join(', ')):''}${k==='ORB'&&!u.orb_trades?' · ORB trading is OFF on this desk':''}</span></label>`).join('<br>');
  $('user-days').value=u.default_days;
+ $('user-follow-admin').checked=true;
 }
 function setUsersEditing(acct){
  usersEditing=acct;
@@ -40,7 +41,7 @@ function renderUsers(){
  if(!usersFormDirty&&!usersEditing){renderUsersForm();if(!$('user-password').value)$('user-password').value=usersTempPassword();}
  const rows=Object.entries(u.issued||{}).sort((a,b)=>b[1].issued-a[1].issued);
  const left=e=>Math.ceil((e*1000-Date.now())/86400000);
- $('users-list').innerHTML=rows.length?rows.map(([acct,x])=>{const d=left(x.expires);return `<tr><td><b>${esc(acct)}</b></td><td>${esc(x.name)}</td><td>${new Date(x.expires*1000).toLocaleDateString()} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span></td><td class="small">${(x.tabs||[]).map(t=>esc(u.tabs[t]||t)).join(', ')}</td><td class="small">${(x.strategies||[]).map(k=>USER_STRATEGY_NAMES[k]||esc(k)).join(', ')||'no strategy'} · ${(x.agents||[]).length} agent(s)</td><td>${usersOnline(x)}</td><td><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button> <a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></td></tr>`;}).join(''):'<tr><td colspan="7" class="small">No users registered yet.</td></tr>';
+ $('users-list').innerHTML=rows.length?rows.map(([acct,x])=>{const d=left(x.expires);return `<tr><td><b>${esc(acct)}</b></td><td>${esc(x.name)}</td><td>${new Date(x.expires*1000).toLocaleDateString()} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span></td><td class="small">${(x.tabs||[]).map(t=>esc(u.tabs[t]||t)).join(', ')}</td><td class="small">${(x.strategies||[]).map(k=>USER_STRATEGY_NAMES[k]||esc(k)).join(', ')||'no strategy'} · ${(x.agents||[]).length} agent(s)<br>${x.follow_admin===false?'Own pairs and hours':'Follows your settings'}</td><td>${usersOnline(x)}</td><td><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button> <a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></td></tr>`;}).join(''):'<tr><td colspan="7" class="small">No users registered yet.</td></tr>';
 }
 $('users-form').addEventListener('input',()=>{usersFormDirty=true;});
 $('user-new-password').onclick=()=>{$('user-password').value=usersTempPassword();};
@@ -57,6 +58,7 @@ $('users-list').addEventListener('click',e=>{
  if(gone.length){if(!shown.size)$('user-agents').innerHTML='';$('user-agents').insertAdjacentHTML('beforeend',gone.map(a=>(shown.size?'<br>':'')+usersAgentBox(a,esc(a)+' <span class="muted">· not trading live on your desk now</span>',true)).join('<br>'));}
  for(const el of document.querySelectorAll('[data-user-agent]'))el.checked=(x.agents||[]).includes(el.dataset.userAgent);
  for(const el of document.querySelectorAll('[data-user-strategy]'))el.checked=(x.strategies||[]).includes(el.dataset.userStrategy);
+ $('user-follow-admin').checked=x.follow_admin!==false;
  $('users-message').textContent=`Editing ${x.name}. Save changes keeps their password and end date; Renew adds the days above; Reset password gives them a new temporary password. All three reach their launcher through GitHub.`;
  $('users-form').scrollIntoView({block:'start'});
 });
@@ -67,12 +69,12 @@ $('users-form').onsubmit=async e=>{
  const body={mode,acct:$('user-acct').value.trim(),name:$('user-name').value.trim(),password:(mode==='create'||mode==='reset')?$('user-password').value:'',days:Number($('user-days').value),
   tabs:[...document.querySelectorAll('[data-user-tab]:checked')].map(el=>el.dataset.userTab),
   agents:[...document.querySelectorAll('[data-user-agent]:checked')].map(el=>el.dataset.userAgent),
-  strategies:[...document.querySelectorAll('[data-user-strategy]:checked')].map(el=>el.dataset.userStrategy)};
+  strategies:[...document.querySelectorAll('[data-user-strategy]:checked')].map(el=>el.dataset.userStrategy),follow_admin:$('user-follow-admin').checked};
  if(mode==='create'&&body.password.length<8){$('users-message').textContent='Set a temporary password (New makes one).';return;}
  const what={create:`Create a ${body.days}-day licence for ${body.name} (account ${body.acct})?`,save:`Save changes for ${body.name} (account ${body.acct})? Their password and end date stay the same.`,
   renew:`Renew ${body.name} (account ${body.acct}) by ${body.days} days? Their password stays the same.`,reset:`Reset the password of ${body.name} (account ${body.acct})?`}[mode];
  const pw=(mode==='create'||mode==='reset')?`\nTemporary password: ${body.password}\n\nWrite the password down now: it is not shown again.`:'';
- if(!confirm(`${what}\n\nTabs: ${body.tabs.length} · live strategies: ${body.strategies.join(', ')||'none'} (with your current settings) · live agents: ${body.agents.length}${pw}`))return;
+ if(!confirm(`${what}\n\nTabs: ${body.tabs.length} · live strategies: ${body.strategies.join(', ')||'none'} (with your current settings) · ${body.follow_admin?'follows your settings, except lot size':'User may change pairs, scores and hours'} · live agents: ${body.agents.length}${pw}`))return;
  $('users-message').textContent=mode==='create'?'Creating…':'Saving and publishing to GitHub…';
  try{
   const r=await fetch('api/users-issue',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Request':'controls'},body:JSON.stringify(body)});
