@@ -487,7 +487,7 @@ function drawLead(t){
   const rh = (h - 8) / Math.max(L.length, 6), mx = Math.max(1, ...L.map(x => Math.abs(x.net_r))), zx = 250;
   g.font = '11px JetBrains Mono, monospace';
   L.forEach((x, i) => { const y = 4 + i * rh, v = x.net_r, bw = Math.abs(v) / mx * (w - zx - 70) * (1 + Math.sin(t + i) * .01), col = v >= 0 ? C.teal : C.red;
-    g.shadowBlur = 0; g.fillStyle = C.text; g.fillText(x.symbol, 12, y + rh / 2 + 4); g.fillStyle = C.muted; g.fillText(x.strategy_id.toLowerCase().slice(0, 21), 76, y + rh / 2 + 4);
+    g.shadowBlur = 0; g.fillStyle = C.text; g.fillText(x.symbol, 12, y + rh / 2 + 4); g.fillStyle = C.muted; g.fillText(stratName(x.strategy_id).slice(0, 21), 76, y + rh / 2 + 4);
     const gr = g.createLinearGradient(zx, 0, zx + bw, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, col);
     glow(g, col, 10); g.fillStyle = gr; g.fillRect(zx, y + rh * .28, bw, rh * .44); g.fillStyle = col; g.fillText(signR(v), zx + bw + 6, y + rh / 2 + 4); });
   g.shadowBlur = 0;
@@ -496,13 +496,14 @@ function drawLead(t){
 const TIME_MODE = (() => { try { return localStorage.getItem('gtd.timeMode') === 'LOCAL' ? 'LOCAL' : 'MT5'; } catch (e) { return 'MT5'; } })();
 const homeTime = ms => TIME_MODE === 'LOCAL' ? new Date(ms).toLocaleTimeString('en-GB')
   : new Date(ms + ((typeof D !== 'undefined' && D && D.mt5_offset != null) ? D.mt5_offset : 2) * 3600e3).toLocaleTimeString('en-GB', { timeZone: 'UTC' });
+const stratName = id => ((D.strategies || []).find(s => s.id === id) || {}).name || String(id || '').replaceAll('_', ' ');
 const feedEl = $('feed'); let feedSeen = null;
 function renderFeed(){
   const F = D.feed || [];
   if (!F.length) { feedEl.innerHTML = '<div class="empty-note" style="display:block;border:0">NO SIGNAL AGENT ENTRIES YET</div>'; return; }
   const key = f => `${f.epoch}|${f.strategy_id}|${f.symbol}`, seen = feedSeen; feedSeen = new Set(F.map(key));
   feedEl.innerHTML = F.map(f => { const d = f.epoch ? homeTime(f.epoch * 1000) : '—', gr = /^[ABCX]$/.test(f.grade) ? f.grade : 'C', side = f.side === 'SELL' ? 'SELL' : 'BUY';
-    return `<div class="${seen && !seen.has(key(f)) ? 'new' : ''}"><span class="t">${d}</span><span class="g ${gr}">${gr}</span><span class="ad">${esc((f.strategy_id || '').toLowerCase())}/${esc(f.symbol)}</span><span class="s ${side}">${side}</span></div>`; }).join('');
+    return `<div class="${seen && !seen.has(key(f)) ? 'new' : ''}"><span class="t">${d}</span><span class="g ${gr}">${gr}</span><span class="ad" title="${esc(f.symbol + ' · ' + (f.label || stratName(f.strategy_id)))}">${esc(f.symbol)} · ${esc(f.label || stratName(f.strategy_id))}</span><span class="s ${side}">${side}</span></div>`; }).join('');
 }
 function renderTape(){
   const qs = D.quotes || [];

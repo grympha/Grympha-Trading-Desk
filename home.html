@@ -97,7 +97,7 @@ header{position:absolute;left:36px;right:36px;top:26px;height:64px;display:flex;
 .feed div.new{animation:feedin .6s ease-out}
 .feed .g{font-weight:600;text-align:center;border-radius:4px;padding:1px 0}
 .g.A{color:var(--gold-ink);background:var(--teal);box-shadow:0 0 10px var(--teal)}.g.B{color:var(--teal);border:1px solid var(--teal)}.g.C{color:var(--amber);border:1px solid var(--amber)}.g.X{color:var(--red);border:1px solid var(--red)}
-.feed .ad{color:#cfe9e2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.feed .t{color:var(--muted)}.feed .s.BUY{color:var(--teal)}.feed .s.SELL{color:var(--red)}
+.feed .ad{color:#cfe9e2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.feed .t{color:var(--muted)}.feed .s.BUY{color:var(--teal)}.feed .s.SELL{color:var(--red)}
 @keyframes feedin{from{opacity:0;transform:translateX(-14px);background:rgba(94,224,190,.18)}to{opacity:1;transform:none;background:transparent}}
 
 /* holographic strategy cards */
@@ -232,7 +232,7 @@ html.phone #viewport{position:static;min-height:100vh}
   </div>
 
   <div class="tape"><div class="tape-inner" id="tape"></div></div>
-  <div class="foot"><span id="foot-note"><b>LIVE TEST IS SIMULATED</b> · READ-ONLY PAGE · NOTHING HERE CAN TRADE</span><span id="foot-age">—</span></div>
+  <div class="foot"><span id="foot-note"><b>READ-ONLY PAGE</b> · NOTHING HERE CAN TRADE · LIVE TEST IS PAPER TRADING · AGENTS WITH TRADE LIVE ON ALSO PLACE REAL ORDERS</span><span id="foot-age">—</span></div>
 
   <div class="scan"></div><div class="grain"></div>
   <div class="letterbox top"></div><div class="letterbox bot"></div>
@@ -242,6 +242,6 @@ html.phone #viewport{position:static;min-height:100vh}
 
 <script src="js/three-r128.js"></script>
 <script src="js/three-bloom.js"></script>
-<script src="js/home.js?v=1.60-time"></script>
+<script src="js/home.js?v=1.60a-home"></script>
 </body>
 </html>

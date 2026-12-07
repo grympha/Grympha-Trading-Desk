@@ -206,7 +206,7 @@ def build(store, now=None, chart=None):
                       for k, v in by_agent.items()), key=lambda x: -x['net_r'])
     leaders = leaders[:6] + [x for x in leaders[-2:] if x['net_r'] < 0 and x not in leaders[:6]]
 
-    sig = [dict(epoch=f.get('entry_time'), grade=f.get('grade'), strategy_id=f.get('strategy_id'),
+    sig = [dict(epoch=f.get('entry_time'), grade=f.get('grade'), strategy_id=f.get('strategy_id'), label=f.get('label'),
                 symbol=f.get('symbol'), side=f.get('side')) for f in feed[:14]]
     try:
         from desk_identity import desk_name
@@ -224,4 +224,4 @@ def build(store, now=None, chart=None):
                     signals_24h=sum(1 for f in feed if (f.get('entry_time') or 0) >= now - DAY)),
         strategies=strategies, pairs=pairs, pair_stats=pair_stats, quotes=[quotes[s] for s in sorted(quotes)], candles=candles, chart=dict(pick, candles=None),
         dist=dist, heat=heat, heat_days=HEAT_DAYS, leaders=leaders, feed=sig, mt5_offset=meta.get('tick_offset', 2),
-        note='Read-only summary. Live Test figures are SIMULATED; nothing on this page can trade.')
+        note='Read-only summary; nothing on this page can trade. Live Test figures are paper trades; agents with Trade live on also place real orders.')
