@@ -154,10 +154,10 @@ class DashboardJournal:
                 positions = [dict(ticket=int(p.ticket),symbol=p.symbol,side='BUY' if p.type==0 else 'SELL',
                                   volume=float(p.volume),entry=float(p.price_open),current=float(p.price_current),
                                   stop_loss=float(p.sl),take_profit=float(p.tp),profit=float(p.profit),swap=float(p.swap),
-                                  currency=getattr(account,'currency',''),attribution=links.get(int(p.ticket),{}).get('strategy','UNASSIGNED'),
+                                  currency=getattr(account,'currency',''),attribution=links.get(int(p.ticket),{}).get('strategy','UNASSIGNED' if p.symbol in watch else 'NOT WATCHED'),
                                   setup_key=links.get(int(p.ticket),{}).get('setup_key'),
                                   decision=links.get(int(p.ticket),{}).get('decision'))
-                             for p in actual if p.symbol in watch]
+                             for p in actual]
                 store.positions(positions)
             except Exception:
                 store.positions([],error='Read-only MT5 positions unavailable; no account position state is inferred.')

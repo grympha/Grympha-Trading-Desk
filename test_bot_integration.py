@@ -22,7 +22,8 @@ class BotIntegration(unittest.TestCase):
                     for i in range(160)]
         mt5=SimpleNamespace(initialize=Mock(return_value=True),shutdown=Mock(),order_send=Mock(side_effect=AssertionError('Normal mode must never send an order')),
                             terminal_info=lambda:SimpleNamespace(connected=True),
-                            positions_get=lambda:[SimpleNamespace(ticket=55,symbol='XAUUSD',type=0,volume=.1,price_open=100.,price_current=101.,sl=95.,tp=110.,profit=7.5,swap=-.1)],
+                            positions_get=lambda:[SimpleNamespace(ticket=55,symbol='XAUUSD',type=0,volume=.1,price_open=100.,price_current=101.,sl=95.,tp=110.,profit=7.5,swap=-.1),
+                                                  SimpleNamespace(ticket=56,symbol='NOTWATCHED',type=1,volume=.1,price_open=1.,price_current=1.,sl=0.,tp=0.,profit=-1.,swap=0.)],
                             account_info=lambda:SimpleNamespace(currency='USD'),
                             symbol_select=lambda *_:True,
                             symbol_info_tick=lambda _:SimpleNamespace(time=now,bid=100.,ask=100.1),
@@ -56,6 +57,7 @@ class BotIntegration(unittest.TestCase):
             self.assertFalse(snap['bot_online']) # --once clean shutdown
             self.assertEqual(snap['meta']['mt5_positions']['positions'][0]['profit'],7.5)
             self.assertEqual(snap['meta']['mt5_positions']['positions'][0]['attribution'],'UNASSIGNED')
+            self.assertEqual(snap['meta']['mt5_positions']['positions'][1]['attribution'],'NOT WATCHED')  # hand trades on other pairs still show
             mt5.shutdown.assert_called_once()
             mt5.order_send.assert_not_called()
 
