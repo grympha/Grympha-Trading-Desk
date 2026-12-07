@@ -1,7 +1,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const src=require('./dashboard_source.cjs'),html=fs.readFileSync(__dirname+'/dashboard.html','utf8');
 const nodes={};const $=id=>nodes[id]??=( {innerHTML:'',textContent:'',value:'ALL',dataset:{},showModal(){this.open=true;}} );
-const ctx={$ ,setHTML:(id,h)=>{$(id).innerHTML=h;},paginate:(b,_p,items,row,o={})=>{const l=items||[];$(b).innerHTML=l.length?l.slice(0,o.pageSize||10).map((it,i)=>row(it,i)).join(''):'<tr><td colspan="'+(o.colspan||1)+'" class="empty">'+(o.empty||'')+'</td></tr>';},data:{meta:{strategies:{BBMA:{symbols:['AUDUSD']}}}},apiOnline:true,paused:false,now:()=>200,demo:false,
+const ctx={$ ,mt5Time:e=>String(e),tzTag:()=>'MT5',stratLabel:s=>String(s||''),setupName:s=>String(s||''),setHTML:(id,h)=>{$(id).innerHTML=h;},paginate:(b,_p,items,row,o={})=>{const l=items||[];$(b).innerHTML=l.length?l.slice(0,o.pageSize||10).map((it,i)=>row(it,i)).join(''):'<tr><td colspan="'+(o.colspan||1)+'" class="empty">'+(o.empty||'')+'</td></tr>';},data:{meta:{strategies:{BBMA:{symbols:['AUDUSD']}}}},apiOnline:true,paused:false,now:()=>200,demo:false,
  esc:v=>String(v??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),fmt:(v,n=2)=>Number(v).toFixed(n),date:()=>'',serverTime:()=>'ts',chip:v=>String(v),snapshot:()=>null,rowDigits:()=>2,pricePx:(v,_s,_x,d)=>v==null?'—':Number(v).toFixed(d),
  setOptions:(el,items)=>{el.items=items;},URLSearchParams};
 vm.createContext(ctx);
@@ -16,5 +16,5 @@ assert.ok(!$('review-patterns').innerHTML.includes('<unsafe>'));assert.ok($('rev
 assert.ok($('details').open);assert.ok($('detail-content').innerHTML.includes('UNKNOWN'));
 ctx.apiOnline=false;vm.runInContext('renderReview()',ctx);assert.ok($('review-state').textContent.includes('LAST REPORTED'));
 for(const id of ['tab-review','panel-review','review-state','review-rows','review-strategy','review-symbol'])assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
-assert.ok(src.includes("['overview','positions','ledger','trades','history','review','lab','livetest','monitor','settings']"));
+assert.ok(src.includes("['overview','positions','ledger','trades','history','review','lab','livetest','botdesk','scout','quant','monitor','settings','users']"));
 console.log('Trade Review rendering, escaping, stale state, modal and nine-tab wiring passed');

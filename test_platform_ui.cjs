@@ -3,7 +3,7 @@ const source=require('./dashboard_source.cjs'),html=fs.readFileSync(__dirname+'/
 const nodes={};const $=id=>nodes[id]??={innerHTML:'',textContent:'',value:'',checked:false,showModal(){this.open=true;}};
 const setHTML=(id,h)=>{$(id).innerHTML=h;};
 const paginate=(bodyId,_pagerId,items,rowHtml,opts={})=>{setHTML(bodyId,(items||[]).slice(0,opts.pageSize||10).map(rowHtml).join(''));};
-const context={$ ,setHTML,paginate,apiOnline:true,paused:false,now:()=>500,esc:v=>String(v??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),fmt:(v,n=2)=>Number(v).toFixed(n),date:()=>'',demo:false};
+const context={$ ,ltCode:v=>String(v??''),mt5Time:e=>String(e),tzTag:()=>'MT5',stratLabel:s=>String(s||''),setupName:s=>String(s||''),setHTML,paginate,apiOnline:true,paused:false,now:()=>500,esc:v=>String(v??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),fmt:(v,n=2)=>Number(v).toFixed(n),date:()=>'',demo:false};
 vm.createContext(context);vm.runInContext(source.slice(source.indexOf('let platformData=null'),source.indexOf('async function refresh(){')),context);
 vm.runInContext('renderPlatform()',context);assert.equal($('portfolio-total').textContent,'UNKNOWN');assert.ok($('portfolio-rows').innerHTML.includes('unavailable'));
 context.fixture={bot_online:true,controls:{enabled:true,total_percent:3,pair_percent:1.5,currency_percent:2},

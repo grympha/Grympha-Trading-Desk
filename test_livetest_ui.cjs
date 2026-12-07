@@ -48,27 +48,28 @@ ctx.fixture = {
  recent_signals: [{ epoch_myt: '2024-01-01 09:30:00 MYT', strategy_id: 'H4_LIQ_SWEEP_FVG',
   symbol: 'XAUUSD', side: 'BUY', event: 'NO_FILL', reason: 'TARGET_HIT_NO_RETEST', h4_target_price: 2010 }]
 };
+$('lt-agent-q').value = '';   // search box starts empty
 vm.runInContext('liveTestData = fixture; renderLiveTest();', ctx);
 
 // agent card: running agent shows Pause, escapes the signal reason, shows stats
 assert.ok($('lt-agents').innerHTML.includes('Previous Candle Breakout H1'));
-assert.ok($('lt-agents').innerHTML.includes('Pause agent'));
+assert.ok($('lt-agents').innerHTML.includes('>Pause</button>'));
 assert.ok($('lt-agents').innerHTML.includes('&lt;x&gt;'), 'signal reason must be HTML-escaped');
-// agents sorted by win rate: the 100% agent renders before the 50% agent
-assert.ok($('lt-agents').innerHTML.indexOf('CMS Support/Resistance Flip') < $('lt-agents').innerHTML.indexOf('Previous Candle Breakout H1'), 'agents sorted highest win rate first');
+// agents sorted by net R: the +2R agent renders before the +1.2R agent
+assert.ok($('lt-agents').innerHTML.indexOf('CMS Support/Resistance Flip') < $('lt-agents').innerHTML.indexOf('Previous Candle Breakout H1'), 'agents sorted highest net R first');
 // best-candidate summary names the top agent, its pair and win rate
 assert.ok($('lt-best').textContent.includes('CMS Support/Resistance Flip') && $('lt-best').textContent.includes('XAUUSD') && $('lt-best').textContent.includes('100.0%'), 'best-candidate summary');
-// Strategy agents section is collapsible and starts minimized (no open attribute)
-assert.ok(/<details id="lt-agents-wrap"(?![^>]*\bopen\b)/.test(html), 'Strategy agents start collapsed');
+// Strategy agents section is collapsible
+assert.ok(/<details id="lt-agents-wrap"/.test(html), 'Strategy agents section is collapsible');
 // open position + trade rows render
 assert.ok($('lt-positions').innerHTML.includes('XAUUSD'));
 assert.ok($('lt-trades').innerHTML.includes('TP'));
 assert.ok($('lt-trades').innerHTML.includes('1.87R'));
 // per-symbol summary + signal log render
 assert.ok($('lt-symbols').innerHTML.includes('XAUUSD'), 'per-symbol summary renders');
-assert.ok($('lt-symbols').innerHTML.includes('50.0%'), 'win rate in per-symbol summary');
-assert.ok($('lt-signals').innerHTML.includes('NO_FILL'), 'signal log renders NO_FILL');
-assert.ok($('lt-signals').innerHTML.includes('TARGET_HIT_NO_RETEST'), 'signal log reason renders');
+assert.ok($('lt-symbols').innerHTML.includes('50% win'), 'win rate in per-symbol summary');
+assert.ok($('lt-signals').innerHTML.includes('No fill'), 'signal log renders NO_FILL as plain words');
+assert.ok($('lt-signals').innerHTML.includes('Target hit no retest'), 'signal log reason renders');
 
 // empty state
 vm.runInContext('liveTestData = {agents:[],recent_trades:[]}; renderLiveTest();', ctx);

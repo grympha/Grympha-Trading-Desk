@@ -12,14 +12,16 @@ from pathlib import Path
 
 import app_updater as up
 
-GIT_ID = ['-c', 'user.name=Updater Test', '-c', 'user.email=updater@test.invalid',
+# gc.auto=0: on Windows a background auto-gc can keep the output pipe open and hang the push
+GIT_ID = ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'receive.autogc=false',
+          '-c', 'user.name=Updater Test', '-c', 'user.email=updater@test.invalid',
           '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', '-c', 'init.defaultBranch=main']
 PASS = [sys.executable, '-c', 'import sys; sys.exit(0)']
 FAIL = [sys.executable, '-c', 'import sys; sys.exit(1)']
 
 
 def git(cwd, *args):
-    r = subprocess.run(['git', *GIT_ID, *args], cwd=str(cwd), capture_output=True, text=True)
+    r = subprocess.run(['git', *GIT_ID, *args], cwd=str(cwd), capture_output=True, text=True, timeout=60)
     if r.returncode:
         raise AssertionError(f'git {args} failed: {r.stderr}')
     return r.stdout.strip()
