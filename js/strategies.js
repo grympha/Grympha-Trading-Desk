@@ -67,10 +67,10 @@ function renderStrategyList(s){
   const status=c.enabled===false?'<span class="chip bad">OFF</span>':!trading?'<span class="chip warn">ANALYSIS ONLY</span>':k==='ORB'&&!st.orb.trade?'<span class="chip warn">ANALYSIS ONLY</span>':'<span class="chip good">TRADING</span>';
   rows.push(`<tr><td><b>${d.name}</b><small>${d.sub}</small></td><td><span class="chip">LIVE STRATEGY</span></td><td class="small">${lotText(s,k,on)}</td><td>${status}</td><td>${user?'<span class="muted small">—</span>':firstTip(settingsAdvice?.strategies?.[k]?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${k}">⚙ Settings</button></td></tr>`);
  }
- for(const [id,a] of Object.entries(user?{}:agents).sort((x,y)=>(x[1].symbol||'').localeCompare(y[1].symbol||''))){
+ for(const [id,a] of Object.entries(agents).sort((x,y)=>(x[1].symbol||'').localeCompare(y[1].symbol||''))){
   const adv=settingsAdvice?.agents?.[id],lt=adv?.live_test_status;
   const status=lt==='RUNNING'?'<span class="chip good">TRADING</span>':lt==='PAUSED'?'<span class="chip warn">PAUSED · no entries</span>':lt==='REMOVED'?'<span class="chip bad">REMOVED · no entries</span>':'<span class="chip good">ON</span>';
-  rows.push(`<tr><td><b>${esc(a.label||a.strategy_id)}</b><small>Live Test agent · trading live since ${a.enabled_epoch?esc(new Date(a.enabled_epoch*1000).toLocaleDateString()):'—'}${agentListNote(id)?' · '+esc(agentListNote(id)):''}</small></td><td><span class="chip blue">PROMOTED AGENT</span>${adv?.grade?` <span class="chip">GRADE ${esc(adv.grade)}</span>`:''}</td><td class="small">${lotText(s,a.ledger,[a.symbol])}</td><td>${status}</td><td>${firstTip(adv?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${esc(id)}">⚙ Settings</button></td></tr>`);
+  rows.push(`<tr><td><b>${esc(a.label||a.strategy_id)}</b><small>Live Test agent · trading live since ${a.enabled_epoch?esc(new Date(a.enabled_epoch*1000).toLocaleDateString()):'—'}${agentListNote(id)?' · '+esc(agentListNote(id)):''}</small></td><td><span class="chip blue">PROMOTED AGENT</span>${adv?.grade?` <span class="chip">GRADE ${esc(adv.grade)}</span>`:''}</td><td class="small">${lotText(s,a.ledger,[a.symbol])}</td><td>${status}</td><td>${user?'<span class="muted small">—</span>':firstTip(adv?.tips)}</td><td class="right"><button type="button" class="button" data-sd-open="${esc(id)}">⚙ Settings</button></td></tr>`);
  }
  $('strat-rows').innerHTML=rows.join('')||'<tr><td colspan="6" class="empty">Waiting for bot data.</td></tr>';
 }
@@ -213,10 +213,10 @@ const USER_STRATEGY_FIELDS='[data-pair-score],[data-ph-on],[data-ph-start],[data
 function lockStrategyDialogForUser(id){
  if(isAdminView())return;
  const dlg=$('strategy-dialog');
- const follow=accessInfo()?.follow_admin===true,mine=follow?'[data-sd-lot]':USER_STRATEGY_FIELDS;   // follow Admin: lots only
+ const agent=!CORE_STRATEGIES[id],follow=accessInfo()?.follow_admin===true,mine=follow||agent?'[data-sd-lot]':USER_STRATEGY_FIELDS;   // follow Admin or an agent: lot only
  for(const el of dlg.querySelectorAll('input,select,textarea'))if(!el.matches(mine)){el.disabled=true;el.title='Set by Admin';}
  for(const b of dlg.querySelectorAll('[data-use-tip],[data-use-score],#sd-agent-off'))b.hidden=true;
- $('sd-message').textContent=follow?'Your settings follow Admin. You can set the lot per pair (Pairs & lot); everything else is set by Admin.':`Greyed settings are set by Admin. You can switch pairs on or off and set lots${id==='CONFLUENCE'?', and the score and own hours per pair (Score per pair)':id==='BBMA'?', and own hours per pair':''}; until you change them, Admin's choices apply.`;
+ $('sd-message').textContent=agent?'This agent trades for you with the rules, exits and hours Admin set. You can set its lot (Lot tab); blank = your default lot for the pair.':follow?'Your settings follow Admin. You can set the lot per pair (Pairs & lot); everything else is set by Admin.':`Greyed settings are set by Admin. You can switch pairs on or off and set lots${id==='CONFLUENCE'?', and the score and own hours per pair (Score per pair)':id==='BBMA'?', and own hours per pair':''}; until you change them, Admin's choices apply.`;
 }
 function closeStrategy(){if($('strategy-dialog').open)$('strategy-dialog').close();}
 $('strategy-dialog').addEventListener('close',()=>{sdCurrent=null;strategyDirty=false;if(data)renderStrategySettings(data);});

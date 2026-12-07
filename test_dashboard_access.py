@@ -105,6 +105,19 @@ class Server(unittest.TestCase):
         self.assertTrue(da.public_view(USER)['follow_admin'])
         self.assertFalse(da.public_view(OWN)['follow_admin'])
 
+    def test_user_sets_lots_only_for_their_strategies_and_agents(self):
+        from trade_controls import load_strategy_lots
+        url = self.serve(dict(USER, strategies=['CONFLUENCE']))
+        with self.store.connect() as db:
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('agent_execution',?)", (json.dumps(
+                {'IFVG|XAUUSD|x': {'label': 'IFVG', 'symbol': 'XAUUSD', 'ledger': 'AGENT:aaaa1111'}}),))
+        lots = lambda owner: self.code(lambda: self.post(url, '/api/strategy-lots', {'strategy': owner, 'lots': {'XAUUSD': 0.02}}))
+        self.assertEqual(lots('AGENT:aaaa1111'), 200)                 # their licensed agent
+        self.assertEqual(lots('CONFLUENCE'), 200)                     # their licensed strategy
+        self.assertEqual(lots('AGENT:bbbb2222'), 403)                 # not theirs
+        self.assertEqual(lots('BBMA'), 403)
+        self.assertEqual(set(load_strategy_lots(self.store)), {'AGENT:aaaa1111', 'CONFLUENCE'})
+
     def test_admin_has_everything(self):
         url = self.serve(ADMIN)
         self.assertEqual(self.code(lambda: urllib.request.urlopen(url + '/api/live-test')), 200)

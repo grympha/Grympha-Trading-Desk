@@ -210,6 +210,10 @@ def build_server(store, port=8765, remote=(), access=None):
                     from trade_controls import save_strategy_lots
                     body=json.loads(self.rfile.read(size))
                     if not isinstance(body,dict) or set(body)!={'strategy','lots'}:raise ValueError('Expected strategy and lots')
+                    if not is_admin(acc()):        # a User: lots of their licensed strategies and agents only
+                        import agent_execution
+                        mine=set(acc().get('strategies') or [])|{a.get('ledger') for a in agent_execution.load(store).values()}
+                        if body['strategy'] not in mine:return self.send(b'Not one of your licensed strategies or agents','text/plain',403)
                     saved=save_strategy_lots(store,body['strategy'],body['lots'])
                     return self.send(json.dumps({'ok':True,'strategy_lots':saved}).encode(),'application/json')
                 if self.path=='/api/agent-execution':
