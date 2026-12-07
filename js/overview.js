@@ -37,7 +37,7 @@ function render(){
  $('watch-count').textContent=ns.length;
  $('pending-count').textContent=(s.demo_orders||[]).filter(d=>['PENDING','OPEN','OPEN_PARTIAL'].includes(d.status)).length;
  const last=s.symbols.length?Math.max(...s.symbols.map(x=>x.updated_epoch)):0;
- $('last-check').textContent=last?date(last):'—';
+ $('last-check').textContent=last?mt5Time(last,false)+' MT5':'—';
  $('cadence').textContent=`Bot checks ${s.meta.poll_seconds||15}s · dashboard refreshes 5s`;
  renderBrief(s);if(page==='history')renderHistory(s);
 }
@@ -173,7 +173,7 @@ function applyAutoPair(s){
 function autoPairNote(){
  if(!autoPair||chartAgent||autoPick.symbol!==selected||autoPick.view!==view||autoPick.ratio==null)return '';
  const next=new Date((Math.floor(Date.now()/3600000)+1)*3600000);
- return ` · Auto: most active open market this hour (H1 range ${autoPick.ratio.toFixed(1)}× its usual) · next check ${next.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}`;
+ return ` · Auto: most active open market this hour (H1 range ${autoPick.ratio.toFixed(1)}× its usual) · next check ${mt5Time(next/1000,false).slice(0,5)} MT5`;
 }
 function renderPairOptions(ns,allowAuto){
  const el=$('chart-symbol'),auto=allowAuto&&autoPair;
@@ -223,14 +223,15 @@ function renderAgentBrief(s,agent){
 function renderBrief(s){
  {const agent=chartAgentInfo(s);if(agent)return renderAgentBrief(s,agent);}
  const x=s.symbols.find(x=>x.symbol===selected),p=latest(s,selected),digits=x?.quote?.digits??(p?rowDigits(p.entry,p.stop_loss,p.tp1,p.tp2):5);
- const d=(s.demo_orders||[]).find(d=>d.strategy===view&&d.symbol===selected);
+ const last=(s.demo_orders||[]).find(d=>d.strategy===view&&d.symbol===selected);
+ const d=last&&['PRECHECK','SENDING','SUBMITTED','PENDING','OPEN','OPEN_PARTIAL'].includes(last.status)?last:null;   // only a live order is "now"
  $('brief-side').textContent=d?tradeAction(d):'WAITING';
  let html=view==='CONFLUENCE'?factors(x,digits):view==='ORB'?orbBrief(x,digits):'';
- html+=`<div class="brief-context"><b>1 · Condition</b><p>${esc(x?.condition?.name||'Waiting')}</p><b>2 · Setup</b><p>${esc((p?.setup||x?.setup?.type||'Waiting').replaceAll('_',' '))}</p><b>3 · Entry</b><p>${esc(d?tradeAction(d):'WAITING')} · ${esc(x?.reason||'Waiting for analysis')}</p></div>`;
+ html+=`<div class="brief-context"><b>1 · Condition</b><p>${esc(x?.condition?.name||'Waiting')}</p><b>2 · Setup</b><p>${esc(setupName(p?.setup||x?.setup?.type||'Waiting'))}</p><b>3 · Entry</b><p>${esc(d?tradeAction(d):'WAITING')} · ${esc(x?.reason||'Waiting for analysis')}</p></div>`;
  if(p)html+=`<div class="levels">${[['Planned entry',p.entry],['SL',p.stop_loss],['TP1',p.tp1],['TP2',p.tp2]].map(([k,v])=>`<div class="level"><span>${esc(k)}</span><strong>${fmt(v,digits)}</strong></div>`).join('')}</div>`;
  html+=riskHTML(x?.risk_preview);
  if(p)html+=structuralTargetNote(p);
- if(d)html+=`<p>Actual fill: ${fmt(d.actual_entry,digits)} · ${esc(d.volume)} lots</p><button class="button" data-trade="${esc(d.key)}">Open trade detail</button>`;
+ if(last)html+=`<p>${d?'':`Last order ${esc(mt5Time(last.created))} MT5 · ${esc(tradeAction(last).toLowerCase())}`}${last.actual_entry!=null?`${d?'':' · '}Actual fill: ${fmt(last.actual_entry,digits)} · ${esc(last.volume)} lots`:''}</p><button class="button" data-trade="${esc(last.key)}">Open trade detail</button>`;
  $('brief').innerHTML=html;
 }
 

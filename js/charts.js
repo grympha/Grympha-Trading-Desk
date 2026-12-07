@@ -35,7 +35,7 @@ function chart(){
  $('chart-tf').classList.toggle('hidden',tfs.length<2);
  $('chart-bands').setAttribute('aria-pressed',String(showBands));
  const hasLevels=Object.keys(levels).length>0;
- $('chart-footer').textContent=(x?`MT5 candles · ${date(x.updated_epoch,true)}${!x.fresh?' · STALE':''}`:'Waiting for MT5 candles')+(tfs.length<2&&x?' · Restart the bot to load H1 / M15 / M5 switching':'')+(hasLevels?'':agent?' · No live trade for this agent right now':' · No active entry — waiting for a new entry')+(typeof autoPairNote==='function'?autoPairNote():'');
+ $('chart-footer').textContent=(x?`MT5 candles · ${mt5Time(x.updated_epoch)} MT5${!x.fresh?' · STALE':''}`:'Waiting for MT5 candles')+(tfs.length<2&&x?' · Restart the bot to load H1 / M15 / M5 switching':'')+(hasLevels?'':agent?' · No live trade for this agent right now':' · No active entry — waiting for a new entry')+(typeof autoPairNote==='function'?autoPairNote():'');
  setHTML('chart',candleChart(frames[tf]||[],levels,selected,{width:$('chart').clientWidth-24,digits:x?.quote?.digits,bid:x?.fresh&&x.health==='OK'?x.quote?.bid:null,tf,bands:showBands,levelName:agent||view==='BBMA'?'Entry':'Ref'}));
 }
 // ---- v1.15 candlestick chart (self-contained SVG: works offline and under the dashboard CSP) ----
@@ -65,7 +65,7 @@ function candleChart(all,d,symbol,o={}){
  const gs=niceStep(hi-lo,6);for(let v=Math.ceil(lo/gs)*gs;v<=hi;v+=gs){svg+=`<line x1="${L}" x2="${L+pw}" y1="${p(y(v))}" y2="${p(y(v))}" stroke="#1c3a33"/><text x="${L+pw+6}" y="${p(y(v)+4)}" fill="#6f9a8f" font-size="11">${price(v)}</text>`;}
  // time axis
  const every=Math.max(1,Math.round(bars.length/(narrow?4:7))),daily=['H4','D1'].includes(o.tf);
- bars.forEach((b,i)=>{if(i%every)return;const t=new Date(b.time*1000);const label=daily||t.getHours()===0&&t.getMinutes()===0?t.toLocaleDateString(undefined,{day:'numeric',month:'short'}):t.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});svg+=`<line x1="${p(cx(i))}" x2="${p(cx(i))}" y1="${T}" y2="${T+ph}" stroke="#162f29"/><text x="${p(Math.max(L+24,Math.min(L+pw-24,cx(i))))}" y="${H-9}" fill="#6f9a8f" font-size="11" text-anchor="middle">${esc(label)}</text>`;});
+ bars.forEach((b,i)=>{if(i%every)return;const t=new Date((b.time+(data?.meta?.tick_offset??2)*3600)*1000);const label=daily||t.getUTCHours()===0&&t.getUTCMinutes()===0?t.toLocaleDateString(undefined,{day:'numeric',month:'short',timeZone:'UTC'}):t.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'UTC'});svg+=`<line x1="${p(cx(i))}" x2="${p(cx(i))}" y1="${T}" y2="${T+ph}" stroke="#162f29"/><text x="${p(Math.max(L+24,Math.min(L+pw-24,cx(i))))}" y="${H-9}" fill="#6f9a8f" font-size="11" text-anchor="middle">${esc(label)}</text>`;});
  // Bollinger Bands
  if(o.bands){
   const path=k=>{let s='',open=false;bars.forEach((b,i)=>{if(fin(b[k])){s+=(open?'L':'M')+p(cx(i))+' '+p(y(b[k]));open=true;}else open=false;});return s;};

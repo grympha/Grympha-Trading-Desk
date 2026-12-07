@@ -36,7 +36,7 @@ function renderEquity(){
  let series=[],base=null,note='';
  if(eqMode==='equity'){
   series=d.points.map(p=>({t:p[0],v:p[1],b:p[2]}));
-  note=(d.sample?'SAMPLE DATA · ':'')+'MT5 equity (includes floating P/L), sampled once per minute while the bot runs'+(d.recording_since?' · recording since '+date(d.recording_since,true):'')+'. Dashed line = balance.';
+  note=(d.sample?'SAMPLE DATA · ':'')+'MT5 equity (includes floating P/L), sampled once per minute while the bot runs'+(d.recording_since?' · recording since '+mt5Time(d.recording_since)+' MT5':'')+'. Dashed line = balance.';
  }else{
   series=d.closed.map(c=>({t:c[0],v:c[1],trade:c[2],strategy:c[3],symbol:c[4]}));
   if(series.length)series.unshift({t:Math.min(series[0].t,d.start_epoch||series[0].t),v:0});
@@ -66,7 +66,7 @@ function equityChart(series,o){
  const floor=o.base!=null?y(Math.max(lo,Math.min(hi,o.base))):T+ph;
  let svg=`<svg class="equity-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Equity curve"><defs><linearGradient id="eq-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".28"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><rect width="${W}" height="${H}" fill="#0e251f"/>`;
  const gs=niceStep(hi-lo,5);for(let v=Math.ceil(lo/gs)*gs;v<=hi;v+=gs)svg+=`<line x1="${L}" x2="${L+pw}" y1="${p(y(v))}" y2="${p(y(v))}" stroke="#1c3a33"/><text x="${L+pw+6}" y="${p(y(v)+4)}" fill="#6f9a8f" font-size="11">${fmt(v,v%1?2:0)}</text>`;
- const span=t1-t0,ticks=W<600?3:5;for(let i=0;i<=ticks;i++){const t=t0+span*i/ticks,d=new Date(t*1000),label=span>2*86400?d.toLocaleDateString(undefined,{day:'numeric',month:'short'}):d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});svg+=`<text x="${p(Math.min(L+pw-20,Math.max(L+20,x(t))))}" y="${H-8}" fill="#6f9a8f" font-size="11" text-anchor="middle">${esc(label)}</text>`;}
+ const span=t1-t0,ticks=W<600?3:5;for(let i=0;i<=ticks;i++){const t=t0+span*i/ticks,d=new Date((t+(data?.meta?.tick_offset??2)*3600)*1000),label=span>2*86400?d.toLocaleDateString(undefined,{day:'numeric',month:'short',timeZone:'UTC'}):d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'UTC'});svg+=`<text x="${p(Math.min(L+pw-20,Math.max(L+20,x(t))))}" y="${H-8}" fill="#6f9a8f" font-size="11" text-anchor="middle">${esc(label)}</text>`;}
  if(o.base!=null&&o.base>lo&&o.base<hi)svg+=`<line x1="${L}" x2="${L+pw}" y1="${p(y(o.base))}" y2="${p(y(o.base))}" stroke="#4b7268" stroke-dasharray="3 3"/>`;
  svg+=`<path d="${line}V${p(floor)}H${p(x(t0))}Z" fill="url(#eq-fill)"/>`;
  if(bal)svg+=`<path d="${bal}" fill="none" stroke="#9fc8be" stroke-opacity=".6" stroke-dasharray="5 4" stroke-width="1.2"/>`;

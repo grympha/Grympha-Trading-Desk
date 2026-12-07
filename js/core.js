@@ -52,7 +52,8 @@ function snapshot(){
 }
 function renderComparison(s){
  const cfg=data.meta?.strategies||{};
- const common=(cfg.BBMA?.symbols||[]).filter(sym=>(cfg.CONFLUENCE?.symbols||[]).includes(sym));
+ const off=data.meta?.disabled_pairs||{};
+ const common=(cfg.BBMA?.symbols||[]).filter(sym=>(cfg.CONFLUENCE?.symbols||[]).includes(sym)&&!(off.BBMA||[]).includes(sym)&&!(off.CONFLUENCE||[]).includes(sym));
  const isFresh=sym=>{const b=s.allSymbols.find(x=>x.strategy==='BBMA'&&x.symbol===sym),c=s.allSymbols.find(x=>x.strategy==='CONFLUENCE'&&x.symbol===sym);return b?.fresh&&c?.fresh&&b.health==='OK'&&c.health==='OK';};
  if(common.length&&!common.some(isFresh)){$('comparison').innerHTML=`<span class="muted small">No current data for the ${common.length} shared pairs (market closed or bot waiting). The comparison returns when fresh scans arrive.</span>`;return;}
  $('comparison').innerHTML=common.length?common.map(sym=>{
@@ -60,7 +61,7 @@ function renderComparison(s){
  const fresh=b?.fresh&&c?.fresh&&b.health==='OK'&&c.health==='OK',bs=b?.condition?.side,cs=c?.condition?.side;
  const state=!fresh?'Waiting / stale':bs&&cs?(bs===cs?'Aligned bias':'Conflicting bias'):'No shared bias';
  return `<div class="compare-item"><strong>${esc(sym)}</strong><div class="directions"><span>BBMA: ${esc(fresh?bs||'NO BIAS':'Unavailable')}</span><span>Confluence: ${esc(fresh?cs||'HOLD':'Unavailable')}${fresh?' · '+(c.score??0)+'/5':''}</span></div>${chip(state,fresh&&bs&&cs?(bs===cs?'good':'warn'):'')}</div>`;
- }).join(''):'<span class="muted small">No instruments are enabled for both strategies.</span>';
+ }).join(''):'<span class="muted small">No pair is switched on for both BBMA and Confluence.</span>';
 }
 function names(s){return [...new Set([...(s.meta.symbols||[]),...s.symbols.map(x=>x.symbol)])];}
 function latest(s,sym){return s.signals.find(x=>x.symbol===sym);}
