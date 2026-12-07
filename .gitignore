@@ -1,5 +1,6 @@
 # Secrets
 .env
+.env.backup.*
 
 # Per-machine config (contains live account + terminal path); use config.example.json as the template
 config.json
@@ -60,3 +61,6 @@ admin/
 grympha_licence*.json
 licence_local.json
 licence_remember.bin*
+
+# Built locally by build_exe.cmd (starter for launcher.py)
+Grympha.exe

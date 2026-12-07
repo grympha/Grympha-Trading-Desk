@@ -4,6 +4,8 @@
 
 Extract the COMPLETE ZIP into a writable folder such as Documents\BBMA_Bot. Do not run inside ZIP or Program Files. Open the bbma_bot folder and double-click START_APP.cmd. Keep the accompanying console window open (it can be minimized); it enables graceful Stop signaling. This is a Python/Tk desktop launcher with a Windows click-to-start bootstrap, not a standalone compiled EXE or MSI installer.
 
+**Grympha.exe (optional).** Double-click build_exe.cmd once (needs Python 3.11 and internet) to make Grympha.exe in this folder. It opens the same launcher as START_APP.cmd, without a console window; keep it in the bot folder. Updates never need a rebuild, because the launcher stays a .py file. Windows may say "Windows protected your PC" the first time (the file is not signed): click More info, then Run anyway. If Python is missing, use START_APP.cmd for the install help.
+
 No PowerShell commands are required for normal setup/run. If Python is missing, the bootstrap shows instructions and offers to open the official Python download page. Install Windows Python 3.11 64-bit with pip, Tcl/Tk and IDLE, Python Launcher, and Add Python to PATH. Then double-click START_APP.cmd again. Other Python versions are not silently substituted. The official 3.11.9 release offers a 64-bit Windows installer; select that file, not embeddable or source archives. Python/MT5 downloads and account login remain user actions, not silent installations.
 
 Python: https://www.python.org/downloads/release/python-3119/
