@@ -37,6 +37,19 @@ def own_pair_hours(store,cfg,strategy):
         return dict(load_strategy_settings(store,cfg)[key.lower()].get('pair_hours') or {})
     except Exception:return {}
 BUSY={'PRECHECK','SENDING','UNCERTAIN','SUBMITTED','PENDING','OPEN','OPEN_PARTIAL','CANCEL_UNCERTAIN','REVIEW_UNKNOWN'}
+
+
+def sibling_busy(rows,signal):
+    """Label of another live version of the same agent (same agent strategy, pair and side) with an active
+    or uncertain trade, else None: several versions taking one signal would stack the same trade."""
+    family=str(signal.get('agent_id') or '').split('|')[0]
+    for r in rows:
+        if r['strategy']==signal['strategy'] or r['symbol']!=signal['symbol'] or r['status'] not in BUSY:continue
+        try:p=json.loads(r['payload'] or '{}')
+        except (TypeError,ValueError):continue
+        if family and str(p.get('agent_id') or '').split('|')[0]==family and p.get('side')==signal['side']:
+            return p.get('agent_label') or p.get('agent_id')
+    return None
 SCHEMA='''CREATE TABLE IF NOT EXISTS demo_orders (
  key TEXT PRIMARY KEY,account_hash TEXT NOT NULL,setup_key TEXT NOT NULL,strategy TEXT NOT NULL,
  symbol TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL,status TEXT NOT NULL,
@@ -303,6 +316,10 @@ class DemoExecutor:
                   currency='',profit=None,realised=None)
         if any(r['strategy']==signal['strategy'] and r['symbol']==signal['symbol'] and r['status'] in BUSY for r in all_rows):
             self.reserve(signal,'SKIPPED_BUSY',dict(base,note='This agent already has an active or uncertain live trade on this pair'))
+            return
+        twin=sibling_busy(all_rows,signal)
+        if twin:
+            self.reserve(signal,'SKIPPED_BUSY',dict(base,note=f"Another version of this agent ({twin}) already has a live {signal['side']} on this pair; one trade per signal"))
             return
         try:
             from trade_controls import controls

@@ -159,6 +159,24 @@ class Entries(Base):
         self.assertEqual(self.rows()[0]['status'], 'BLOCKED')
 
 
+class SiblingVersions(unittest.TestCase):
+    """Two versions of one agent on one pair must not stack the same trade (B6 GBPUSD, 1 Dec 2026)."""
+    def test_another_version_with_a_live_trade_same_side_blocks(self):
+        import json as _j
+        from demo_execution import sibling_busy
+        row = lambda strategy, status, agent_id, side, symbol='GBPUSD': dict(
+            strategy=strategy, symbol=symbol, status=status,
+            payload=_j.dumps(dict(agent_id=agent_id, agent_label='B6 key levels', side=side)))
+        sig = dict(strategy='AGENT:bbbb', symbol='GBPUSD', side='SELL', agent_id='B6_GUIDE|GBPUSD|v2')
+        self.assertEqual(sibling_busy([row('AGENT:aaaa', 'OPEN', 'B6_GUIDE|GBPUSD|v1', 'SELL')], sig), 'B6 key levels')
+        for rows in ([row('AGENT:aaaa', 'CLOSED', 'B6_GUIDE|GBPUSD|v1', 'SELL')],          # finished
+                     [row('AGENT:aaaa', 'OPEN', 'B6_GUIDE|GBPUSD|v1', 'BUY')],             # other side
+                     [row('AGENT:aaaa', 'OPEN', 'SNR_ZONES|GBPUSD|v1', 'SELL')],           # other agent
+                     [row('AGENT:aaaa', 'OPEN', 'B6_GUIDE|USDJPY|v1', 'SELL', 'USDJPY')],  # other pair
+                     [row('AGENT:bbbb', 'OPEN', 'B6_GUIDE|GBPUSD|v2', 'SELL')]):           # itself (SKIPPED_BUSY already)
+            self.assertIsNone(sibling_busy(rows, sig))
+
+
 class Mirror(Base):
     executor = Entries.executor
 
