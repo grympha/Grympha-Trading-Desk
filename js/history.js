@@ -13,7 +13,8 @@ function renderDaily(){
  const configured=Object.values(data?.meta?.strategies||{}).flatMap(x=>x.symbols||[]);
  setOptions(pairFilter,[...new Set([...configured,...deals.map(e=>e.symbol).filter(Boolean)])].sort(),true);
  const rows=deals.filter(e=>(pairFilter.value==='ALL'||e.symbol===pairFilter.value)&&
-  (scope==='ALL'||scope==='BOT'&&['BBMA','CONFLUENCE','ORB'].includes(e.strategy)||e.strategy===scope));
+  (scope==='ALL'||scope==='BOT'&&(['BBMA','CONFLUENCE','ORB'].includes(e.strategy)||String(e.strategy).startsWith('AGENT'))||scope==='AGENT'&&String(e.strategy).startsWith('AGENT')||e.strategy===scope));
+ const owner=Object.fromEntries((snapshot()?.demo_orders||[]).filter(o=>o.position_ticket).map(o=>[String(o.position_ticket),o.strategy]));   // which agent opened the position
  const exits=new Set(rows.filter(e=>[1,2,3].includes(e.entry)&&e.position_id>0).map(e=>e.position_id));
  const gross=rows.reduce((v,e)=>v+e.profit,0),costs=rows.reduce((v,e)=>v+e.commission+e.swap+e.fee,0),net=gross+costs;
  const stale=valid&&(!apiOnline||paused||!snapshot()?.bot_online||now()-(d.updated_epoch||0)>(d.date===d.today?Math.max(90,(data?.meta?.poll_seconds||15)*4):360));
@@ -25,11 +26,11 @@ function renderDaily(){
  $('daily-gross').textContent=valid?(gross>=0?'+':'')+fmt(gross,2)+' '+d.currency:'—';
  $('daily-costs').textContent=valid?'Commission / swap / fees: '+fmt(costs,2)+' '+d.currency:'—';
  $('daily-state').textContent=!d?'Waiting':d.status==='LOADING'?'Loading':valid?(d.date!==d.today?'Day closed':stale?'Last reported / stale':'Loaded'):'Unavailable';
- if(d?.timezone_offset_minutes!=null){const offset=d.timezone_offset_minutes,abs=Math.abs(offset);$('daily-zone').textContent='MT5 server day · UTC'+(offset>=0?'+':'-')+String(Math.floor(abs/60)).padStart(2,'0')+':'+String(abs%60).padStart(2,'0')+' · Read '+date(d.updated_epoch,true);}
+ if(d?.timezone_offset_minutes!=null){const offset=d.timezone_offset_minutes,abs=Math.abs(offset);$('daily-zone').textContent='MT5 server day · UTC'+(offset>=0?'+':'-')+String(Math.floor(abs/60)).padStart(2,'0')+':'+String(abs%60).padStart(2,'0')+' · Read '+mt5Time(d.updated_epoch)+' MT5';}
  $('daily-note').textContent=d?.error||d?.note||'Waiting for selected date to be read from MT5. Partial closes count once per position/day.';
  const localTime=epoch=>serverTime(epoch);   // deal epochs are MT5 server wall time
  if(!valid){setHTML('daily-deals','<tr><td colspan="6" class="empty">'+esc(d?.error||'Loading selected-day broker history; allow one bot check cycle.')+'</td></tr>');setHTML('daily-deals-pager','');}
- else paginate('daily-deals','daily-deals-pager',rows.slice(-200).reverse(),e=>`<tr><td>${localTime(e.epoch)}</td><td>${esc(e.ticket)}<small>Position ${esc(e.position_id)}</small></td><td>${esc(e.symbol)}<small>${esc(e.strategy)}</small></td><td>${esc(({0:'ENTRY',1:'EXIT / PARTIAL',2:'REVERSAL',3:'CLOSE BY'})[e.entry]||e.entry)}<small>${esc(e.side)} deal</small></td><td>${esc(e.volume)}<small>${esc(e.price)}</small></td><td class="${e.net>=0?'buy':'sell'}">${fmt(e.net,2)} ${esc(d.currency)}</td></tr>`,{pageSize:10,colspan:6,empty:'No trading deals for this date and scope.'});
+ else paginate('daily-deals','daily-deals-pager',rows.slice(-200).reverse(),e=>`<tr><td>${localTime(e.epoch)}</td><td>${esc(e.ticket)}<small>Position ${esc(e.position_id)}</small></td><td>${esc(e.symbol)}<small>${esc(String(e.strategy).startsWith('AGENT')&&owner[String(e.position_id)]||stratLabel(e.strategy))}</small></td><td>${esc(({0:'ENTRY',1:'EXIT',2:'REVERSAL',3:'CLOSE BY'})[e.entry]||e.entry)}<small>${esc(e.side)} deal</small></td><td>${esc(e.volume)}<small>${esc(e.price)}</small></td><td class="${e.net>=0?'buy':'sell'}">${fmt(e.net,2)} ${esc(d.currency)}</td></tr>`,{pageSize:10,colspan:6,empty:'No trading deals for this date and scope.'});
 }
 async function refreshDaily(){
  if(!data)return;
