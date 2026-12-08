@@ -5,6 +5,8 @@ About LOOK_AFTER (4 h) after a losing trade closes, the M1 candles around it are
 
   EARLY_EXIT_SAVED  closed early (not at the stop) and price later went past the stop: the exit helped.
   GAVE_BACK         reached most of the way to TP1 (or +1R) first, then reversed into a loss.
+  CHOPPY            price reached +1R later, but first went a further 1R past the stop (-2R or worse):
+                    a stop twice as wide would also have been hit, so the direction was not clear.
   NOISE_STOP        direction was right: stopped fast and/or with a stop smaller than normal 1-minute
                     movement, then price reached +1R within an hour of the stop.
   EARLY_ENTRY       direction was right but the entry chased: price had already moved >= 1R in the
@@ -36,6 +38,7 @@ SCHEMA = '''CREATE TABLE IF NOT EXISTS trade_loss_reasons (
 LABELS = {
     'EARLY_EXIT_SAVED': 'Early exit saved money',
     'GAVE_BACK': 'Gave back profit',
+    'CHOPPY': 'Choppy, no clear direction',
     'NOISE_STOP': 'Stop too tight / noise',
     'EARLY_ENTRY': 'Entered too early (chased)',
     'WRONG_TIMING': 'Right direction, wrong timing',
@@ -83,6 +86,9 @@ def classify(trade: dict, bars: list) -> dict:
     hit = lambda lvl: next((round((b[0] - t_out) / 60) for b in after if fav(b) >= lvl), None)
     m['min_to_1r'] = hit(1.0)
     m['min_to_tp1'] = hit(tp1_r) if tp1_r else None
+    if m['min_to_1r'] is not None:   # how far price went against the trade after the stop, before it reached +1R
+        upto = t_out + m['min_to_1r'] * 60
+        m['worst_before_1r'] = round(min(adv(b) for b in after if b[0] <= upto), 2)
 
     stop_exit = trade.get('exit_reason') == SL_REASON
     near = max(1.0, 0.8 * tp1_r) if tp1_r else 1.0
@@ -92,6 +98,10 @@ def classify(trade: dict, bars: list) -> dict:
     elif m['mfe_r'] is not None and m['mfe_r'] >= near:
         reason = 'GAVE_BACK'
         why = f"Went {m['mfe_r']:+.2f}R in profit" + (f" (TP1 {tp1_r:.1f}R)" if tp1_r else '') + ', then reversed.'
+    elif m['min_to_1r'] is not None and m['worst_before_1r'] <= -2.0:
+        reason = 'CHOPPY'
+        why = (f"Price went {m['worst_before_1r']:+.1f}R against the trade before it reached +1R {m['min_to_1r']} min after the stop; "
+               "a stop twice as wide would also have been hit.")
     elif m['min_to_1r'] is not None and m['min_to_1r'] <= 60 and (
             m['minutes_open'] <= 10 or (m['stop_vs_m1'] is not None and m['stop_vs_m1'] < 1.5)):
         reason = 'NOISE_STOP'

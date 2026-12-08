@@ -53,6 +53,15 @@ class Classify(unittest.TestCase):
         path = [(99.6, 100.1)] * 30 + [(98.9, 99.6)] + [(99.0, 99.8)] * 90 + [(100.0, 101.3)] * 60
         self.assertEqual(lr.classify(trade(30), bars(path))['reason'], 'WRONG_TIMING')
 
+    def test_choppy_when_price_ran_a_wider_stop_before_plus_1r(self):
+        # stopped, then price fell to -2.2R (a stop twice as wide is hit too) before reaching +1.3R
+        path = [(99.6, 100.1)] * 30 + [(98.9, 99.6)] + [(97.8, 99.0)] * 30 + [(99.0, 99.8)] * 60 + [(100.0, 101.3)] * 60
+        r = lr.classify(trade(30), bars(path))
+        self.assertEqual(r['reason'], 'CHOPPY')
+        self.assertEqual(r['label'], 'Choppy, no clear direction')
+        self.assertEqual(r['metrics']['worst_before_1r'], -2.2)
+        self.assertIn('-2.2R', r['detail'])
+
     def test_early_exit_saved(self):
         path = [(99.4, 100.1)] * 20 + [(97.5, 99.4)] * 120                # closed at -0.5R, price fell to -2.5R
         r = lr.classify(trade(20, exit_price=99.5, reason='Expert / algorithm'), bars(path))

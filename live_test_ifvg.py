@@ -11,6 +11,10 @@ becomes an inverse-FVG zone that should now act as support/resistance:
 The gap must be confirmed within `fvg_lookback` M5 candles before the flip, at least
 `min_width_ticks` wide and not already fully filled before the flip candle. Retest within
 `max_flip_to_retest` M5 candles; if a quote jumps clean past the whole zone -> NO_FILL.
+Option `skip_failed_zones` (the "no re-arm" agent, 8 Dec 2026): a zone that has failed once (cancelled as
+JUMPED_PAST_ZONE / FLIP_INVALIDATED, or any M5 close through its far side since the flip) is never armed
+again. Off by default: a 180-day XAUUSD tick replay had it lower (trail 1R/1R +102R vs +153R), while the
+Live Test record had re-armed zones losing (-6.8R / 53 trades), so it runs as its own agent to settle it.
 SL beyond the opposite side of the zone; TP frozen at flip time = nearest confirmed M15
 swing in the trade direction, beyond the zone and un-touched. Time exit 2 h after fill.
 
@@ -49,6 +53,7 @@ class InverseFvgRetest:
     # Optional trailing stop (not in DEFAULTS, so the baseline keeps its config id). 6 Dec 2026: a 1-year
     # XAUUSD tick replay gave +469R with trail 1R/1R vs +160R without; Live Test runs it beside the baseline.
     TRAIL_1R = dict(trail_activation_r=1.0, trail_distance_r=1.0)
+    NO_REARM = dict(skip_failed_zones=True)          # not in DEFAULTS either: existing agents keep their ids
 
     def __init__(self, config: dict | None = None):
         self.config = {**self.DEFAULTS, **(config or {})}
@@ -58,7 +63,8 @@ class InverseFvgRetest:
     def label(self):
         ta, td = self.config.get('trail_activation_r'), self.config.get('trail_distance_r')
         trail = f" · trail {ta:g}R/{td:g}R" if ta is not None and td is not None else ''
-        return f"Inverse FVG Retest ({self.timeframe} · {self.config.get('variant', 'BASELINE')}{trail})"
+        rearm = ' · no re-arm' if self.config.get('skip_failed_zones') else ''
+        return f"Inverse FVG Retest ({self.timeframe} · {self.config.get('variant', 'BASELINE')}{trail}{rearm})"
 
     def _emit(self, state, event, **kw):
         state.setdefault('_emit', []).append(dict(event=event, **kw))
@@ -170,6 +176,15 @@ class InverseFvgRetest:
             if not flip:
                 return None
             side = flip['side']
+            sid = self._signal_id(symbol, side, flip['upper'], flip['lower'], flip['flip_time'], quote.digits)
+            failed = state.setdefault('failed_zones', []) if c.get('skip_failed_zones') else None
+            if failed is not None and sid in failed:
+                return None
+            if failed is not None and any((b.close < flip['lower']) if side == 'BUY' else (b.close > flip['upper'])
+                   for b in candles if b.time > flip['flip_time']):
+                failed.append(sid); del failed[:-50]
+                self._emit(state, 'SKIP', reason='ZONE_ALREADY_FAILED', symbol=symbol, side=side, epoch=now)
+                return None
             sweep_ext = None
             if c.get('variant') == 'SWEEP_REQUIRED':
                 sweep_ext = self._recent_sweep(candles, side, point)
@@ -184,7 +199,7 @@ class InverseFvgRetest:
                 side=side, upper=round(flip['upper'], quote.digits), lower=round(flip['lower'], quote.digits),
                 flip_time=flip['flip_time'], sweep_extreme=(round(sweep_ext, quote.digits) if sweep_ext else None),
                 target_level=round(tp, quote.digits),
-                signal_id=self._signal_id(symbol, side, flip['upper'], flip['lower'], flip['flip_time'], quote.digits))
+                signal_id=sid)
             return None
 
         side = pend['side']
@@ -194,6 +209,8 @@ class InverseFvgRetest:
         def cancel(event, reason):
             self._emit(state, event, reason=reason, **self._log_fields(pend, symbol, now))
             state['pending'] = None
+            if c.get('skip_failed_zones') and reason in ('JUMPED_PAST_ZONE', 'FLIP_INVALIDATED'):   # the zone failed: never arm it again
+                failed = state.setdefault('failed_zones', []); failed.append(pend['signal_id']); del failed[:-50]
 
         if (ref >= tp) if buy else (ref <= tp):
             cancel('NO_FILL', 'TARGET_HIT_NO_FILL')

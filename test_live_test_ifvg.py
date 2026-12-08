@@ -100,7 +100,8 @@ class DirectAgent(unittest.TestCase):
         eng.register(InverseFvgRetest(), 'XAUUSD', 'RUNNING')
         ensure_default_agents(eng, {'symbols': ['XAUUSD', 'EURUSD']})
         var = [la for la in eng.agents.values()
-               if la.agent.strategy_id == 'INVERSE_FVG_RETEST' and la.agent.config.get('trail_activation_r')]
+               if la.agent.strategy_id == 'INVERSE_FVG_RETEST' and la.agent.config.get('trail_activation_r')
+               and not la.agent.config.get('skip_failed_zones')]
         self.assertEqual([(la.base_symbol, la.status) for la in var], [('XAUUSD', 'RUNNING')])
         with store.connect() as db:                                  # removed by the user: stays removed
             db.execute("UPDATE live_test_agents SET status='REMOVED' WHERE id=?", (var[0].id,))
@@ -127,6 +128,59 @@ class DirectAgent(unittest.TestCase):
         sig = a.evaluate(BASE + 103, q(1994.0, 1994.2, BASE + 103), inval, POINT, st, market=mkt, symbol='XAUUSD')
         self.assertIsNone(sig)
         self.assertTrue(any(e['reason'] in ('FLIP_INVALIDATED', 'JUMPED_PAST_ZONE') for e in st.get('_emit', [])))
+
+    def test_cancelled_zone_is_never_armed_again(self):
+        # 8 Dec 2026 XAUUSD: a zone cancelled as JUMPED_PAST_ZONE was found again on the next candle and filled.
+        a = self._a(InverseFvgRetest.NO_REARM)
+        mkt = FakeM15(m15_fixture())
+        st = {}
+        self._arm(a, st, mkt)
+        a.evaluate(BASE + 102, q(1994.0, 1994.2, BASE + 102), M5[:5], POINT, st, market=mkt, symbol='XAUUSD')
+        self.assertIsNone(st.get('pending'))
+        back = M5[:5] + [Bar(BASE + 5 * M5_DUR, 1995, 1997.8, 1994.5, 1997.5)]   # wick below, close back inside
+        a.evaluate(BASE + 400, q(1997.5, 1997.7, BASE + 400), back, POINT, st, market=mkt, symbol='XAUUSD')
+        self.assertIsNone(st.get('pending'))
+        sig = a.evaluate(BASE + 401, q(1997.7, 1997.9, BASE + 401), back, POINT, st, market=mkt, symbol='XAUUSD')
+        self.assertIsNone(sig)
+
+    def test_zone_closed_through_since_the_flip_is_skipped_after_a_restart(self):
+        a = self._a(InverseFvgRetest.NO_REARM)
+        mkt = FakeM15(m15_fixture())
+        st = {}                                       # fresh state: no memory of the earlier cancel
+        failed = M5[:6] + [Bar(BASE + 6 * M5_DUR, 1995.5, 1997.8, 1995.2, 1997.5)]   # M5[5] closed below the zone
+        a.evaluate(BASE + 500, q(1997.5, 1997.7, BASE + 500), failed, POINT, st, market=mkt, symbol='XAUUSD')
+        self.assertIsNone(st.get('pending'))
+        self.assertTrue(any(e.get('reason') == 'ZONE_ALREADY_FAILED' for e in st.get('_emit', [])))
+        n = len(st['_emit'])
+        a.evaluate(BASE + 800, q(1997.5, 1997.7, BASE + 800), failed + [Bar(BASE + 7 * M5_DUR, 1997.5, 1997.9, 1997, 1997.6)],
+                   POINT, st, market=mkt, symbol='XAUUSD')
+        self.assertEqual(len(st['_emit']), n)          # logged once, not on every candle
+
+    def test_without_the_option_a_failed_zone_is_armed_again_as_before(self):
+        a = self._a()
+        mkt = FakeM15(m15_fixture())
+        st = {}
+        failed = M5[:6] + [Bar(BASE + 6 * M5_DUR, 1995.5, 1997.8, 1995.2, 1997.5)]
+        a.evaluate(BASE + 500, q(1997.5, 1997.7, BASE + 500), failed, POINT, st, market=mkt, symbol='XAUUSD')
+        self.assertIsNotNone(st.get('pending'))
+        self.assertNotIn('failed_zones', st)
+
+    def test_no_rearm_agent_label_and_registration(self):
+        base, var = InverseFvgRetest(), InverseFvgRetest({**InverseFvgRetest.TRAIL_1R, **InverseFvgRetest.NO_REARM})
+        self.assertNotIn('skip_failed_zones', base.config)                  # existing agents keep their ids
+        self.assertEqual(var.label(), 'Inverse FVG Retest (M5 · BASELINE · trail 1R/1R · no re-arm)')
+        import tempfile
+        from pathlib import Path
+        from dashboard_store import Store
+        from live_test import LiveTestEngine, ensure_default_agents
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        eng = LiveTestEngine(Store(Path(tmp.name) / 'db.sqlite3'))
+        eng.register(InverseFvgRetest(), 'XAUUSD', 'RUNNING')
+        ensure_default_agents(eng, {'symbols': ['XAUUSD', 'EURUSD']})
+        got = [(la.base_symbol, la.status, la.agent.label()) for la in eng.agents.values()
+               if la.agent.config.get('skip_failed_zones')]
+        self.assertEqual(got, [('XAUUSD', 'RUNNING', var.label())])
+        self.assertIn(f"INVERSE_FVG_RETEST|XAUUSD|{var.config_id}", eng.agents)
 
     def test_sweep_required_variant_skips_without_prior_sweep(self):
         a = self._a({'variant': 'SWEEP_REQUIRED'})

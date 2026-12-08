@@ -57,7 +57,7 @@ $('trading-history-scope').onchange=()=>{$('daily-scope').value=$('trading-histo
 
 let reviewData=null,reviewRequest=0;
 let reviewDates={};
-const LOSS_LABELS={EARLY_EXIT_SAVED:'Early exit saved money',GAVE_BACK:'Gave back profit',NOISE_STOP:'Stop too tight / noise',EARLY_ENTRY:'Entered too early (chased)',WRONG_TIMING:'Right direction, wrong timing',WRONG_DIRECTION:'Wrong direction',NO_DATA:'No price data'};
+const LOSS_LABELS={EARLY_EXIT_SAVED:'Early exit saved money',GAVE_BACK:'Gave back profit',CHOPPY:'Choppy, no clear direction',NOISE_STOP:'Stop too tight / noise',EARLY_ENTRY:'Entered too early (chased)',WRONG_TIMING:'Right direction, wrong timing',WRONG_DIRECTION:'Wrong direction',NO_DATA:'No price data'};
 const signed=v=>(v>=0?'+':'')+fmt(v,2);
 const REVIEW_TAGS={SL_EXIT:'',ADVERSE_FILL_GE_0_1R:'Bad fill (0.1R or more)',SAMPLED_TP1_THEN_NET_LOSS:'Reached TP1, then lost'};
 const exitLabel=t=>t.exit_reason==='Stop loss'&&t.outcome==='WIN'?'Stop in profit (BE / trailed)':({'Expert / algorithm':'Closed by the bot','Desktop/manual':'Closed by hand'})[t.exit_reason]||t.exit_reason;

@@ -1541,13 +1541,13 @@ def live_test_symbols(cfg):
     return out
 
 
-def _add_trail_variant(engine, strategy_id, cfg, base):
-    """Register strategy_id with its TRAIL_1R config beside the baseline, in the baseline's state.
-    Added once: a variant the user removed stays removed."""
+def _add_trail_variant(engine, strategy_id, cfg, base, extra=None):
+    """Register strategy_id with its TRAIL_1R config (plus `extra`) beside the baseline, in the baseline's
+    state. Added once: a variant the user removed stays removed."""
     parent_agent = build_agent(strategy_id, cfg)
     if parent_agent is None:
         return
-    var = build_agent(strategy_id, {**cfg, **type(parent_agent).TRAIL_1R})
+    var = build_agent(strategy_id, {**cfg, **type(parent_agent).TRAIL_1R, **(extra or {})})
     vid = f"{var.strategy_id}|{base}|{var.config_id}"
     if vid in engine.agents:
         return
@@ -1703,6 +1703,8 @@ def ensure_default_agents(engine, cfg=None):
         if base == 'XAUUSD':
             ov = ((cfg.get('inverse_fvg') or {}).get('symbol_overrides') or {}).get(base) or {}
             _add_trail_variant(engine, 'INVERSE_FVG_RETEST', ov, base)
+            # ... and the same trail agent that never re-arms a failed zone (8 Dec 2026, side-by-side test)
+            _add_trail_variant(engine, 'INVERSE_FVG_RETEST', ov, base, {'skip_failed_zones': True})
             _add_trail_variant(engine, 'H4_LIQ_SWEEP_FVG', {'entry_timeframe': 'M5', **(h4_overrides.get(base) or {})},
                                base)
         # S&R Zones: one agent per mode, each with and without the regime filter (side-by-side test).
