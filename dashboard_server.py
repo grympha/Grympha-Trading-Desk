@@ -226,6 +226,11 @@ def build_server(store, port=8765, remote=(), access=None):
                     from agent_management import save_override
                     body=json.loads(self.rfile.read(size))
                     if not isinstance(body,dict) or set(body)!={'agent_id','management'}:raise ValueError('Expected agent_id and management')
+                    with store.connect() as db:
+                        row=db.execute('SELECT config FROM live_test_agents WHERE id=?',(body['agent_id'],)).fetchone()
+                    import live_test_variant
+                    if row and live_test_variant.is_variant(json.loads(row['config'] or '{}')):
+                        return self.send(b"A variant's rules are fixed: make a new variant instead",'text/plain',400)
                     saved=save_override(store,body['agent_id'],body['management'])
                     return self.send(json.dumps({'ok':True,'agent_management':saved}).encode(),'application/json')
                 if self.path=='/api/live-test-control':
@@ -243,6 +248,24 @@ def build_server(store, port=8765, remote=(), access=None):
                         agent=build_agent(body.get('strategy_id'),body.get('config') or {})
                         if agent is None:raise ValueError('Unknown or unavailable strategy')
                         eng.register(agent,str(body.get('symbol') or 'XAUUSD'),'PAUSED')
+                    elif action=='variant':        # a new paper agent: the base agent + fixed exit/stop/hours rules
+                        import live_test_variant as lv
+                        base=eng.agents.get(body.get('agent_id'))
+                        if not base:return self.send(b'Unknown agent','text/plain',400)
+                        if base.agent.strategy_id.startswith('LIVE_'):
+                            return self.send(b'Live-strategy agents follow the dashboard settings: no variants','text/plain',400)
+                        try:rules=lv.normalise(body.get('variant'))
+                        except ValueError as exc:return self.send(str(exc).encode(),'text/plain',400)
+                        agent=build_agent(base.agent.strategy_id,lv.make_config(base.agent.config,rules))
+                        if agent is None:return self.send(b'Unknown or unavailable strategy','text/plain',400)
+                        new_id=f'{agent.strategy_id}|{base.base_symbol}|{agent.config_id}'
+                        with store.connect() as db:
+                            if db.execute('SELECT 1 FROM live_test_agents WHERE id=?',(new_id,)).fetchone():
+                                return self.send(b'This variant already exists','text/plain',409)
+                            n=db.execute("SELECT COUNT(*) FROM live_test_agents WHERE config LIKE '%\"variant_rules\"%'").fetchone()[0]
+                        if n>=100:return self.send(b'Variant limit reached (100)','text/plain',409)
+                        la=eng.register(agent,base.base_symbol,'RUNNING')
+                        return self.send(json.dumps({'ok':True,'agent_id':la.id,'label':agent.label()}).encode(),'application/json')
                     elif action in ('start_all','pause_all'):
                         want='RUNNING' if action=='start_all' else 'PAUSED'
                         only=body.get('strategy_id')
@@ -300,7 +323,7 @@ def build_server(store, port=8765, remote=(), access=None):
                 with store.connect() as db:
                     rows=db.execute("SELECT id,strategy_id,symbol,config,status FROM live_test_agents WHERE status!='REMOVED' AND strategy_id NOT IN ('LIVE_BBMA','LIVE_CONFLUENCE','LIVE_ORB')").fetchall()
                 live=agent_execution.load(store)
-                agents=[dict(id=r['id'],label=agent_execution._label(r['strategy_id'],r['config']),symbol=r['symbol'],status=r['status'],live=r['id'] in live) for r in rows if r['id'] in live]
+                agents=[dict(id=r['id'],label=agent_execution._label(r['strategy_id'],r['config']),symbol=r['symbol'],status=r['status'],live=r['id'] in live) for r in rows if r['id'] in live and '"variant_rules"' not in (r['config'] or '')]   # a variant lives only in this database: no licence
                 import licence_apply
                 try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
                 except Exception:cfg={}

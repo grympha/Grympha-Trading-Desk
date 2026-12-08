@@ -24,6 +24,7 @@ except Exception:  # pragma: no cover
 
 from market_hours import MarketClosed, unexplained_gap_seconds
 from weekend_close import closing_time as weekend_closing_time   # pure clock rule, no orders
+import live_test_variant                                          # a variant's fixed rules, pure
 
 MYT = timezone(timedelta(hours=8))  # Malaysia time, no DST
 
@@ -1206,14 +1207,22 @@ class LiveTestEngine:
                 la.state['_eval_note'] = str(exc)
             # The agent still evaluates every cycle (its own state stays in step); a signal the live
             # account could not take is logged as SKIP instead of becoming a simulated trade.
-            adjust = getattr(getattr(self, 'management', None), 'entry_signal', None)
+            # A variant's rules are fixed in its config: the dashboard hooks of promoted agents never apply.
+            rules = cfg.get('variant_rules') if live_test_variant.is_variant(cfg) else None
+            mgmt = None if rules else getattr(self, 'management', None)
+            adjust = getattr(mgmt, 'entry_signal', None)
             stop_block = None
-            if signal and adjust:                       # a promoted agent's own fixed stop (as live)
+            if signal and rules:
+                signal, stop_block = live_test_variant.adjust_signal(rules, signal, q)
+            elif signal and adjust:                     # a promoted agent's own fixed stop (as live)
                 signal, stop_block = adjust(la.id, signal, q)
             block = (('WEEKEND_RULE', 'Friday close: no new entries until the market reopens') if weekend
                      else stop_block or self._live_entry_block(signal, q)) if signal else None
-            hours = getattr(getattr(self, 'management', None), 'entry_block', None)
-            if signal and not block and hours:          # a promoted agent's own trading hours (as live)
+            hours = getattr(mgmt, 'entry_block', None)
+            if signal and not block and rules:
+                block = live_test_variant.entry_block(
+                    rules, now, (self.rules_cfg or {}).get('tick_timestamp_offset_hours') or 0)
+            elif signal and not block and hours:        # a promoted agent's own trading hours (as live)
                 block = hours(la.id, now)
             if block:
                 la.state.setdefault('_emit', []).append(dict(
@@ -1223,9 +1232,10 @@ class LiveTestEngine:
             self._drain_signal_log(la, symbol, now)
             if signal:
                 pos = Simulator.open(la, signal, q, now)
-                plan = getattr(self, 'management', None)
-                if plan:
-                    pos.update(plan(la.id, pos) or {})
+                if rules:
+                    live_test_variant.apply_exits(pos, rules)
+                elif mgmt:
+                    pos.update(mgmt(la.id, pos) or {})
                 la.open_positions.append(pos)
                 la.last_signal = dict(side=signal['side'], reason=signal['signal_reason'], epoch=now)
                 self._save_position(pos)
@@ -1363,6 +1373,15 @@ class LiveTestEngine:
 
 # --------------------------------------------------------------------------- agent factory
 def build_agent(strategy_id, config):
+    agent = _build_agent(strategy_id, config)
+    rules = (config or {}).get('variant_rules')
+    if agent is not None and live_test_variant.is_variant(config):
+        base_label = agent.label
+        agent.label = lambda: f"{base_label()} · variant: {live_test_variant.describe(rules)}"
+    return agent
+
+
+def _build_agent(strategy_id, config):
     if strategy_id == PrevCandleBreakoutH1.strategy_id:
         return PrevCandleBreakoutH1(config)
     if strategy_id == CounterTrendScalper.strategy_id:
@@ -1620,8 +1639,9 @@ def replace_versions(engine, strategy_id, wanted, follow=None):
     agents follow the live Confluence agent of the same pair)."""
     ids = {f'{a.strategy_id}|{b}|{a.config_id}' for a, b in wanted if a is not None}
     with engine.store.connect() as db:
-        old = db.execute("SELECT id, symbol, status FROM live_test_agents WHERE strategy_id=? AND status!='REMOVED'",
-                         (strategy_id,)).fetchall()
+        old = [r for r in db.execute("SELECT id, symbol, status, config FROM live_test_agents "
+                                     "WHERE strategy_id=? AND status!='REMOVED'", (strategy_id,))
+               if not live_test_variant.is_variant(json.loads(r['config'] or '{}'))]   # user-made variants stay
         busy = {r['agent_id'] for r in db.execute('SELECT DISTINCT agent_id FROM live_test_positions')}
     stale = [r for r in old if r['id'] not in ids and r['id'] not in busy]
     running_pairs = {r['symbol'] for r in old if r['id'] not in ids and r['status'] == 'RUNNING'}

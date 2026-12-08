@@ -80,6 +80,16 @@ assert.ok($('lt-trades').innerHTML.includes('No closed simulated trades'));
 vm.runInContext('liveTestData = {error:"boom",agents:[],recent_trades:[]}; renderLiveTest();', ctx);
 assert.ok($('lt-note').innerHTML.includes('boom') || $('lt-note').textContent.includes('boom'));
 
+// Try a variant on a variant: the dialog starts from that variant's own rules, preview names the base agent
+$('lt-variant-dialog').showModal = () => {};
+vm.runInContext(`data = {meta:{trade_controls:{}}}; liveTestData = {agents:[{id:'B6|XAUUSD|v1', strategy_id:'B6_GUIDE', symbol:'XAUUSD',
+ label:'B6 · Rejection · variant: stop 300 pt', config:{variant_rules:{stop_points:300, trailing:'off'}}}], recent_trades:[]};
+ ltVariantOpen('B6|XAUUSD|v1');`, ctx);
+assert.equal(String($('ltv-stop').value), '300');
+assert.equal($('ltv-tr').value, 'off');
+assert.equal($('ltv-be').value, 'own');
+assert.equal($('ltv-preview').textContent, 'Creates a new paper agent B6 · Rejection · variant: no trail, stop 300 pt. The original is unchanged.');
+
 // HTML wiring: each id present exactly once
 for (const id of ['tab-livetest', 'panel-livetest', 'lt-agents', 'lt-positions', 'lt-positions-pager',
  'lt-trades', 'lt-trades-pager', 'lt-csv-all', 'lt-csv-filtered', 'lt-filter-strategy', 'lt-filter-status',

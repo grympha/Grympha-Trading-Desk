@@ -33,6 +33,7 @@ import math
 
 import agent_execution
 from trade_controls import controls, validate_windows, in_trade_window, server_minute
+from live_test_variant import apply_fixed_stop  # shared with Live Test variants (no order API there)
 
 KEY = 'agent_management'
 
@@ -181,18 +182,3 @@ def planner(store, cfg):
     plan.entry_signal = entry_signal
     return plan
 
-
-def apply_fixed_stop(signal, quote, points):
-    """Replace the signal's stop with one `points` MT5 points from the fill (BUY Ask / SELL Bid, or the
-    agent's own entry_price). Returns (signal, block)."""
-    buy = signal['side'] == 'BUY'
-    sign = 1 if buy else -1
-    entry = float(signal.get('entry_price') or (quote.ask if buy else quote.bid))
-    dist = float(points) * quote.point
-    sl = round(entry - sign * dist, quote.digits)
-    tp = signal.get('initial_tp')
-    if tp is not None and sign * (float(tp) - entry) < dist:
-        return signal, ('RR_TOO_LOW_FIXED_STOP',
-                        f'target {sign * (float(tp) - entry) / dist:.2f}R away with the fixed {points:g}-point stop')
-    extra = dict(signal.get('extra') or {}, fixed_stop_points=float(points), agent_stop_loss=signal['initial_sl'])
-    return dict(signal, initial_sl=sl, extra=extra), None

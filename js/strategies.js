@@ -211,6 +211,11 @@ function openStrategy(id){
 // is shown greyed (the server also refuses it, dashboard_access.user_strategy_settings / user_pairs).
 const USER_STRATEGY_FIELDS='[data-pair-score],[data-ph-on],[data-ph-start],[data-ph-end],[data-bh-on],[data-bh-start],[data-bh-end],[data-sd-pair],[data-sd-lot]';
 function lockStrategyDialogForUser(id){
+ // A Live Test variant's exits, stop and hours are fixed in its config (the server refuses changes); lot stays.
+ // shortcut: detects a variant by its label suffix, switch to a config flag if agent_execution starts carrying config
+ const lbl=((data?.meta?.agent_execution||{})[id]||{}).label||'';
+ if(!CORE_STRATEGIES[id]&&lbl.includes(' · variant: '))
+  for(const el of $('strategy-dialog').querySelectorAll('[name=sd-mgmt],#sd-mgmt-be,#sd-mgmt-trail,#sd-stop-pts,#sd-hours-on,#sd-hours-start,#sd-hours-end')){el.disabled=true;el.title='Set by this variant';}
  if(isAdminView())return;
  const dlg=$('strategy-dialog');
  const agent=!CORE_STRATEGIES[id],follow=accessInfo()?.follow_admin===true,mine=follow||agent?'[data-sd-lot]':USER_STRATEGY_FIELDS;   // follow Admin or an agent: lot only

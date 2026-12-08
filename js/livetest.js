@@ -125,7 +125,7 @@ function renderLiveTest() {
   return `<tr class="${a.trade_live ? 'lt-row-live' : ''}${old ? ' lt-row-old' : ''}"><td class="lt-name"><b>${esc(a.label || a.strategy_id)}</b>${a.trade_live ? '<span class="lt-live-tag">Live</span>' : ''}${state}${feed}${tick}${sig}</td>`
    + `<td><b>${esc(a.symbol)}</b></td><td class="lt-rcell" title="${(s.affected_by_data ?? 0)} trade(s) affected by data gaps"><div class="lt-rbar">${bar}</div></td>`
    + `<td class="num">${wr}</td><td class="num">${s.valid_trades ?? 0}</td>`
-   + `<td class="lt-actions">${old ? '<span class="muted small">Trades kept · cannot start</span>' : `<button type="button" class="button" data-lt-agent="${esc(a.id)}" data-lt-action="${running ? 'pause' : 'start'}">${running ? 'Pause' : 'Start'}</button>${live}`}</td></tr>`;
+   + `<td class="lt-actions">${old ? '<span class="muted small">Trades kept · cannot start</span>' : `<button type="button" class="button" data-lt-agent="${esc(a.id)}" data-lt-action="${running ? 'pause' : 'start'}">${running ? 'Pause' : 'Start'}</button>${live}`}${ltCanVary(a) ? `<button type="button" class="button" data-lt-variant="${esc(a.id)}" title="Start a new paper agent with your own exit, stop or hours rules">Try a variant</button>` : ''}</td></tr>`;
  }, { pageSize: 30, colspan: 6, empty: agents.length ? 'No agents match these filters.' : 'No Live Test agents registered yet. Start the bot to initialise the default agents.' });
 
  const positions = [];
@@ -191,7 +191,72 @@ function ltCsvDownload(rows, name) {
 }
 
 // ---- wire static controls (panel elements exist at load) ----
-$('lt-agents').addEventListener('click', e => { const b = e.target.closest('[data-lt-agent]'); if (b) ltControl(b.dataset.ltAgent, b.dataset.ltAction); });
+$('lt-agents').addEventListener('click', e => {
+ const v = e.target.closest('[data-lt-variant]'); if (v) return ltVariantOpen(v.dataset.ltVariant);
+ const b = e.target.closest('[data-lt-agent]'); if (b) ltControl(b.dataset.ltAgent, b.dataset.ltAction);
+});
+
+// ---- Try a variant: a new paper agent = this agent + fixed break-even / trailing / stop / hours ----
+const ltCanVary = a => !String(a.strategy_id).startsWith('LIVE_') && !demo && (typeof isAdminView !== 'function' || isAdminView());
+let ltVariantBase = null;
+function ltVariantRules() {
+ const num = id => $(id).value === '' ? NaN : Number($(id).value), v = {};
+ const be = $('ltv-be').value, tr = $('ltv-tr').value;
+ if (be !== 'own') v.breakeven = be === 'off' ? 'off' : { r: num('ltv-be-r'), offset_points: num('ltv-be-off') || 0 };
+ if (tr !== 'own') v.trailing = tr === 'off' ? 'off' : { start_r: num('ltv-tr-start'), distance_r: num('ltv-tr-dist') };
+ if ($('ltv-stop').value !== '') v.stop_points = num('ltv-stop');
+ if ($('ltv-hours').checked) v.window = { start: $('ltv-from').value, end: $('ltv-to').value };
+ return v;
+}
+// Same wording as the server's label suffix (live_test_variant.describe).
+function ltVariantText(v) {
+ const p = [], g = x => String(+Number(x).toFixed(4));
+ if (v.breakeven === 'off') p.push('no BE'); else if (v.breakeven) p.push(`BE ${g(v.breakeven.r)}R`);
+ if (v.trailing === 'off') p.push('no trail'); else if (v.trailing) p.push(`trail ${g(v.trailing.start_r)}R/${g(v.trailing.distance_r)}R`);
+ if (v.stop_points != null) p.push(`stop ${g(v.stop_points)} pt`);
+ if (v.window) p.push(`${v.window.start}–${v.window.end}`);
+ return p.join(', ');
+}
+function ltVariantSync() {
+ $('ltv-be-r').disabled = $('ltv-be-off').disabled = $('ltv-be').value !== 'set';
+ $('ltv-tr-start').disabled = $('ltv-tr-dist').disabled = $('ltv-tr').value !== 'set';
+ $('ltv-from').disabled = $('ltv-to').disabled = !$('ltv-hours').checked;
+ const t = ltVariantText(ltVariantRules()), a = ltVariantBase || {};
+ const base = String(a.label || a.strategy_id).split(' · variant: ')[0];   // a variant's rules are replaced, not added
+ $('ltv-preview').textContent = t ? `Creates a new paper agent ${base} · variant: ${t}. The original is unchanged.` : 'Change at least one rule from the agent’s own.';
+ $('ltv-save').disabled = !t;
+}
+function ltVariantOpen(id) {
+ const a = ((liveTestData && liveTestData.agents) || []).find(x => x.id === id); if (!a) return;
+ const c = (data && data.meta && data.meta.trade_controls) || {};
+ ltVariantBase = a;
+ $('ltv-sub').textContent = `${a.label || a.strategy_id} · ${a.symbol}`;
+ // A variant of a variant starts from that variant's own rules (the new rules replace them).
+ const v = (a.config && a.config.variant_rules) || {}, be = v.breakeven, tr = v.trailing;
+ $('ltv-be').value = be === 'off' ? 'off' : be ? 'set' : 'own';
+ $('ltv-tr').value = tr === 'off' ? 'off' : tr ? 'set' : 'own';
+ $('ltv-stop').value = v.stop_points ?? '';
+ $('ltv-hours').checked = !!v.window;
+ if (v.window) { $('ltv-from').value = v.window.start; $('ltv-to').value = v.window.end; }
+ $('ltv-be-r').value = be?.r ?? 1; $('ltv-be-off').value = be?.offset_points ?? c.breakeven_offset_points ?? 0;
+ $('ltv-tr-start').value = tr?.start_r ?? c.trailing_start_r ?? 1; $('ltv-tr-dist').value = tr?.distance_r ?? c.trailing_distance_r ?? 1;
+ $('ltv-message').textContent = '';
+ ltVariantSync(); $('lt-variant-dialog').showModal();
+}
+async function ltVariantSave() {
+ const btn = $('ltv-save'); btn.disabled = true; $('ltv-message').textContent = '';
+ try {
+  const res = await fetch('api/live-test-control', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard-Request': 'controls' }, body: JSON.stringify({ action: 'variant', agent_id: ltVariantBase.id, variant: ltVariantRules() }) });
+  if (!res.ok) throw Error(res.status === 400 || res.status === 409 ? await res.text() : 'HTTP ' + res.status);
+  const out = await res.json();
+  $('lt-variant-dialog').close();
+  await refreshLiveTest(true);
+  const n = $('lt-note'); if (n) n.textContent = 'Variant started: ' + out.label;
+ } catch (err) { $('ltv-message').textContent = 'Not started: ' + err.message; btn.disabled = false; }
+}
+for (const id of ['ltv-be', 'ltv-tr', 'ltv-hours', 'ltv-be-r', 'ltv-be-off', 'ltv-tr-start', 'ltv-tr-dist', 'ltv-stop', 'ltv-from', 'ltv-to']) $(id).addEventListener('input', ltVariantSync);
+$('ltv-save').addEventListener('click', ltVariantSave);
+$('lt-variant-dialog').addEventListener('click', e => { if (e.target.closest('[data-ltv-close]')) $('lt-variant-dialog').close(); });
 // "Trade live" switch: the agent's NEW simulated entries are also placed on MT5 (listed in Settings).
 $('lt-agents').addEventListener('change', async e => {
  const box = e.target.closest('[data-lt-live]'); if (!box) return;
@@ -200,6 +265,7 @@ $('lt-agents').addEventListener('change', async e => {
  const msg = on
   ? `Trade ${a.label || a.strategy_id} · ${a.symbol} LIVE?\n\nIts NEW simulated entries will also be placed on MT5 at market, sized by Settings → Trade management, with the usual position cap, news filter, weekend rule and duplicate guard. Exits, partial closes and stop moves copy the simulation.\n\nLive Test record: ${s.valid_trades ?? 0} trades · net ${Number(s.net_r || 0) >= 0 ? '+' : ''}${Number(s.net_r || 0).toFixed(2)}R.`
     + (a.status !== 'RUNNING' ? '\n\nThis agent is PAUSED in Live Test: start it, or it opens no trades.' : '')
+    + (((liveTestData && liveTestData.agents) || []).some(x => x.id !== a.id && x.trade_live && x.strategy_id === a.strategy_id && x.symbol === a.symbol) ? '\n\nAnother version of this agent already trades live on this pair: a signal opens only one live trade.' : '')
     + (real ? '\n\n⚠ This is a REAL account. Real money.' : '')
   : `Stop live trading for ${a.label || a.strategy_id} · ${a.symbol}?\n\nNo new live entries. An open live trade keeps copying the simulation until it closes.`;
  if (!confirm(msg)) { box.checked = !on; return; }
