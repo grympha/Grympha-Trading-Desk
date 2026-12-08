@@ -134,7 +134,7 @@ def _orders(store, limit=120, mt5_offset=0):
             events.append(dict(t=sent, who='trader', text=f"Sent {p.get('side', '')} {symbol} {p.get('volume', '')} lot · {name}"))
             if status == 'CLOSED' and p.get('exit_epoch'):
                 r = p.get('realised')
-                events.append(dict(t=p['exit_epoch'] - mt5_offset * 3600, who='trader',  # deal time is MT5 server wall time
+                events.append(dict(t=p['exit_epoch'] - mt5_offset * 3600, who='trader', usd=r,  # deal time is MT5 server wall time
                                    text=f"Closed {symbol} {'' if r is None else ('+' if r >= 0 else '') + format(r, '.2f') + ' USD'} · {name}"))
     return dict(open=open_n, events=events)
 
@@ -275,6 +275,20 @@ def build(store, now=None, mt5_offset=0):
                          for f in feed if f.get('t')][:10]
     out['history'] = history
     out['recap'] = _safe(lambda: _recap(out, events, now, mt5_offset), {})
+    # Roster view: which hours each bot was busy today, and the day strip (wins, losses, A grades)
+    _, day0 = _day_start(now, mt5_offset)
+    hour = lambda t: (t - day0) / 3600
+    today = [e for e in events if e['t'] >= day0] + [dict(t=f['t'], who='grader', grade=f.get('grade'))
+                                                     for f in feed if (f.get('t') or 0) >= day0]
+    activity = {}
+    for e in today:
+        h = min(23, int(hour(e['t'])))
+        activity.setdefault(e['who'], [False] * 24)[h] = True
+    out['activity'] = activity
+    out['day'] = sorted(([dict(h=round(hour(e['t']), 4), kind='win' if e['usd'] >= 0 else 'loss') for e in today
+                          if e.get('usd') is not None] +
+                         [dict(h=round(hour(e['t']), 4), kind='a') for e in today if e.get('grade') == 'A']),
+                        key=lambda e: e['h'])
     log = _grade_steps(feed, now)
     log += events
     log = sorted((e for e in log if e.get('t')), key=lambda e: -e['t'])[:30]

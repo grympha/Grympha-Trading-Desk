@@ -129,6 +129,21 @@ class BotDeskTest(unittest.TestCase):
         self.assertIn('Stopped 12 entries', d['recap']['risk'])
         self.assertIn('No trades closed', d['recap']['trader'])
 
+    def test_day_strip_and_hourly_activity(self):
+        day0 = 86400 * 20                              # 00:00 MT5 with offset 0
+        now = day0 + 9 * 3600 + 600                    # 09:10
+        self._order('w', 'CLOSED', dict(side='BUY', volume=0.01, submitted_epoch=day0 + 2 * 3600,
+                                        exit_epoch=day0 + 3 * 3600, realised=4.0), now - 100)
+        self._order('l', 'CLOSED', dict(side='BUY', volume=0.01, submitted_epoch=day0 + 3 * 3600,
+                                        exit_epoch=day0 + 8 * 3600 + 60, realised=-2.0), now - 90)
+        self._order('n', 'BLOCKED_NEWS', dict(created=day0 + 5 * 3600), now - 80)
+        d = bot_desk.build(self.store, now=now)
+        self.assertEqual(sorted((e['h'], e['kind']) for e in d['day']), [(3.0, 'win'), (round(8 + 1 / 60, 4), 'loss')])
+        self.assertEqual(len(d['activity']['trader']), 24)
+        self.assertEqual([h for h, on in enumerate(d['activity']['trader']) if on], [2, 3, 8])
+        self.assertEqual([h for h, on in enumerate(d['activity']['risk']) if on], [5])
+        self.assertNotIn('scout', d['activity'])        # no hourly record for Scout: the card says so instead
+
     def test_read_only_module(self):
         src = Path(bot_desk.__file__).read_text(encoding='utf-8')
         for word in ('INSERT', 'UPDATE ', 'DELETE', 'order_send', 'agent_execution.save'):

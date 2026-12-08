@@ -3,6 +3,8 @@
 // three.js (js/three-r128.js) loads the first time the tab opens, so other pages never pay for it.
 'use strict';
 let bdData = null, bdBusy = false, bdLast = 0, bdThree = null, bdScene = null, bdSel = null;
+// Roster (cards and the day strip) is the default view; Office is the 3D room, loaded the first time it opens.
+let bdView = 'roster'; try { if (localStorage.getItem('gtd.bdView') === 'office') bdView = 'office'; } catch {}
 const BD_REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const BD_TICKET_PATH = ['scanner', 'grader', 'gate', 'risk', 'trader'];
 const bdR = v => `${v >= 0 ? '+' : ''}${v}R`;
@@ -15,16 +17,30 @@ async function refreshBotDesk() {
   if (!res.ok) throw Error(res.status === 403 ? 'Not on this licence' : 'HTTP ' + res.status);
   const fresh = await res.json(), firstLog = bdData && bdData.log[0] && bdData.log[0].t;
   bdData = fresh; renderBotDeskSide();
-  await bdEnsureScene();
-  bdApplyStates();
-  const day = new Date((bdData.server_epoch + (bdData.mt5_offset || 0) * 3600) * 1000).toISOString().slice(0, 10);
-  let seen = ''; try { seen = localStorage.getItem('gtd.bdRound') || ''; } catch {}
-  if (seen !== day) { try { localStorage.setItem('gtd.bdRound', day); } catch {} bdPlayRound(); }   // the morning round, once a day
-  if (firstLog && bdData.log[0] && bdData.log[0].t !== firstLog) bdSendTicket();   // a new step: pass it down the desk
+  if (bdView === 'office') {
+   await bdOpenOffice();
+   if (firstLog && bdData.log[0] && bdData.log[0].t !== firstLog) bdSendTicket();   // a new step: pass it down the desk
+  }
   $('bd-msg').hidden = true;
- } catch (e) { $('bd-msg').hidden = false; $('bd-msg').textContent = 'Bot Desk unavailable: ' + e.message; bdLast = 0; }
+ } catch (e) { for (const id of ['bd-msg', 'bd-alerts']) { $(id).hidden = false; $(id).textContent = 'Bot Desk unavailable: ' + e.message; } bdLast = 0; }
  finally { bdBusy = false; }
 }
+
+async function bdOpenOffice() {
+ await bdEnsureScene();
+ bdApplyStates();
+ const day = new Date((bdData.server_epoch + (bdData.mt5_offset || 0) * 3600) * 1000).toISOString().slice(0, 10);
+ let seen = ''; try { seen = localStorage.getItem('gtd.bdRound') || ''; } catch {}
+ if (seen !== day) { try { localStorage.setItem('gtd.bdRound', day); } catch {} bdPlayRound(); }   // the morning round, once a day
+}
+function bdSetView(v) {
+ bdView = v; try { localStorage.setItem('gtd.bdView', v); } catch {}
+ $('bd-roster').hidden = v !== 'roster'; $('bd-office').hidden = v !== 'office';
+ for (const b of document.querySelectorAll('[data-bd-view]')) b.setAttribute('aria-pressed', String(b.dataset.bdView === v));
+ if (v === 'office' && bdData) bdOpenOffice().catch(e => { $('bd-msg').hidden = false; $('bd-msg').textContent = 'Office unavailable: ' + e.message; });
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-bd-view]'); if (b) bdSetView(b.dataset.bdView); });
+bdSetView(bdView);
 
 // ---- what each bot is doing, from the summary ----
 function bdBots() {
@@ -99,6 +115,36 @@ function renderBotDeskSide() {
      : `<p class="small muted">No steps logged here. ${tab ? 'The full story is in ' + esc(tabName) + '.' : ''}</p>`);
  }
  setHTML('bd-recap', bdRecapLines().map(r => `<li><b>${esc(r.name)}</b>${esc(r.line)}</li>`).join(''));
+ bdRenderTop(bots); bdRenderRoster(bots);
+}
+// Shared top (both views): today's real trades and anything that needs you.
+function bdRenderTop(bots) {
+ const td = bdData.today || {}, cls = v => v >= 0 ? 'up' : 'down', closed = td.closed || 0;
+ setHTML('bd-today', [
+  ['Today', closed ? `${td.net_usd >= 0 ? '+' : ''}${Number(td.net_usd).toFixed(2)} USD` : '—', closed ? cls(td.net_usd) : ''],
+  ['In R', closed ? bdR(Number(td.net_r).toFixed(2)) : '—', closed ? cls(td.net_r) : ''],
+  ['Won / lost', closed ? `${td.wins} / ${td.losses}` : '—', ''],
+  ['Open now', td.open ? `${td.open} · ${Number(td.open_risk_usd).toFixed(2)} USD at risk` : '0', ''],
+ ].map(([k, v, c]) => `<div><small>${k}</small><b class="${c}">${esc(v)}</b></div>`).join(''));
+ const alerts = bots.filter(b => b.state === 'alert').map(b => `${b.name}: ${((bdData.states || {})[b.id] || {}).why || b.say}`);
+ $('bd-alerts').hidden = !alerts.length; $('bd-alerts').textContent = alerts.length ? 'Needs you · ' + alerts.join(' · ') : '';
+}
+const bdHex = n => '#' + n.toString(16).padStart(6, '0');
+// Roster: each bot as a card with its hours busy today; the day as one strip of wins, losses and A grades.
+function bdRenderRoster(bots) {
+ const act = bdData.activity || {}, off = (bdData.mt5_offset || 0) * 3600, nowH = ((bdData.server_epoch + off) % 86400) / 3600;
+ setHTML('bd-crew', bots.map(b => {
+  const hours = act[b.id], fact = (bdData.recap || {})[b.id] || b.fact;
+  const bars = hours ? `<div class="bd-hours" aria-label="Hours busy today">${hours.map((on, h) => `<i class="${on ? 'on' : h > nowH ? 'later' : ''}"></i>`).join('')}</div>`
+   : `<p class="bd-nohours">${b.id === 'scanner' || b.id === 'scout' ? 'Works every cycle' : 'No hourly record'}</p>`;
+  return `<button type="button" class="bd-mate ${b.state}" data-bd="${b.id}" aria-pressed="${bdSel === b.id}">`
+   + `<span class="bd-mate-head"><span class="bd-face" style="background:${bdHex(b.color)}">${esc(b.name.slice(0, 2))}</span>`
+   + `<span><b>${esc(b.name)}</b><small>${esc(b.role)}</small></span><span class="bd-state ${b.state}">${b.state}</span></span>`
+   + `<p>${esc(fact)}</p>${bars}</button>`;
+ }).join(''));
+ const label = { win: 'Trade won', loss: 'Trade lost', a: 'Grade A' };
+ setHTML('bd-day', (bdData.day || []).map(e => `<i class="${e.kind}" style="left:${(e.h / 24 * 100).toFixed(2)}%" title="${label[e.kind]} ${String(Math.floor(e.h)).padStart(2, '0')}:${String(Math.round(e.h % 1 * 60) % 60).padStart(2, '0')} MT5"></i>`).join('')
+  + `<span class="now" style="left:${(nowH / 24 * 100).toFixed(2)}%" title="Now"></span>`);
 }
 // Where each bot's full story lives (the page tabs).
 const BD_TABS = { scout: ['scout', 'Market Scout'], scanner: ['livetest', 'Live Test'], grader: ['livetest', 'Live Test'],
@@ -437,7 +483,7 @@ async function bdEnsureScene() {
  requestAnimationFrame(bdFrame);
 }
 
-function bdVisible() { const p = $('panel-botdesk'); return p && !p.hidden && !document.hidden; }
+function bdVisible() { const p = $('panel-botdesk'); return p && !p.hidden && !document.hidden && bdView === 'office'; }
 
 function bdApplyStates() {
  const S = bdScene; if (!S) return;
