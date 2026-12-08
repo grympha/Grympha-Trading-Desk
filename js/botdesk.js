@@ -29,7 +29,7 @@ function bdBots() {
  const ago = e => { if (!e) return '—'; const m = Math.max(0, Math.round((now - e) / 60)); return m < 60 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; }, recent = who => last[who] && now - last[who] < work;
  const sc = d.scanner, gr = d.grader, gt = d.gate, so = d.scout, qu = d.quant, rv = d.review, od = d.orders, rk = d.risk || {};
  const lastTrade = (d.log || []).find(l => l.who === 'trader'), lastGrade = (gr && gr.feed || [])[0], best = sc && sc.top && sc.top[0];
- return [
+ const bots = [
   { id: 'scout', name: 'Scout', role: 'reads the market', color: 0x6c94ce,
    state: !so ? 'idle' : so.ok && !/disconnect/i.test(so.note) ? 'working' : 'alert',
    fact: !so ? 'No report' : `Report ${ago(so.at)} ago${so.note ? '. ' + so.note : ''}`,
@@ -63,6 +63,13 @@ function bdBots() {
    fact: !qu ? 'No data' : `Last run ${ago(qu.at)} ago: ${qu.edge} with an edge, ${qu.losing} losing`,
    say: qu ? `${qu.edge} agents show an edge` : 'No backtest yet' },
  ];
+ // The server decides each state (bot_desk._states): working = acted in the last 30 min, alert = needs you.
+ for (const b of bots) {
+  const s = (d.states || {})[b.id]; if (!s) continue;
+  b.state = s.state;
+  if (s.state === 'alert' && s.why) { b.say = s.why; b.fact = s.why + '. ' + b.fact; }
+ }
+ return bots;
 }
 
 function renderBotDeskSide() {
@@ -283,7 +290,8 @@ function bdWalkerStep(S, w, dt, t) {
 }
 
 function bdPlanLead(S) {
- const w = S.lead, live = S.bots.filter(b => (S.states[b.id] || 'idle') !== 'idle');
+ const w = S.lead, alert = S.bots.filter(b => S.states[b.id] === 'alert');
+ const live = [...alert, ...S.bots.filter(b => (S.states[b.id] || 'idle') !== 'idle')];   // bots in alert get visited twice as often
  const target = live.length ? live[w.next++ % live.length] : S.bots[w.next++ % S.bots.length];
  w.path = bdRoute(w.bot.root.position, target.stand);
  w.onArrive = () => { w.talk = { with: target, t: 0 }; };

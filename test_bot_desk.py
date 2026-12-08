@@ -66,6 +66,42 @@ class BotDeskTest(unittest.TestCase):
         self.assertIs(bot_desk.build(self.store, now=1005.0), first)
         self.assertEqual(bot_desk.build(self.store, now=1000.0 + bot_desk.CACHE_SECONDS + 1)['orders']['open'], 1)
 
+    def test_states_are_honest(self):
+        now = 100000.0
+        out = dict(scout=dict(ok=True, at=now - 3 * 3600, note=''),
+                   scanner=dict(running=10, feed=0), grader=None, gate=dict(mode='shadow'),
+                   quant=dict(at=now - 40 * 3600, job='FAILED'), review=dict(total=5, at=now - 60),
+                   orders=dict(open=8), risk=dict(max_positions=8))
+        last = dict(grader=now - 5 * 60, trader=now - 3 * 3600, risk=now - 10 * 60)
+        s = bot_desk._states(out, last, now)
+        self.assertEqual(s['scout']['state'], 'alert')
+        self.assertIn('3 h old', s['scout']['why'])
+        self.assertEqual(s['scanner']['state'], 'alert')
+        self.assertEqual(s['grader']['state'], 'working')
+        self.assertEqual(s['gate']['state'], 'idle')
+        self.assertEqual(s['trader']['state'], 'working')                 # trades open
+        self.assertEqual(s['risk']['state'], 'alert')                     # all 8 slots in use
+        self.assertIn('8 of 8', s['risk']['why'])
+        self.assertEqual(s['reviewer']['state'], 'working')
+        self.assertEqual(s['quant']['state'], 'alert')
+        quiet = bot_desk._states(dict(scout=dict(ok=True, at=now - 600, note=''), scanner=dict(running=10, feed=10),
+                                      quant=dict(at=now - 40 * 3600, job='DONE'), orders=dict(open=0),
+                                      risk=dict(max_positions=8), review=dict(total=5, at=now - 7200)), {}, now)
+        self.assertEqual(quiet['scout']['state'], 'working')
+        self.assertEqual(quiet['scanner']['state'], 'working')
+        for bot in ('grader', 'gate', 'trader', 'risk', 'reviewer', 'quant'):
+            self.assertEqual(quiet[bot]['state'], 'idle', bot)
+
+    def test_log_folds_low_grades(self):
+        feed = [dict(t=900 - i, label='Agent', symbol='XAUUSD', side='BUY', grade=g)
+                for i, g in enumerate(['C', 'A', 'X', 'C', 'B'])]
+        log = bot_desk._grade_steps(feed, now=1000.0)
+        texts = [e['text'] for e in log]
+        self.assertEqual(sum('grade A' in t for t in texts), 1)
+        self.assertEqual(sum('grade B' in t for t in texts), 1)
+        self.assertFalse(any('grade C' in t or 'grade X' in t for t in texts))
+        self.assertIn('3 setups graded C or X in the last hour', texts)
+
     def test_read_only_module(self):
         src = Path(bot_desk.__file__).read_text(encoding='utf-8')
         for word in ('INSERT', 'UPDATE ', 'DELETE', 'order_send', 'agent_execution.save'):

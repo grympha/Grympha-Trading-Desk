@@ -12,10 +12,11 @@ import time
 
 CACHE_SECONDS = 15              # the Live Test report takes seconds; polls inside this reuse the last build
 _cache = {}
-WORK_SECONDS = 2 * 3600
+WORK_SECONDS = 30 * 60          # a bot that acted in the last 30 min counts as working
+SCOUT_STALE = 2 * 3600          # the hourly market report is late after this
 TOP_MIN_TRADES = 5               # the board's leaders need at least this many closed Live Test trades
 TV_SYMBOLS = ('XAUUSD', 'BTCUSD', 'ETHUSD', 'XAGUSD', 'EURUSD', 'GBPUSD', 'USDJPY')
-TV_BARS = 60          # a bot that acted in the last 2 h counts as working
+TV_BARS = 60
 OPEN_STATES = ('OPEN',)
 RISK_SAID_NO = {'BLOCKED_NEWS': 'news pause', 'SKIPPED_CAPACITY': 'trade limit full',
                 'SKIPPED_WINDOW': 'outside trading hours', 'SKIPPED_WEEKEND': 'weekend rule'}
@@ -54,9 +55,9 @@ def _scanner(store):
 
 def _grader(store):
     from signal_agent import report
-    r = report(store, limit=12)
+    r = report(store, limit=60)
     feed = [dict(t=f.get('entry_time'), label=f.get('label'), symbol=f.get('symbol'), side=f.get('side'),
-                 grade=f.get('grade')) for f in (r.get('feed') or [])[:12]]
+                 grade=f.get('grade')) for f in (r.get('feed') or [])[:60]]
     return dict(grades={g['grade']: g.get('signals', 0) for g in r.get('by_grade') or []}, feed=feed)
 
 
@@ -78,16 +79,18 @@ def _scout(store):
 
 def _quant(store):
     from quant_agent import report_view
+    import quant_runner
     r = report_view(store)
     v = r.get('verdicts') or {}
-    return dict(at=r.get('last_run_epoch'), edge=v.get('EDGE (keep testing live)', 0),
+    job = _safe(lambda: (quant_runner._load(store) or {}).get('state'), None)   # read only (status() may write)
+    return dict(at=r.get('last_run_epoch'), job=job, edge=v.get('EDGE (keep testing live)', 0),
                 losing=v.get('LOSING (switch off)', 0), total=sum(v.values()))
 
 
 def _review(store):
     from trade_review import summary
     r = summary(store)
-    return dict(status=r.get('status') or '', total=r.get('total') or 0)
+    return dict(status=r.get('status') or '', total=r.get('total') or 0, at=r.get('updated_epoch'))
 
 
 def _charts(store):
@@ -135,6 +138,51 @@ def _orders(store, limit=40, mt5_offset=0):
     return dict(open=open_n, events=events)
 
 
+def _grade_steps(feed, now):
+    """Desk-log steps from the Signal Agent feed: A and B grades one by one; C and X folded into one line
+    for the last hour (they are most of the feed and buried the trades)."""
+    steps, low = [], [f for f in feed if f.get('t') and f.get('grade') in ('C', 'X') and now - f['t'] < 3600]
+    for f in feed:
+        if f.get('t') and f.get('grade') not in ('C', 'X'):
+            steps.append(dict(t=f['t'], who='grader', text=f"{f['label']} on {f['symbol']} {f['side']}: grade {f['grade']}"))
+    if low:
+        steps.append(dict(t=max(f['t'] for f in low), who='grader',
+                          text=f"{len(low)} setup{'s' if len(low) > 1 else ''} graded C or X in the last hour"))
+    return steps
+
+
+def _hours(sec):
+    return f'{sec / 3600:.0f} h' if sec >= 3600 else f'{sec / 60:.0f} min'
+
+
+def _states(out, last, now):
+    """{bot: {state, why}}: working = acted in the last 30 min, idle = quiet, alert = needs you (why says what)."""
+    recent = lambda who: bool(last.get(who)) and now - last[who] < WORK_SECONDS
+    st = lambda state, why='': dict(state=state, why=why)
+    so, sc, qu, rv, od, rk = (out.get(k) or {} for k in ('scout', 'scanner', 'quant', 'review', 'orders', 'risk'))
+    s = {}
+    if not so.get('at'):
+        s['scout'] = st('alert', 'No market report yet')
+    elif 'disconnect' in (so.get('note') or '').lower():
+        s['scout'] = st('alert', 'MT5 is down, no calendar')
+    elif now - so['at'] > SCOUT_STALE:
+        s['scout'] = st('alert', f"Market report is {_hours(now - so['at'])} old")
+    else:
+        s['scout'] = st('working')
+    s['scanner'] = (st('idle') if not sc.get('running') else st('working') if sc.get('feed')
+                    else st('alert', 'No live price feed'))
+    s['grader'] = st('working') if recent('grader') else st('idle')
+    s['gate'] = st('working') if recent('gate') else st('idle')
+    s['trader'] = st('working') if od.get('open') or recent('trader') else st('idle')
+    cap, open_n = rk.get('max_positions'), od.get('open') or 0
+    s['risk'] = (st('alert', f'Trade limit full: {open_n} of {cap} open') if cap and open_n >= cap
+                 else st('working') if recent('risk') else st('idle'))
+    s['reviewer'] = st('working') if rv.get('at') and now - rv['at'] < WORK_SECONDS else st('idle')
+    s['quant'] = (st('working') if qu.get('job') == 'RUNNING' else st('alert', 'Last backtest failed')
+                  if qu.get('job') == 'FAILED' else st('idle'))
+    return s
+
+
 def build(store, now=None, mt5_offset=0):
     now = now or time.time()
     hit = _cache.get(id(store))
@@ -154,16 +202,18 @@ def build(store, now=None, mt5_offset=0):
                risk=dict(max_positions=tc.get('max_positions'), risk_on=bool(tc.get('risk_enabled')),
                          news_on=bool(news.get('enabled', True)),
                          news_minutes=news.get('before_minutes')))
-    log = []
-    for f in (out['grader'] or {}).get('feed', []):
-        log.append(dict(t=f['t'], who='grader', text=f"{f['label']} on {f['symbol']} {f['side']}: grade {f['grade']}"))
+    log = _grade_steps((out['grader'] or {}).get('feed', []), now)
     log += (out['orders'] or {}).get('events', [])
     log = sorted((e for e in log if e.get('t')), key=lambda e: -e['t'])[:30]
     out['log'] = log
     last = {}
     for e in log:
         last.setdefault(e['who'], e['t'])
+    for f in (out['grader'] or {}).get('feed', []):     # a C/X grade is still the Grader at work
+        if f.get('t') and f['t'] > last.get('grader', 0):
+            last['grader'] = f['t']
     out['last_action'] = last
+    out['states'] = _safe(lambda: _states(out, last, now), {})
     out['work_seconds'] = WORK_SECONDS
     _cache[id(store)] = (now, out)
     return out
