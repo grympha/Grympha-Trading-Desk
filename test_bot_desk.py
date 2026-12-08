@@ -139,6 +139,7 @@ class BotDeskTest(unittest.TestCase):
         self._order('n', 'BLOCKED_NEWS', dict(created=day0 + 5 * 3600), now - 80)
         d = bot_desk.build(self.store, now=now)
         self.assertEqual(sorted((e['h'], e['kind']) for e in d['day']), [(3.0, 'win'), (round(8 + 1 / 60, 4), 'loss')])
+        self.assertEqual([e.get('usd') for e in d['day']], [4.0, -2.0])   # the Trader screen draws today's P&L line
         self.assertEqual(len(d['activity']['trader']), 24)
         self.assertEqual([h for h, on in enumerate(d['activity']['trader']) if on], [2, 3, 8])
         self.assertEqual([h for h, on in enumerate(d['activity']['risk']) if on], [5])

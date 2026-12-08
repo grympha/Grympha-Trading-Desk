@@ -285,7 +285,7 @@ def build(store, now=None, mt5_offset=0):
         h = min(23, int(hour(e['t'])))
         activity.setdefault(e['who'], [False] * 24)[h] = True
     out['activity'] = activity
-    out['day'] = sorted(([dict(h=round(hour(e['t']), 4), kind='win' if e['usd'] >= 0 else 'loss') for e in today
+    out['day'] = sorted(([dict(h=round(hour(e['t']), 4), kind='win' if e['usd'] >= 0 else 'loss', usd=e['usd']) for e in today
                           if e.get('usd') is not None] +
                          [dict(h=round(hour(e['t']), 4), kind='a') for e in today if e.get('grade') == 'A']),
                         key=lambda e: e['h'])
