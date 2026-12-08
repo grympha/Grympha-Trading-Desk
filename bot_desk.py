@@ -13,7 +13,8 @@ import time
 CACHE_SECONDS = 15              # the Live Test report takes seconds; polls inside this reuse the last build
 _cache = {}
 WORK_SECONDS = 30 * 60          # a bot that acted in the last 30 min counts as working
-SCOUT_STALE = 2 * 3600          # the hourly market report is late after this
+SCOUT_STALE = 2 * 3600
+GRADE_FEED = 200                # newest Signal Agent grades read per build          # the hourly market report is late after this
 TOP_MIN_TRADES = 5               # the board's leaders need at least this many closed Live Test trades
 TV_SYMBOLS = ('XAUUSD', 'BTCUSD', 'ETHUSD', 'XAGUSD', 'EURUSD', 'GBPUSD', 'USDJPY')
 TV_BARS = 60
@@ -55,9 +56,9 @@ def _scanner(store):
 
 def _grader(store):
     from signal_agent import report
-    r = report(store, limit=60)
+    r = report(store, limit=GRADE_FEED)    # the morning recap counts today's grades from these
     feed = [dict(t=f.get('entry_time'), label=f.get('label'), symbol=f.get('symbol'), side=f.get('side'),
-                 grade=f.get('grade')) for f in (r.get('feed') or [])[:60]]
+                 grade=f.get('grade')) for f in (r.get('feed') or [])[:GRADE_FEED]]
     return dict(grades={g['grade']: g.get('signals', 0) for g in r.get('by_grade') or []}, feed=feed)
 
 
@@ -112,7 +113,7 @@ def _charts(store):
     return [best[s] for s in TV_SYMBOLS if s in best]
 
 
-def _orders(store, limit=40, mt5_offset=0):
+def _orders(store, limit=120, mt5_offset=0):
     scope = _safe(lambda: _meta(store, 'demo_scope'), None)   # current account; older accounts' rows stay out
     where, args = ('WHERE account_hash=?', (scope,)) if isinstance(scope, str) and scope else ('', ())
     with store.connect() as db:
@@ -136,6 +137,70 @@ def _orders(store, limit=40, mt5_offset=0):
                 events.append(dict(t=p['exit_epoch'] - mt5_offset * 3600, who='trader',  # deal time is MT5 server wall time
                                    text=f"Closed {symbol} {'' if r is None else ('+' if r >= 0 else '') + format(r, '.2f') + ' USD'} · {name}"))
     return dict(open=open_n, events=events)
+
+
+def _day_start(now, mt5_offset):
+    """Today's 00:00 on the MT5 server clock, as MT5 wall seconds and as a real epoch."""
+    wall = (now + mt5_offset * 3600) // 86400 * 86400
+    return wall, wall - mt5_offset * 3600
+
+
+def _today(store, now, mt5_offset=0):
+    """Today's real trades (since 00:00 MT5): closed count, net USD and R, wins/losses, best and worst
+    agent, and what is open now with its risk to the stop and floating profit."""
+    wall0, _ = _day_start(now, mt5_offset)
+    scope = _safe(lambda: _meta(store, 'demo_scope'), None)
+    where, args = ('AND account_hash=?', (scope,)) if isinstance(scope, str) and scope else ('', ())
+    with store.connect() as db:
+        rows = db.execute(f"SELECT status, strategy, payload FROM demo_orders WHERE (status='OPEN' OR (status='CLOSED' AND updated>=?)) {where}",
+                          (now - 2 * 86400, *args)).fetchall()
+    out = dict(closed=0, wins=0, losses=0, net_usd=0.0, net_r=0.0, open=0, open_risk_usd=0.0, floating_usd=0.0,
+               best=None, worst=None)
+    by_agent = {}
+    for status, strategy, payload in rows:
+        p = _safe(lambda: json.loads(payload or '{}'), {})
+        name = p.get('agent_label') or re.sub(r'\s*#\w+$', '', p.get('tag') or '') or strategy
+        loss = float((p.get('risk') or {}).get('estimated_loss') or 0)
+        if status == 'OPEN':
+            out['open'] += 1
+            out['open_risk_usd'] += loss
+            out['floating_usd'] += float(p.get('profit') or 0)
+        elif (p.get('exit_epoch') or 0) >= wall0 and p.get('realised') is not None:
+            r = float(p['realised'])
+            out['closed'] += 1
+            out['wins' if r >= 0 else 'losses'] += 1
+            out['net_usd'] += r
+            out['net_r'] += r / loss if loss > 0 else 0
+            by_agent[name] = by_agent.get(name, 0) + r
+    for k in ('net_usd', 'net_r', 'open_risk_usd', 'floating_usd'):
+        out[k] = round(out[k], 2)
+    if by_agent:
+        ranked = sorted(by_agent.items(), key=lambda kv: kv[1])
+        out['best'] = dict(name=ranked[-1][0], usd=round(ranked[-1][1], 2))
+        out['worst'] = dict(name=ranked[0][0], usd=round(ranked[0][1], 2))
+    return out
+
+
+def _recap(out, events, now, mt5_offset=0):
+    """One line per event bot on what happened since 00:00 MT5 (the Desk Lead's morning round)."""
+    _, day0 = _day_start(now, mt5_offset)
+    t = out.get('today') or {}
+    since = [e for e in events if (e.get('t') or 0) >= day0]
+    grades, feed = {}, (out.get('grader') or {}).get('feed', [])
+    capped = len(feed) >= GRADE_FEED and all((f.get('t') or 0) >= day0 for f in feed)   # more today than we read
+    for f in feed:
+        if (f.get('t') or 0) >= day0:
+            grades[f.get('grade')] = grades.get(f.get('grade'), 0) + 1
+    stops = sum(e['who'] == 'risk' for e in since)
+    blocks = sum(e['who'] == 'gate' for e in since)
+    sign = lambda v: f"{'+' if v >= 0 else ''}{v:.2f}"
+    return dict(
+        trader=(f"{t['closed']} trade{'s' if t['closed'] != 1 else ''} closed today, net {sign(t['net_usd'])} USD"
+                if t.get('closed') else 'No trades closed since 00:00 MT5'),
+        grader=(f"{'Latest ' + str(GRADE_FEED) if capped else 'Since 00:00'}: A {grades.get('A', 0)}, B {grades.get('B', 0)}, C/X {grades.get('C', 0) + grades.get('X', 0)}"
+                if grades else 'No new setups since 00:00 MT5'),
+        risk=f"Stopped {stops} entr{'ies' if stops != 1 else 'y'} today" if stops else 'No entries stopped today',
+        gate=f"Blocked {blocks} today" if blocks else 'No blocks today')
 
 
 def _grade_steps(feed, now):
@@ -202,8 +267,16 @@ def build(store, now=None, mt5_offset=0):
                risk=dict(max_positions=tc.get('max_positions'), risk_on=bool(tc.get('risk_enabled')),
                          news_on=bool(news.get('enabled', True)),
                          news_minutes=news.get('before_minutes')))
-    log = _grade_steps((out['grader'] or {}).get('feed', []), now)
-    log += (out['orders'] or {}).get('events', [])
+    events = sorted((e for e in (out['orders'] or {}).get('events', []) if e.get('t')), key=lambda e: -e['t'])
+    out['today'] = _safe(lambda: _today(store, now, mt5_offset), None)
+    feed = (out['grader'] or {}).get('feed', [])
+    history = {who: [e for e in events if e['who'] == who][:10] for who in ('trader', 'risk', 'gate')}
+    history['grader'] = [dict(t=f['t'], who='grader', text=f"{f['label']} on {f['symbol']} {f['side']}: grade {f['grade']}")
+                         for f in feed if f.get('t')][:10]
+    out['history'] = history
+    out['recap'] = _safe(lambda: _recap(out, events, now, mt5_offset), {})
+    log = _grade_steps(feed, now)
+    log += events
     log = sorted((e for e in log if e.get('t')), key=lambda e: -e['t'])[:30]
     out['log'] = log
     last = {}

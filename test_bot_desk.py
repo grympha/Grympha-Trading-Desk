@@ -102,6 +102,33 @@ class BotDeskTest(unittest.TestCase):
         self.assertFalse(any('grade C' in t or 'grade X' in t for t in texts))
         self.assertIn('3 setups graded C or X in the last hour', texts)
 
+    def test_today_scoreboard(self):
+        off, day = 2, 86400 * 20                       # MT5 wall clock 2 h ahead; day 20 starts at `day` (MT5 wall)
+        now = day - off * 3600 + 10 * 3600             # 10:00 MT5
+        risk = lambda usd: dict(estimated_loss=usd)
+        self._order('w', 'CLOSED', dict(agent_label='Alpha', realised=10.0, exit_epoch=day + 3600, risk=risk(5.0)), now - 100)
+        self._order('l', 'CLOSED', dict(agent_label='Beta', realised=-4.0, exit_epoch=day + 7200, risk=risk(4.0)), now - 90)
+        self._order('y', 'CLOSED', dict(agent_label='Old', realised=-50.0, exit_epoch=day - 60, risk=risk(5.0)), now - 80)
+        self._order('o', 'OPEN', dict(agent_label='Gamma', profit=3.5, risk=risk(15.6)), now - 70)
+        t = bot_desk.build(self.store, now=now, mt5_offset=off)['today']
+        self.assertEqual((t['closed'], t['wins'], t['losses']), (2, 1, 1))
+        self.assertAlmostEqual(t['net_usd'], 6.0)
+        self.assertAlmostEqual(t['net_r'], 1.0)                      # +2R and -1R
+        self.assertEqual((t['best']['name'], t['worst']['name']), ('Alpha', 'Beta'))
+        self.assertEqual(t['open'], 1)
+        self.assertAlmostEqual(t['open_risk_usd'], 15.6)
+        self.assertAlmostEqual(t['floating_usd'], 3.5)
+
+    def test_history_and_recap(self):
+        now = 86400 * 20 + 12 * 3600
+        for i in range(12):
+            self._order(f'n{i}', 'BLOCKED_NEWS', dict(tag='Conf', created=now - 600 - i), now - 600 - i)
+        d = bot_desk.build(self.store, now=now)
+        self.assertEqual(len(d['history']['risk']), 10)
+        self.assertEqual(d['history']['risk'][0]['t'], now - 600)       # newest first
+        self.assertIn('Stopped 12 entries', d['recap']['risk'])
+        self.assertIn('No trades closed', d['recap']['trader'])
+
     def test_read_only_module(self):
         src = Path(bot_desk.__file__).read_text(encoding='utf-8')
         for word in ('INSERT', 'UPDATE ', 'DELETE', 'order_send', 'agent_execution.save'):

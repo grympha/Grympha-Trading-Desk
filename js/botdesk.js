@@ -17,6 +17,9 @@ async function refreshBotDesk() {
   bdData = fresh; renderBotDeskSide();
   await bdEnsureScene();
   bdApplyStates();
+  const day = new Date((bdData.server_epoch + (bdData.mt5_offset || 0) * 3600) * 1000).toISOString().slice(0, 10);
+  let seen = ''; try { seen = localStorage.getItem('gtd.bdRound') || ''; } catch {}
+  if (seen !== day) { try { localStorage.setItem('gtd.bdRound', day); } catch {} bdPlayRound(); }   // the morning round, once a day
   if (firstLog && bdData.log[0] && bdData.log[0].t !== firstLog) bdSendTicket();   // a new step: pass it down the desk
   $('bd-msg').hidden = true;
  } catch (e) { $('bd-msg').hidden = false; $('bd-msg').textContent = 'Bot Desk unavailable: ' + e.message; bdLast = 0; }
@@ -85,7 +88,33 @@ function renderBotDeskSide() {
   return head + `<li data-who="${l.who}" class="${bdSel && l.who !== bdSel ? 'dim' : ''}">`
   + `<time>${t(l.t)}</time><span class="bd-who">${esc(names[l.who] || l.who)}</span><span>${esc(l.text)}</span></li>`; }).join('') || '<li>No steps yet.</li>');
  $('bd-updated').textContent = 'Updated ' + t(bdData.server_epoch) + ' ' + tzTag();
+ // the clicked bot: what it is doing, its last 10 steps and the tab with the full story
+ const sel = bots.find(b => b.id === bdSel), det = $('bd-detail');
+ det.hidden = !sel;
+ if (sel) {
+  const [tab, tabName] = BD_TABS[sel.id] || [], steps = ((bdData.history || {})[sel.id] || []);
+  det.innerHTML = `<div class="bd-detail-head"><h3>${esc(sel.name)} <span class="bd-state ${sel.state}">${sel.state}</span></h3>`
+   + (tab ? `<a href="#${tab}" class="small">Open ${esc(tabName)}</a>` : '') + `</div><p class="small">${esc(sel.fact)}</p>`
+   + (steps.length ? `<ol>${steps.map(l => `<li><time>${t(l.t)}</time><span>${esc(l.text)}</span></li>`).join('')}</ol>`
+     : `<p class="small muted">No steps logged here. ${tab ? 'The full story is in ' + esc(tabName) + '.' : ''}</p>`);
+ }
+ setHTML('bd-recap', bdRecapLines().map(r => `<li><b>${esc(r.name)}</b>${esc(r.line)}</li>`).join(''));
 }
+// Where each bot's full story lives (the page tabs).
+const BD_TABS = { scout: ['scout', 'Market Scout'], scanner: ['livetest', 'Live Test'], grader: ['livetest', 'Live Test'],
+ gate: ['monitor', 'System Health'], trader: ['ledger', 'Execution Ledger'], risk: ['settings', 'Settings'],
+ reviewer: ['review', 'Trade Review'], quant: ['quant', 'Quant Agent'] };
+// One line per bot since 00:00 MT5: the server's counts where it has events, the bot's own status otherwise.
+function bdRecapLines() {
+ const recap = (bdData && bdData.recap) || {};
+ return bdBots().map(b => ({ id: b.id, name: b.name, line: recap[b.id] || b.fact }));
+}
+function bdPlayRound() {
+ if (!bdScene || BD_REDUCED) return;
+ bdScene.tour = bdRecapLines().map(r => ({ id: r.id, line: r.line }));
+ const L = bdScene.lead; L.path = []; L.onArrive = null; L.talk = null; L.wait = 0;
+}
+$('bd-round').addEventListener('click', bdPlayRound);
 
 function bdSelect(id) {
  bdSel = bdSel === id ? null : id;
@@ -164,13 +193,35 @@ function bdLeaders(g, w, h) {
  if (!top.length) { g.fillStyle = '#89ada4'; g.fillText('No agent with 5 closed trades yet', 24, 140); }
 }
 
+// Today's real trades on the TV wall (since 00:00 MT5): net, R, wins, best/worst, what is open now.
+function bdToday(g, w, h) {
+ const t = (bdData || {}).today, usd = v => `${v >= 0 ? '+' : ''}${Number(v).toFixed(2)} USD`;
+ g.fillStyle = '#05120f'; g.fillRect(0, 0, w, h); g.fillStyle = '#ccae76'; g.font = '600 30px Segoe UI'; g.fillText('Today', 16, 38);
+ g.fillStyle = '#89ada4'; g.font = '18px Segoe UI'; g.fillText('real trades since 00:00 MT5', 108, 38);
+ if (!t) { g.fillText('No data', 16, 90); return; }
+ g.font = '600 44px Segoe UI'; g.fillStyle = t.net_usd >= 0 ? '#5ee0be' : '#f28c99'; g.fillText(t.closed ? usd(t.net_usd) : '—', 16, 98);
+ g.font = '20px Segoe UI'; g.fillStyle = '#e8f5f2';
+ g.fillText(t.closed ? `${bdR(t.net_r)} · ${t.closed} closed · ${t.wins} won, ${t.losses} lost` : 'No trades closed yet', 16, 134);
+ g.fillStyle = '#b9d4cc'; g.font = '18px Segoe UI';
+ if (t.best) g.fillText(`Best: ${t.best.name.slice(0, 30)} ${usd(t.best.usd)}`, 16, 172);
+ if (t.worst && t.closed > 1) g.fillText(`Worst: ${t.worst.name.slice(0, 29)} ${usd(t.worst.usd)}`, 16, 200);
+ g.fillStyle = '#e9bc75'; g.font = '600 20px Segoe UI';
+ g.fillText(t.open ? `${t.open} open · ${t.open_risk_usd.toFixed(2)} USD at risk · ${usd(t.floating_usd)} now` : 'Nothing open now', 16, 262);
+}
+
 function bdBubble() {
  const t = bdTexture(512, 128), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t.tex, depthWrite: false, depthTest: false }));
  s.scale.set(2.4, .6, 1); s.visible = false; s.renderOrder = 10; s.userData.t = t;
  s.userData.say = text => { const g = t.g; g.clearRect(0, 0, 512, 128); g.fillStyle = 'rgba(232,245,242,.95)';
   g.beginPath(); g.moveTo(20, 8); g.lineTo(492, 8); g.quadraticCurveTo(504, 8, 504, 20); g.lineTo(504, 88); g.quadraticCurveTo(504, 100, 492, 100);
   g.lineTo(80, 100); g.lineTo(56, 124); g.lineTo(60, 100); g.lineTo(20, 100); g.quadraticCurveTo(8, 100, 8, 88); g.lineTo(8, 20); g.quadraticCurveTo(8, 8, 20, 8); g.fill();
-  g.fillStyle = '#04251e'; g.font = '600 34px Segoe UI'; g.fillText(text.slice(0, 26), 26, 66); t.tex.needsUpdate = true; s.visible = true; };
+  g.fillStyle = '#04251e';
+  if (text.length <= 26) { g.font = '600 34px Segoe UI'; g.fillText(text, 26, 66); }
+  else {   // two lines for the longer morning-round lines
+   g.font = '600 24px Segoe UI'; const cut = text.lastIndexOf(' ', 36) > 12 ? text.lastIndexOf(' ', 36) : 36;
+   g.fillText(text.slice(0, cut), 24, 46); g.fillText(text.slice(cut).trim().slice(0, 36), 24, 80);
+  }
+  t.tex.needsUpdate = true; s.visible = true; };
  return s;
 }
 
@@ -290,7 +341,12 @@ function bdWalkerStep(S, w, dt, t) {
 }
 
 function bdPlanLead(S) {
- const w = S.lead, alert = S.bots.filter(b => S.states[b.id] === 'alert');
+ const w = S.lead;
+ if (S.tour && S.tour.length) {   // the morning round: every bot, one line each on what happened since 00:00 MT5
+  const stop = S.tour.shift(), target = S.bots.find(b => b.id === stop.id);
+  if (target) { w.path = bdRoute(w.bot.root.position, target.stand); w.onArrive = () => { w.talk = { with: target, t: 0, line: stop.line }; }; return; }
+ }
+ const alert = S.bots.filter(b => S.states[b.id] === 'alert');
  const live = [...alert, ...S.bots.filter(b => (S.states[b.id] || 'idle') !== 'idle')];   // bots in alert get visited twice as often
  const target = live.length ? live[w.next++ % live.length] : S.bots[w.next++ % S.bots.length];
  w.path = bdRoute(w.bot.root.position, target.stand);
@@ -393,7 +449,7 @@ function bdApplyStates() {
   for (const m of [bot.eyes, bot.tip.material, bot.strip.material]) { m.color.setHex(BD_COL[b.state]); m.emissive.setHex(BD_COL[b.state]); }
  }
  const charts = (bdData && bdData.charts) || [], names = ['XAUUSD', 'BTCUSD', 'ETHUSD', 'XAGUSD', 'EURUSD', 'GBPUSD'];
- for (const tv of S.tvs) { const series = charts.find(c => c.symbol === names[tv.i]) || charts[tv.i]; bdCandles(tv.tx.g, 512, 300, series, null); tv.tx.tex.needsUpdate = true; }
+ for (const tv of S.tvs) { if (tv.i === 5) bdToday(tv.tx.g, 512, 300); else bdCandles(tv.tx.g, 512, 300, charts.find(c => c.symbol === names[tv.i]) || charts[tv.i], null); tv.tx.tex.needsUpdate = true; }
  for (const b of S.bots) for (const sc of b.screens || []) if (sc.kind === 'chart') { bdCandles(sc.tx.g, 256, 160, charts[sc.idx % Math.max(1, charts.length)], null); sc.tx.tex.needsUpdate = true; }
  bdLeaders(S.leadBoard.g, 600, 440); S.leadBoard.tex.needsUpdate = true; S.ticker.draw();
  if (BD_REDUCED) bdFrame(performance.now(), true);
@@ -440,9 +496,9 @@ function bdFrame(now, once) {
   if (L.talk) {
    const T = L.talk; T.t += dt;
    const face = T.with.world, r = L.bot.root; let df = Math.atan2(face.x - r.position.x, face.z - r.position.z) - r.rotation.y; r.rotation.y += Math.atan2(Math.sin(df), Math.cos(df)) * .1;
-   if (T.t < .1) { L.bot.bubble.userData.say('Status?'); }
-   if (T.t > 1.6 && !T.answered) { T.answered = true; L.bot.bubble.visible = false; T.with.bubble.userData.say(T.with.say || 'All good'); }
-   if (T.t > 5.2) { T.with.bubble.visible = false; L.talk = null; L.wait = .6; }
+   if (T.t < .1) { L.bot.bubble.userData.say(T.line ? 'Since midnight?' : 'Status?'); }
+   if (T.t > 1.6 && !T.answered) { T.answered = true; L.bot.bubble.visible = false; T.with.bubble.userData.say(T.line || T.with.say || 'All good'); }
+   if (T.t > (T.line ? 6.5 : 5.2)) { T.with.bubble.visible = false; L.talk = null; L.wait = .6; }
   }
  }
  const talkingTo = L.talk && L.talk.with, handTo = R.handoff && R.wait > 0 ? R.handoff.with : null;
