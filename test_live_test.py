@@ -604,6 +604,10 @@ class CmsRegistration(unittest.TestCase):
             bases = {la.base_symbol for la in eng.agents.values()
                      if la.agent.strategy_id == sid}
             self.assertEqual(bases, {'XAUUSD'}, sid)
+        # Trend Pullback: the SOP baseline plus the H4 trend-gap paper copy (10 Dec 2026 study)
+        tp = sorted(la.agent.config.get('h4_min_gap_atr', 0) for la in eng.agents.values()
+                    if la.agent.strategy_id == 'TREND_PULLBACK_M5')
+        self.assertEqual(tp, [0, 3.0])
         # AMD registers its three entry models (C1/A1/B1) as separate agents on XAUUSD
         amd = {la.agent.config.get('model') for la in eng.agents.values()
                if la.agent.strategy_id == 'AMD_PO3'}

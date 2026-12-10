@@ -1860,6 +1860,8 @@ def ensure_default_agents(engine, cfg=None):
             engine.register(var, 'XAUUSD', parent.status if parent and parent.status == 'RUNNING' else 'PAUSED')
     # Trend Pullback M5 v1 (user's SOP, 4 Dec 2026): H4 EMA50/200 bias, M5 EMA8 pullback, XAUUSD-only.
     _reg(build_agent('TREND_PULLBACK_M5', cfg.get('trend_pullback') or {}), 'XAUUSD')
+    # Paper copy with the H4 EMA50-200 trend-gap filter (3 ATR; 10 Dec 2026 study).
+    _reg(build_agent('TREND_PULLBACK_M5', {**(cfg.get('trend_pullback') or {}), 'h4_min_gap_atr': 3.0}), 'XAUUSD')
     # OB Breakout H4/M30 limit (user spec v2, 4 Dec 2026, no leg-base fallback), XAUUSD-only.
     _reg(build_agent('OB_BREAKOUT_M30', cfg.get('ob_breakout') or {}), 'XAUUSD')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),
