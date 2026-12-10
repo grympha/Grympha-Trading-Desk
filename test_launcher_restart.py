@@ -87,7 +87,7 @@ class CtrlBreakWithoutConsole(unittest.TestCase):
         import os, subprocess, sys, tempfile, textwrap, time
         from pathlib import Path
         tmp = Path(tempfile.mkdtemp())
-        flag = tmp / 'flag.txt'
+        flag, flag2 = tmp / 'flag.txt', tmp / 'flag2.txt'
         bot = tmp / 'bot.py'
         bot.write_text(textwrap.dedent(f'''
             import signal, sys, time
@@ -107,7 +107,12 @@ class CtrlBreakWithoutConsole(unittest.TestCase):
             except Exception as e: open(r"{flag}", "w").write("error " + repr(e))
             try: p.wait(10)
             except Exception: p.kill()
+            try:   # Restart: the launcher's next check must still start a program (WinError 6 seen 10 Dec)
+                r = subprocess.run([r"{sys.executable}", "-c", "print(7)"], capture_output=True, text=True, timeout=20)
+                open(r"{flag2}", "w").write(r.stdout.strip())
+            except Exception as e: open(r"{flag2}", "w").write("error " + repr(e))
         '''))
         pythonw = Path(sys.executable).with_name('pythonw.exe')
         subprocess.run([str(pythonw), str(parent)], timeout=30)
         self.assertEqual(flag.read_text() if flag.exists() else 'no signal', 'break')
+        self.assertEqual(flag2.read_text() if flag2.exists() else 'not run', '7')

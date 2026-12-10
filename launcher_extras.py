@@ -201,6 +201,9 @@ def ctrl_break(pid: int) -> None:
         if not k.GenerateConsoleCtrlEvent(1, pid):  # 1 = CTRL_BREAK_EVENT
             raise ctypes.WinError(ctypes.get_last_error())
         return
+    k.GetStdHandle.restype = ctypes.c_void_p
+    k.SetStdHandle.argtypes = (ctypes.c_uint32, ctypes.c_void_p)
+    std = {n: k.GetStdHandle(n) for n in (0xFFFFFFF6, 0xFFFFFFF5, 0xFFFFFFF4)}   # stdin / stdout / stderr
     if not k.AttachConsole(pid):
         raise ctypes.WinError(ctypes.get_last_error())
     try:
@@ -208,6 +211,10 @@ def ctrl_break(pid: int) -> None:
             raise ctypes.WinError(ctypes.get_last_error())
     finally:
         k.FreeConsole()
+        # AttachConsole swapped our std handles for the bot's console; once freed they are dead and the
+        # next subprocess the launcher starts fails with WinError 6, so put the originals back.
+        for n, h in std.items():
+            k.SetStdHandle(n, h)
 
 
 # ---------------------------------------------------------------- system tray icon (Shell_NotifyIconW via ctypes)
