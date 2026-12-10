@@ -604,10 +604,6 @@ class CmsRegistration(unittest.TestCase):
             bases = {la.base_symbol for la in eng.agents.values()
                      if la.agent.strategy_id == sid}
             self.assertEqual(bases, {'XAUUSD'}, sid)
-        # Trend Pullback: the SOP baseline plus the H4 trend-gap paper copy (10 Dec 2026 study)
-        tp = sorted(la.agent.config.get('h4_min_gap_atr', 0) for la in eng.agents.values()
-                    if la.agent.strategy_id == 'TREND_PULLBACK_M5')
-        self.assertEqual(tp, [0, 3.0])
         # AMD registers its three entry models (C1/A1/B1) as separate agents on XAUUSD
         amd = {la.agent.config.get('model') for la in eng.agents.values()
                if la.agent.strategy_id == 'AMD_PO3'}
@@ -629,6 +625,22 @@ class TrailFlipRemoved(unittest.TestCase):
             self.assertEqual(db.execute("SELECT status FROM live_test_agents WHERE id='TRAILFLIP|XAUUSD|x'").fetchone()[0],
                              'REMOVED')
         self.assertFalse([la for la in eng.agents.values() if la.agent.strategy_id == 'TRAILFLIP'])
+
+    def test_trend_pullback_gap_copy_is_retired(self):
+        # The H4 trend-gap paper copy (10 Dec 2026) was dropped: the dashboard trail, not the trend, was the cause
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        store = Store(Path(tmp.name) / 'db.sqlite3')
+        eng = LiveTestEngine(store)
+        gid = 'TREND_PULLBACK_M5|XAUUSD|693873a431f5'
+        with store.connect() as db:
+            db.execute("INSERT INTO live_test_agents (id, strategy_id, symbol, config, status, state, updated) "
+                       "VALUES (?, 'TREND_PULLBACK_M5', 'XAUUSD', '{\"h4_min_gap_atr\": 3.0}', 'RUNNING', '{}', 0)", (gid,))
+        ensure_default_agents(eng, {'symbols': ['XAUUSD']})
+        with store.connect() as db:
+            self.assertEqual(db.execute("SELECT status FROM live_test_agents WHERE id=?", (gid,)).fetchone()[0], 'REMOVED')
+        tp = [la for la in eng.agents.values() if la.agent.strategy_id == 'TREND_PULLBACK_M5']
+        self.assertEqual(len(tp), 1)
+        self.assertNotIn('h4_min_gap_atr', tp[0].agent.config)
 
 
 class AtrSizing(unittest.TestCase):

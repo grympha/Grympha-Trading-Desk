@@ -13,9 +13,6 @@ Rules:
     GMT+2 / GMT+3 broker clock). Max 3 entries per server day. One position at a time (engine).
   * Market fill at the quote. SL = max(ATR14 Wilder on M5, min_sl); TP = rr x SL. No BE, no trail.
   * The 3% daily loss limit in the SOP is not modelled (Live Test measures R, not money).
-  * Optional `h4_min_gap_atr` (off by default): only trade when the H4 EMA50-EMA200 gap, in H4 ATR14,
-    is at least this wide in the bias direction (an established trend, not a turn). 1-year tick
-    study 10 Dec 2026 at 3 ATR: +35.6R -> +40.3R, second half -5.0R -> +7.7R, max DD 36.6R -> 19.8R.
 
 READ-ONLY: receives a ReadOnlyMarketData adapter; never calls any order API. It only RETURNS a
 signal dict and appends VETO records to state['_emit']. Each M5 signal bar fires at most once.
@@ -73,8 +70,7 @@ class TrendPullbackM5:
         self.timeframe = self.config['entry_timeframe']
 
     def label(self):
-        g = self.config.get('h4_min_gap_atr')
-        return 'Trend Pullback M5 (H4 EMA50/200)' + (f' · H4 gap {g:g} ATR' if g else '')
+        return 'Trend Pullback M5 (H4 EMA50/200)'
 
     def _emit(self, state, event, **kw):
         state.setdefault('_emit', []).append(dict(event=event, **kw))
@@ -108,11 +104,6 @@ class TrendPullbackM5:
         b = m5[-1]
         h4 = [x for x in h4 if x.time + 4 * 3600 <= b.time + 300]      # H4 closed by signal-bar close
         d, h4_used = self.bias(m5, h4)
-        gap = None
-        if c.get('h4_min_gap_atr'):
-            closes4 = [x.close for x in h4]
-            a4 = wilder_atr(h4, c['atr_period']) if h4_used else None
-            gap = d * (ema_last(closes4, c['h4_fast']) - ema_last(closes4, c['h4_slow'])) / a4 if a4 else None
         closes = [x.close for x in m5]
         e8, e20 = ema_last(closes, c['ema_fast']), ema_last(closes, c['ema_slow'])
         tp_ = c['touch_pct']
@@ -127,9 +118,6 @@ class TrendPullbackM5:
         state['seen'] = state['seen'][-500:]
         side = 'BUY' if d == 1 else 'SELL'
         base = dict(signal_id=sid, symbol=symbol, side=side, epoch=now, setup='TREND_PULLBACK')
-        if c.get('h4_min_gap_atr') and (gap is None or gap < c['h4_min_gap_atr']):
-            self._emit(state, 'VETO', reason='WEAK_H4_TREND', **base)
-            return None
 
         st = server_time(b.time)
         if not c['server_hour_from'] <= st.hour <= c['server_hour_to']:
@@ -155,8 +143,6 @@ class TrendPullbackM5:
         extra['fill_price'] = round(entry, quote.digits)
         extra['config_variant'] = 'H4 EMA50/200' if h4_used else 'M5 EMA8/20 fallback'
         extra['atr'] = round(a, quote.digits)
-        if gap is not None:
-            extra['h4_gap_atr'] = round(gap, 2)
         return dict(side=side, signal_reason=f"Trend pullback {side} to M5 EMA8 (server {st:%H:%M})",
                     signal_time=b.time + 300, trigger_price=entry,
                     initial_sl=round(sl, quote.digits), initial_tp=round(tp, quote.digits),

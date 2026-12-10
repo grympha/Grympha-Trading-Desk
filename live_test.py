@@ -1860,8 +1860,6 @@ def ensure_default_agents(engine, cfg=None):
             engine.register(var, 'XAUUSD', parent.status if parent and parent.status == 'RUNNING' else 'PAUSED')
     # Trend Pullback M5 v1 (user's SOP, 4 Dec 2026): H4 EMA50/200 bias, M5 EMA8 pullback, XAUUSD-only.
     _reg(build_agent('TREND_PULLBACK_M5', cfg.get('trend_pullback') or {}), 'XAUUSD')
-    # Paper copy with the H4 EMA50-200 trend-gap filter (3 ATR; 10 Dec 2026 study).
-    _reg(build_agent('TREND_PULLBACK_M5', {**(cfg.get('trend_pullback') or {}), 'h4_min_gap_atr': 3.0}), 'XAUUSD')
     # OB Breakout H4/M30 limit (user spec v2, 4 Dec 2026, no leg-base fallback), XAUUSD-only.
     _reg(build_agent('OB_BREAKOUT_M30', cfg.get('ob_breakout') or {}), 'XAUUSD')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),
@@ -1879,6 +1877,15 @@ def ensure_default_agents(engine, cfg=None):
         db.execute("UPDATE live_test_agents SET status='REMOVED' WHERE strategy_id='TRAILFLIP' AND status!='REMOVED'")
     for k in [k for k, la in engine.agents.items() if la.agent.strategy_id == 'TRAILFLIP']:
         engine.agents.pop(k, None)
+    # The Trend Pullback H4 trend-gap paper copy (10 Dec 2026) was dropped the same day: the 1R/1R
+    # dashboard trail, not the trend filter, explained the weak second half. Retire any registered copy.
+    with engine.store.connect() as db:
+        gap = [r['id'] for r in db.execute("SELECT id, config FROM live_test_agents WHERE strategy_id="
+                                           "'TREND_PULLBACK_M5' AND status!='REMOVED'")
+               if 'h4_min_gap_atr' in json.loads(r['config'] or '{}')]
+        db.executemany("UPDATE live_test_agents SET status='REMOVED' WHERE id=?", [(g,) for g in gap])
+    for g in gap:
+        engine.agents.pop(g, None)
     # The live-execution strategies, simulated, on the current live dashboard settings.
     sync_live_strategy_agents(engine, cfg)
 

@@ -114,27 +114,6 @@ class TrendPullbackRules(unittest.TestCase):
     def test_no_market_no_signal(self):
         self.assertIsNone(TrendPullbackM5().evaluate(T_IN, q(1, 1.2, T_IN), None, POINT, {}))
 
-    def test_h4_gap_filter_off_by_default_keeps_the_agent_id(self):
-        self.assertNotIn('h4_min_gap_atr', TrendPullbackM5().config)
-        self.assertEqual(TrendPullbackM5().config_id, TrendPullbackM5({}).config_id)
-
-    def test_h4_gap_filter_lets_a_strong_trend_through(self):
-        sig, _, _ = self.run_agent(agent=TrendPullbackM5({'h4_min_gap_atr': 0.5}))
-        self.assertEqual(sig['side'], 'BUY')
-        self.assertGreaterEqual(sig['extra']['h4_gap_atr'], 0.5)
-
-    def test_h4_gap_filter_vetoes_a_weak_trend(self):
-        sig, state, _ = self.run_agent(agent=TrendPullbackM5({'h4_min_gap_atr': 1000}))
-        self.assertIsNone(sig)
-        self.assertEqual(state['_emit'][-1]['reason'], 'WEAK_H4_TREND')
-
-    def test_h4_gap_filter_needs_the_h4_bias(self):
-        sig, state, _ = self.run_agent(d=1, h4d=-1, h4n=30, agent=TrendPullbackM5({'h4_min_gap_atr': 0.5}))
-        self.assertIsNone(sig)                              # fallback bias has no H4 gap to check
-        self.assertEqual(state['_emit'][-1]['reason'], 'WEAK_H4_TREND')
-
-    def test_gap_label(self):
-        self.assertEqual(TrendPullbackM5({'h4_min_gap_atr': 3.0}).label(), 'Trend Pullback M5 (H4 EMA50/200) · H4 gap 3 ATR')
 
 if __name__ == '__main__':
     unittest.main()
