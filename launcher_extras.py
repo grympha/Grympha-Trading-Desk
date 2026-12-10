@@ -191,6 +191,25 @@ def show_console(visible: bool) -> None:
         pass
 
 
+def ctrl_break(pid: int) -> None:
+    """Send Ctrl+Break to the bot's process group. Under pythonw the launcher has no console, so
+    os.kill fails (Python 3.11 reports it as 'returned a result with an exception set'); then borrow
+    the bot's own console for the call."""
+    import ctypes
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    if k.GetConsoleWindow():
+        if not k.GenerateConsoleCtrlEvent(1, pid):  # 1 = CTRL_BREAK_EVENT
+            raise ctypes.WinError(ctypes.get_last_error())
+        return
+    if not k.AttachConsole(pid):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not k.GenerateConsoleCtrlEvent(1, pid):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        k.FreeConsole()
+
+
 # ---------------------------------------------------------------- system tray icon (Shell_NotifyIconW via ctypes)
 class TrayIcon:
     """Tray icon on its own thread. `on_event(name)` is called from that thread with

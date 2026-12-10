@@ -79,3 +79,35 @@ class StartupNotice(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CtrlBreakWithoutConsole(unittest.TestCase):
+    def test_reaches_bot_from_a_console_less_launcher(self):
+        """The launcher runs under pythonw (no console); Stop/Restart must still reach the bot."""
+        import os, subprocess, sys, tempfile, textwrap, time
+        from pathlib import Path
+        tmp = Path(tempfile.mkdtemp())
+        flag = tmp / 'flag.txt'
+        bot = tmp / 'bot.py'
+        bot.write_text(textwrap.dedent(f'''
+            import signal, sys, time
+            def h(*_): open(r"{flag}", "w").write("break"); sys.exit(0)
+            signal.signal(signal.SIGBREAK, h)
+            for _ in range(300): time.sleep(0.1)  # Windows runs the handler between sleeps
+        '''))
+        parent = tmp / 'parent.py'
+        parent.write_text(textwrap.dedent(f'''
+            import subprocess, sys, time
+            sys.path.insert(0, r"{Path(__file__).resolve().parent}")
+            from launcher_extras import ctrl_break
+            p = subprocess.Popen([r"{sys.executable}", r"{bot}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+            time.sleep(2)
+            try: ctrl_break(p.pid)
+            except Exception as e: open(r"{flag}", "w").write("error " + repr(e))
+            try: p.wait(10)
+            except Exception: p.kill()
+        '''))
+        pythonw = Path(sys.executable).with_name('pythonw.exe')
+        subprocess.run([str(pythonw), str(parent)], timeout=30)
+        self.assertEqual(flag.read_text() if flag.exists() else 'no signal', 'break')

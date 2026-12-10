@@ -5,7 +5,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,messagebox,filedialog
 from launcher_extras import (ICON_FILE,TrayIcon,load_settings,save_settings,read_real_account,save_real_account,
-                             validate_real_account,startup_enabled,set_startup,show_console,write_icon,clean_desk_name)
+                             validate_real_account,startup_enabled,set_startup,show_console,write_icon,clean_desk_name,ctrl_break)
 import app_updater
 STARTED_BY_WINDOWS='--startup' in sys.argv
 ROOT=Path(__file__).resolve().parent
@@ -676,7 +676,7 @@ class App:
     def stop(self):
         self.stop_requested=True
         if self.bot and self.bot.poll() is None:
-            try:self.bot.send_signal(signal.CTRL_BREAK_EVENT);self.status.set('Stopping bot gracefully… existing broker positions remain open.')
+            try:ctrl_break(self.bot.pid);self.status.set('Stopping bot gracefully… existing broker positions remain open.')
             except Exception as e:messagebox.showerror('Stop unavailable','Could not signal the bot. Keep this window open and use its console to stop it. '+str(e))
     def restart_bot(self):
         if self.busy:
