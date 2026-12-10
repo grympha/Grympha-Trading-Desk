@@ -27,6 +27,7 @@ ctx.fixture = {
   status: 'RUNNING', feed_status: 'LIVE', last_tick_myt: '2024-01-01 09:00:00 MYT',
   last_signal: { side: 'BUY', reason: '<x>' },
   stats: { valid_trades: 3, win_rate: 0.5, net_r: 1.2, affected_by_data: 1 },
+  stats_tick: { valid_trades: 2, net_r: -1.5 },
   open_positions: [{
    strategy_id: 'PREV_CANDLE_BREAKOUT_H1', symbol: 'XAUUSD', side: 'BUY', entry_price: 2000.7,
    current_price: 2001, initial_sl: 1997.5, initial_tp: 2006.7, unrealized_pnl: 0.3, unrealized_r: 0.1,
@@ -54,11 +55,20 @@ vm.runInContext('liveTestData = fixture; renderLiveTest();', ctx);
 // agent card: running agent shows Pause, escapes the signal reason, shows stats
 assert.ok($('lt-agents').innerHTML.includes('Previous Candle Breakout H1'));
 assert.ok($('lt-agents').innerHTML.includes('>Pause</button>'));
+assert.ok($('lt-agents').innerHTML.includes('Tick-checked: 2 trades, -1.50R'), 'tick-checked subset shown');
+assert.equal(($('lt-agents').innerHTML.match(/Tick-checked/g) || []).length, 1, 'no line for an agent without tick-checked trades');
 assert.ok($('lt-agents').innerHTML.includes('&lt;x&gt;'), 'signal reason must be HTML-escaped');
 // agents sorted by net R: the +2R agent renders before the +1.2R agent
 assert.ok($('lt-agents').innerHTML.indexOf('CMS Support/Resistance Flip') < $('lt-agents').innerHTML.indexOf('Previous Candle Breakout H1'), 'agents sorted highest net R first');
 // best-candidate summary names the top agent, its pair and win rate
 assert.ok($('lt-best').textContent.includes('CMS Support/Resistance Flip') && $('lt-best').textContent.includes('XAUUSD') && $('lt-best').textContent.includes('100.0%'), 'best-candidate summary');
+// win rate filter: 60%+ keeps the 100% agent, drops the 50% one
+assert.ok(html.includes('id="lt-agent-winrate"'), 'win rate filter in the page');
+$('lt-agent-winrate').value = '60';
+vm.runInContext('renderLiveTest();', ctx);
+assert.ok($('lt-agents').innerHTML.includes('CMS Support/Resistance Flip') && !$('lt-agents').innerHTML.includes('Previous Candle Breakout H1'), 'win rate filter');
+$('lt-agent-winrate').value = 'ALL';
+vm.runInContext('renderLiveTest();', ctx);
 // Strategy agents section is collapsible
 assert.ok(/<details id="lt-agents-wrap"/.test(html), 'Strategy agents section is collapsible');
 // open position + trade rows render

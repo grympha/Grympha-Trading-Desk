@@ -67,6 +67,20 @@ def market_context(scout_row, pos):
                 cost_pct=scout_row.get('cost_pct'), scout_epoch=scout_row.get('_epoch'))
 
 
+TICK_RECORD_MIN = 20   # tick-checked Live Test trades needed before only those are graded
+
+
+def forward_record(trades):
+    """quant_agent.summarise() of the Live Test record to grade on: only the tick-checked trades
+    (exits seen on every tick, exit_check == 'tick') once there are TICK_RECORD_MIN valid ones,
+    otherwise every trade. `tick_checked` says which."""
+    tick = [t for t in trades if t.get('exit_check') == 'tick']
+    use = sum(1 for t in tick if t.get('data_quality_status') == VALID) >= TICK_RECORD_MIN
+    out = summarise(tick if use else trades)
+    out['tick_checked'] = use
+    return out
+
+
 def grade(back, fwd):
     """(grade, reason). back: Quant Agent result dict or None; fwd: quant_agent.summarise() of the
     agent's Live Test trades."""
@@ -74,7 +88,7 @@ def grade(back, fwd):
     fv = verdict(fwd)
     bn, fn = (back or {}).get('trades') or 0, fwd['trades']
     parts = [_record_text('Backtest', back, bv) if back else 'Backtest: not run yet',
-             _record_text('Live Test', fwd, fv)]
+             _record_text('Live Test (tick-checked)' if fwd.get('tick_checked') else 'Live Test', fwd, fv)]
     reason = ' · '.join(parts)
     if bv.startswith('LOSING') or fv.startswith('LOSING') or (fn >= 20 and _avg(fwd) < -0.15):
         return 'X', reason
@@ -114,7 +128,7 @@ class SignalAgent:
         """The agent's record as it stood when the setup appeared: only trades closed before then."""
         rows = db.execute('SELECT payload FROM live_test_trades WHERE agent_id=? AND closed_epoch<?',
                           (agent_id, before)).fetchall()
-        return summarise([json.loads(r['payload']) for r in rows])
+        return forward_record([json.loads(r['payload']) for r in rows])
 
     # ---- per cycle ----
     def update(self, now=None):

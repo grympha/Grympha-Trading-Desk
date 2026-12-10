@@ -46,6 +46,30 @@ class Grading(unittest.TestCase):
         self.assertIn('Live Test: 1 trades', reason)
 
 
+class TickCheckedRecord(unittest.TestCase):
+    def trades(self, n, r, tag=None):
+        return [dict(entry_time=i, pnl_r=r, data_quality_status=VALID, **({'exit_check': tag} if tag else {}))
+                for i in range(n)]
+
+    def test_forward_uses_tick_checked_after_20(self):
+        f = sa.forward_record(self.trades(20, -0.5, 'tick') + self.trades(30, 1.0) + self.trades(5, 2.0, 'sample'))
+        self.assertTrue(f['tick_checked'])
+        self.assertEqual(f['trades'], 20)
+        self.assertAlmostEqual(f['avg_r'], -0.5)
+
+    def test_forward_uses_all_trades_below_20(self):
+        f = sa.forward_record(self.trades(19, -0.5, 'tick') + self.trades(30, 1.0))
+        self.assertFalse(f['tick_checked'])
+        self.assertEqual(f['trades'], 49)
+
+    def test_reason_names_tick_checked_record(self):
+        f = sa.forward_record(self.trades(25, 0.3, 'tick'))
+        _, reason = sa.grade(None, f)
+        self.assertIn('Live Test (tick-checked): 25 trades', reason)
+        _, reason = sa.grade(None, sa.forward_record(self.trades(5, 0.3)))
+        self.assertIn('Live Test: 5 trades', reason)
+
+
 class Feed(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)

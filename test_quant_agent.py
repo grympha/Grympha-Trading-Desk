@@ -163,6 +163,7 @@ class TickMode(unittest.TestCase):
         eng = LiveTestEngine(Store(Path(tmp.name) / 'db.sqlite3'))
         eng.register(EveryTenMinutes(), 'TESTPAIR', 'RUNNING')
         m = market()
+        m.tick_feed, m.recent = True, ticks          # the live feed also serves every tick between cycles
         times = [x[0] for x in ticks]
         import bisect
         t = start
@@ -191,6 +192,45 @@ class TickMode(unittest.TestCase):
         (m1_trades, _), = qa.ReplayEngine().replay_many([agent()], mk(), t1, t1 + 300).values()
         self.assertEqual(tick_trades[0]['exit_reason'], 'TP')
         self.assertEqual(m1_trades[0]['exit_reason'], 'SL')
+
+    def flat_then(self, t1, extra, upto=600):
+        base = [(t1 + k, 100.0, 100.0) for k in range(0, upto, 3)]
+        return sorted([x for x in base if all(abs(x[0] - e[0]) > 1 for e in extra)] + extra)
+
+    def flat_market(self, t1):
+        m1 = [b for b in m1_bars(30) if b[0] < t1] + [(t1 + 60 * i, 100.0, 100.0, 100.0, 100.0, 0) for i in range(12)]
+        return qa.HistoricalMarket('TESTPAIR', {'M1': m1}, point=0.001, digits=3)
+
+    def test_tick_replay_closes_on_stop_between_polls(self):
+        t1 = T0 + 1200
+        ticks = self.flat_then(t1, [(t1 + 20, 99.94, 99.94)])
+        (trades, _), = qa.ReplayEngine().replay_ticks([OnceAt(t1, sl=0.05, tp=1)], self.flat_market(t1),
+                                                      [ticks], t1, t1 + 120).values()
+        self.assertEqual((trades[0]['exit_reason'], trades[0]['exit_time'], trades[0]['exit_price']),
+                         ('SL', t1 + 20, 99.95))
+        self.assertEqual(trades[0]['exit_check'], 'tick')
+
+    def test_poll_phase_results_agree(self):
+        t1 = T0 + 1200
+        ticks = self.flat_then(t1, [(t1 + 52, 99.94, 99.94)])
+        exits = set()
+        for phase in (0, 5, 10):
+            (trades, _), = qa.ReplayEngine().replay_ticks([OnceAt(t1, sl=0.05, tp=1)], self.flat_market(t1),
+                                                          [ticks], t1 + phase, t1 + 200).values()
+            exits.add((trades[0]['exit_time'], trades[0]['exit_price']))
+        self.assertEqual(exits, {(t1 + 52, 99.95)})
+
+    def test_ticks_accumulate_across_skipped_polls(self):
+        t1 = T0 + 1200
+        ticks = [x for x in self.flat_then(t1, [(t1 + 110, 99.94, 99.94)]) if not (t1 + 20 < x[0] < t1 + 110)]
+        (trades, _), = qa.ReplayEngine().replay_ticks([OnceAt(t1, sl=0.05, tp=1)], self.flat_market(t1),
+                                                      [ticks], t1, t1 + 200).values()
+        self.assertEqual((trades[0]['exit_time'], trades[0]['exit_price']), (t1 + 110, 99.95))
+
+    def test_m1_replay_trades_untagged(self):
+        (trades, _), = qa.ReplayEngine().replay_many([EveryTenMinutes()], market(), T0 + 600, T0 + 330 * 60).values()
+        self.assertTrue(trades)
+        self.assertFalse([t for t in trades if 'exit_check' in t])
 
     def test_no_poll_while_the_last_tick_is_over_60_seconds_old(self):
         m1 = m1_bars(200)

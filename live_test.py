@@ -36,6 +36,12 @@ WEEKEND_CLOSE = 'WEEKEND_CLOSE'
 VALID = 'OK'
 DATA_GAP = 'DATA_GAP'
 UNCERTAIN = 'UNCERTAIN'
+TICK_CATCHUP_SECONDS = 900   # longer than this without a check: the single quote decides (trade tagged 'sample')
+
+
+def market_has_ticks(market):
+    """True when the market can replay every tick between cycles (Live Test feed, Quant tick mode)."""
+    return callable(getattr(market, 'ticks', None)) and getattr(market, 'tick_feed', True)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -769,16 +775,53 @@ class Simulator:
         return f * part + (1 - f) * remainder_pnl
 
     @classmethod
-    def monitor(cls, pos, quote, now, max_gap):
-        """Advance one observed sample. Returns (pos, closed_bool)."""
+    def _walk_ticks(cls, pos, ticks, max_gap, digits):
+        """Stop/target on every tick since the last check, as a broker order: the first tick that
+        touches a level closes at that level (at the tick's price for the first tick after a
+        scheduled market pause). Updates MFE/MAE. Stop moves stay on the cycle quote. True = closed."""
+        buy = pos['side'] == 'BUY'
+        sl, tp, risk = pos.get('stop', pos['initial_sl']), pos['initial_tp'], pos['risk']
+        prev = pos.get('last_tick_epoch') or pos.get('last_sample_epoch')
+        if ticks:
+            pos['last_tick_epoch'] = ticks[-1][0]     # newest tick walked: the next slice starts here
+        for t, bid, ask in ticks:
+            px = bid if buy else ask
+            if risk:
+                r = ((px - pos['entry_price']) if buy else (pos['entry_price'] - px)) / risk
+                pos['mfe_r'] = round(max(pos.get('mfe_r', 0.0) or 0.0, r), 4)
+                pos['mae_r'] = round(min(pos.get('mae_r', 0.0) or 0.0, r), 4)
+            sl_hit = (px <= sl) if buy else (px >= sl)
+            tp_hit = tp is not None and ((px >= tp) if buy else (px <= tp))
+            if sl_hit or tp_hit:
+                spread = round(ask - bid, digits)
+                if sl_hit:
+                    level = sl
+                    if (prev is not None and t - prev > max_gap
+                            and unexplained_gap_seconds(prev, t, pos.get('symbol')) <= max_gap):
+                        pos['gap_fill'], level = 'MARKET_PAUSE', px
+                    cls._close(pos, t, level, spread, stop_exit_label(pos), VALID)
+                else:
+                    cls._close(pos, t, tp, spread, 'TP', VALID)
+                pos['last_sample_epoch'] = t
+                return True
+            prev = t
+        return False
+
+    @classmethod
+    def monitor(cls, pos, quote, now, max_gap, ticks=None):
+        """Advance one observed sample. Returns (pos, closed_bool). `ticks` = every (epoch, bid, ask)
+        since the last check (None = no tick data: the single quote decides, as before)."""
         buy = pos['side'] == 'BUY'
         last = pos.get('last_sample_epoch', now)
+        if ticks is not None and cls._walk_ticks(pos, ticks, max_gap, quote.digits):
+            return pos, True
         gap = paused = False
         if now - last > max_gap:
             # The daily rollover break / weekend is a scheduled pause, not missing data:
-            # only the time the market was OPEN without a sample counts as a data gap.
-            gap = unexplained_gap_seconds(last, now, pos.get('symbol')) > max_gap
-            paused = not gap
+            # only the time the market was OPEN without a sample counts as a data gap
+            # (and with tick data the whole gap was observed, so it is not one either).
+            unexplained = unexplained_gap_seconds(last, now, pos.get('symbol')) > max_gap
+            gap, paused = unexplained and ticks is None, not unexplained
         if gap and pos['data_quality_status'] == VALID:
             pos['data_quality_status'] = DATA_GAP
         exit_basis = quote.bid if buy else quote.ask
@@ -1038,6 +1081,7 @@ class LiveTestEngine:
         """Advance every RUNNING agent one sampled observation. `market` is ReadOnlyMarketData."""
         now = time.time() if now is None else now
         self._sync()
+        self._tick_cache = {}
         touched = 0
         with self.store.connect() as db:            # one transaction for the whole cycle
             self._batch = db
@@ -1089,6 +1133,44 @@ class LiveTestEngine:
             return 'SPREAD_OVER_25PCT_OF_STOP', f'spread {q.ask - q.bid:g} > 25% of stop distance {risk:g}'
         return None
 
+    def _monitor_positions(self, la, market, symbol, q, now, max_gap):
+        still_open = []
+        tick_ok = market_has_ticks(market)
+        for pos in la.open_positions:
+            ticks = self._position_ticks(market, symbol, pos, now) if tick_ok else None
+            updated, closed = Simulator.monitor(pos, q, now, max_gap, ticks=ticks)
+            self._save_position(updated)
+            if not closed:
+                still_open.append(updated)
+        la.open_positions = still_open
+
+    def _position_ticks(self, market, symbol, pos, now):
+        """Ticks in (last check, now] for one position: one fetch per symbol per cycle, shared by every
+        agent on it. None = fall back to the single quote (gap over the catch-up cap, or the fetch failed);
+        a 'tick' trade then becomes 'sample' for good."""
+        # From the newest tick already walked (not the PC clock: a tick stamped before `now` may arrive
+        # after it); the cap counts open-market time only, so a rollover or weekend does not exceed it.
+        since = pos.get('last_tick_epoch') or pos.get('last_sample_epoch', now)
+        since = min(since, pos.get('last_sample_epoch', now))
+        ticks = None
+        if unexplained_gap_seconds(since, now, pos.get('symbol')) <= TICK_CATCHUP_SECONDS:
+            cache = self.__dict__.setdefault('_tick_cache', {})
+            hit = cache.get((symbol, now))
+            if hit is None or (hit[1] is not None and hit[0] > since):
+                start = min(since, hit[0]) if hit else since
+                try:
+                    hit = (start, market.ticks(symbol, start, now))
+                except Exception:
+                    hit = (start, None)
+                if len(cache) > 256:
+                    cache.clear()
+                cache[(symbol, now)] = hit
+            if hit[1] is not None:
+                ticks = [t for t in hit[1] if since < t[0] <= now]
+        if ticks is None and pos.get('exit_check') == 'tick':
+            pos['exit_check'] = 'sample'
+        return ticks
+
     def _monitor_only(self, la, market, now):
         """Advance a PAUSED agent's open simulated positions (never opens a new one)."""
         symbol = market.resolve_symbol(la.base_symbol) if hasattr(market, 'resolve_symbol') else la.base_symbol
@@ -1099,13 +1181,7 @@ class LiveTestEngine:
         except Exception:
             return                                  # closed / feed down: try again next cycle
         max_gap = la.agent.config.get('max_gap_seconds', self.max_gap_default)
-        still_open = []
-        for pos in la.open_positions:
-            updated, closed = Simulator.monitor(pos, q, now, max_gap)
-            self._save_position(updated)
-            if not closed:
-                still_open.append(updated)
-        la.open_positions = still_open
+        self._monitor_positions(la, market, symbol, q, now, max_gap)
         if la.open_positions and self._weekend(symbol, q, la.agent.strategy_id):
             self._weekend_close(la, q, now)
         self._save_agent(la)
@@ -1182,14 +1258,8 @@ class LiveTestEngine:
         fresh = market.is_fresh(q) if hasattr(market, 'is_fresh') else True
         la.last_tick_epoch = q.time
         la.feed_status = 'LIVE' if fresh else 'STALE'
-        # 1) monitor existing open positions
-        still_open = []
-        for pos in la.open_positions:
-            updated, closed = Simulator.monitor(pos, q, now, max_gap)
-            self._save_position(updated)
-            if not closed:
-                still_open.append(updated)
-        la.open_positions = still_open
+        # 1) monitor existing open positions (stop/target on every tick since the last cycle)
+        self._monitor_positions(la, market, symbol, q, now, max_gap)
         # 1b) weekend rule (as live): from Friday 20:00 MT5 time, close and open nothing new
         weekend = self._weekend(symbol, q, la.agent.strategy_id)
         if weekend and la.open_positions:
@@ -1232,6 +1302,8 @@ class LiveTestEngine:
             self._drain_signal_log(la, symbol, now)
             if signal:
                 pos = Simulator.open(la, signal, q, now)
+                if market_has_ticks(market):
+                    pos['exit_check'] = 'tick'
                 if rules:
                     live_test_variant.apply_exits(pos, rules)
                 elif mgmt:
@@ -1277,6 +1349,7 @@ class LiveTestEngine:
                 open_positions=[self._public_pos(p, now) for p in la.open_positions],
                 superseded=is_superseded(la.agent.strategy_id, la.id, current),
                 stats=stats[la.id],
+                stats_tick=compute_stats([t for t in trades if t.get('exit_check') == 'tick']),
                 tick_state=la.agent.status_view(la.state, la.open_positions[0] if la.open_positions else None)
                 if getattr(la.agent, 'tick_mode', False) else None))
         recent = []

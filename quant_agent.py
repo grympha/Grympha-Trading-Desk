@@ -64,6 +64,11 @@ class HistoricalMarket:
         self.times = {tf: [b[0] for b in bs] for tf, bs in self.bars.items()}
         self._quote = None
         self._memo = {}
+        self.tick_feed = False      # True in tick mode: exits then see every tick between polls
+        self.recent = []            # those ticks, [(epoch, bid, ask)], kept by replay_ticks
+
+    def ticks(self, symbol, start, end):
+        return [x for x in self.recent if start < x[0] <= end]
 
     # -- the replay loop sets the current quote --
     def set_quote(self, bid, ask, t):
@@ -169,12 +174,14 @@ class ReplayEngine(LiveTestEngine):
         las = [LiveAgent(a, market.symbol, 'RUNNING') for a in agents]
         self.agents = {la.id: la for la in las}
         parts, chunk, i, last = iter(tick_parts), [], 0, None
+        market.tick_feed, market.recent = True, []
         t = start
         last_report = time.time()
         while t < end:
             while True:                                  # advance to the last tick <= t
                 if i < len(chunk) and chunk[i][0] <= t:
                     last, i = chunk[i], i + 1
+                    market.recent.append(last)
                     continue
                 if i >= len(chunk):
                     nxt = next(parts, None)
@@ -187,6 +194,10 @@ class ReplayEngine(LiveTestEngine):
                 market.set_quote(last[1], last[2], last[0])
                 for la in las:
                     self._run_agent(la, market, t)
+                # keep only the ticks an open position has not seen yet
+                seen = [p.get('last_sample_epoch', t) for la in las for p in la.open_positions]
+                keep = min(seen) if seen else t
+                market.recent = [x for x in market.recent if x[0] > keep]
             t += step
             if progress and time.time() - last_report > 5:
                 progress((t - start) / max(1.0, end - start))

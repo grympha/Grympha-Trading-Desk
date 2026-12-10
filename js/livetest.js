@@ -105,8 +105,9 @@ function renderLiveTest() {
  // Strategy agents as a list: filter by strategy / pair / status, 25 per page, same sort as before.
  ltFillSelect('lt-agent-strategy', [...new Set(agents.map(a => a.strategy_id))].sort((a, b) => ltName(a).localeCompare(ltName(b))), ltName);
  ltFillSelect('lt-agent-symbol', [...new Set(agents.map(a => a.symbol))].sort(), v => v);
- const fs = $('lt-agent-strategy').value, fy = $('lt-agent-symbol').value, ft = $('lt-agent-status').value, q = ($('lt-agent-q') || {}).value?.trim().toLowerCase() || '';
+ const fs = $('lt-agent-strategy').value, fy = $('lt-agent-symbol').value, ft = $('lt-agent-status').value, fw = $('lt-agent-winrate').value, q = ($('lt-agent-q') || {}).value?.trim().toLowerCase() || '';
  const shown = agents.filter(a => (!q || `${a.label || a.strategy_id} ${a.symbol}`.toLowerCase().includes(q)) && (fs === 'ALL' || a.strategy_id === fs) && (fy === 'ALL' || a.symbol === fy)
+  && (fw === 'ALL' || 100 * ((a.stats || {}).win_rate ?? -1) >= Number(fw))
   && (ft === 'ALL' ? !oldv(a) : (ft === 'LIVE' ? a.trade_live : ft === 'OLD' ? (a.superseded && a.status !== 'RUNNING') : ft === 'PAUSED' ? (a.status === 'PAUSED' && !a.superseded) : a.status === ft)));
  $('lt-agent-count').textContent = `${shown.length} of ${current.length} current agents · ${current.filter(a => a.status === 'RUNNING').length} running · ${agents.length - current.length} old versions`;
  paginate('lt-agents', 'lt-agents-pager', shown, a => {
@@ -117,12 +118,14 @@ function renderLiveTest() {
    : `<label class="lt-live${a.trade_live ? ' on' : ''}" title="Place this agent's new entries on MT5 too (real orders)"><input type="checkbox" data-lt-live="${esc(a.id)}" ${a.trade_live ? 'checked' : ''} ${demo ? 'disabled' : ''}> Trade live${a.trade_live ? ' · ON' : ''}</label>`;
   const state = old ? '<small>Old version · replaced by current settings</small>' : running ? '' : '<small class="warn-text">Paused</small>';
   const feed = !deadFeed && running && a.feed_status !== 'LIVE' ? `<small>Feed: ${esc(ltCode(a.feed_status))}</small>` : '';
+  const st = a.stats_tick || {}, tn = Number(st.net_r || 0);
+  const tickRec = st.valid_trades > 0 ? `<small title="Trades whose stop and target were checked on every tick, as a broker does">Tick-checked: ${st.valid_trades} trades, ${tn >= 0 ? '+' : ''}${tn.toFixed(2)}R</small>` : '';
   const sig = a.last_signal ? `<small title="${esc(a.last_signal.reason || '')}">Last signal ${esc(a.last_signal.side)} · ${esc(a.last_signal.reason || '')}</small>` : '';
   const w = Math.max(1, Math.abs(net) / maxR * 50), txt = `${net >= 0 ? '+' : ''}${net.toFixed(1)}R`;
   const bar = !(s.valid_trades > 0) ? '<span class="lt-rbar-none">no trades yet</span>' : net >= 0
    ? `<i class="g" style="width:${w}%"></i><span class="buy" style="left:calc(50% + ${w}% + 6px)">${txt}</span>`
    : `<i class="l" style="width:${w}%"></i><span class="sell" style="right:calc(50% + ${w}% + 6px)">${txt}</span>`;
-  return `<tr class="${a.trade_live ? 'lt-row-live' : ''}${old ? ' lt-row-old' : ''}"><td class="lt-name"><b>${esc(a.label || a.strategy_id)}</b>${a.trade_live ? '<span class="lt-live-tag">Live</span>' : ''}${state}${feed}${tick}${sig}</td>`
+  return `<tr class="${a.trade_live ? 'lt-row-live' : ''}${old ? ' lt-row-old' : ''}"><td class="lt-name"><b>${esc(a.label || a.strategy_id)}</b>${a.trade_live ? '<span class="lt-live-tag">Live</span>' : ''}${state}${feed}${tick}${tickRec}${sig}</td>`
    + `<td><b>${esc(a.symbol)}</b></td><td class="lt-rcell" title="${(s.affected_by_data ?? 0)} trade(s) affected by data gaps"><div class="lt-rbar">${bar}</div></td>`
    + `<td class="num">${wr}</td><td class="num">${s.valid_trades ?? 0}</td>`
    + `<td class="lt-actions">${old ? '<span class="muted small">Trades kept · cannot start</span>' : `<button type="button" class="button" data-lt-agent="${esc(a.id)}" data-lt-action="${running ? 'pause' : 'start'}">${running ? 'Pause' : 'Start'}</button>${live}`}${ltCanVary(a) ? `<button type="button" class="button" data-lt-variant="${esc(a.id)}" title="Start a new paper agent with your own exit, stop or hours rules">Try a variant</button>` : ''}</td></tr>`;
@@ -278,7 +281,7 @@ $('lt-agents').addEventListener('change', async e => {
  } catch (err) { box.checked = !on; box.disabled = false; const n = $('lt-note'); if (n) n.textContent = 'Trade live not changed: ' + err.message; }
 });
 for (const id of ['lt-filter-strategy', 'lt-filter-symbol', 'lt-filter-reason', 'lt-filter-status']) $(id).addEventListener('change', renderLiveTest);
-for (const id of ['lt-agent-strategy', 'lt-agent-symbol', 'lt-agent-status']) $(id).addEventListener('change', () => { pagerState['lt-agents'] = 0; renderLiveTest(); });
+for (const id of ['lt-agent-strategy', 'lt-agent-symbol', 'lt-agent-status', 'lt-agent-winrate']) $(id).addEventListener('change', () => { pagerState['lt-agents'] = 0; renderLiveTest(); });
 $('lt-agent-q').addEventListener('input', () => { pagerState['lt-agents'] = 0; renderLiveTest(); });
 $('lt-csv-filtered').addEventListener('click', () => ltCsvDownload(ltFiltered(), 'live_test_trades_filtered.csv'));
 $('lt-csv-all').addEventListener('click', () => { if (demo) { ltCsvDownload(ltRows(), 'live_test_trades.csv'); return; } location.href = 'api/live-test.csv'; });
