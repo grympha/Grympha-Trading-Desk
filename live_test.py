@@ -1575,6 +1575,12 @@ def _build_agent(strategy_id, config):
             return ConfluenceSkip(config)
         except Exception:
             return None
+    if strategy_id == 'CONFLUENCE_RSI':
+        try:
+            from live_test_confluence import ConfluenceRsi
+            return ConfluenceRsi(config)
+        except Exception:
+            return None
     if strategy_id == 'LIVE_CONFLUENCE':
         try:
             from live_test_confluence import LiveConfluence
@@ -1695,6 +1701,15 @@ def confluence_skip_agents(cfg, store=None):
     return out
 
 
+def confluence_rsi_agents(cfg, store=None):
+    """[(agent, base)] Live-Test-only copies of the live Confluence agent with the H4/H1 RSI momentum check,
+    on the low-cost pairs only (`confluence_test.rsi_pairs`, default live_test_confluence.RSI_PAIRS)."""
+    from live_test_confluence import ConfluenceRsi, RSI_PAIRS
+    pairs = set(((cfg or {}).get('confluence_test') or {}).get('rsi_pairs') or RSI_PAIRS)
+    return [(ConfluenceRsi.for_live(live), base) for live, base in live_strategy_agents(cfg, store)
+            if live.strategy_id == 'LIVE_CONFLUENCE' and base in pairs]
+
+
 def bbma_h4_agents(cfg, store=None):
     """[(agent, base)] Live-Test-only copies of each pair's live BBMA CSA / Momentum re-entry agent with
     the guide's H4 trend filter added (live_test_bbma.BbmaH4)."""
@@ -1800,6 +1815,13 @@ def ensure_default_agents(engine, cfg=None):
         sk_wanted = None
     if sk_wanted is not None:
         replace_versions(engine, 'CONFLUENCE_SKIP', sk_wanted, follow='LIVE_CONFLUENCE')
+    # Confluence with the H4/H1 RSI momentum check (Live Test only), low-cost pairs, following the live agent.
+    try:
+        rsi_wanted = confluence_rsi_agents(cfg, engine.store)
+    except Exception:
+        rsi_wanted = None
+    if rsi_wanted is not None:
+        replace_versions(engine, 'CONFLUENCE_RSI', rsi_wanted, follow='LIVE_CONFLUENCE')
     # BBMA with the guide's H4 trend filter (Live Test only), following the live BBMA agent's settings.
     try:
         h4_wanted = bbma_h4_agents(cfg, engine.store)

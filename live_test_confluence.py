@@ -161,3 +161,60 @@ class ConfluenceSkip(LiveConfluence):
 
     def label(self):
         return f"Confluence test · skip {self.config['skip_extended_r']:g}R"
+
+
+RSI_PAIRS = ('XAUUSD', 'BTCUSD', 'XAUEUR', 'XAGUSD', 'ETHUSD')
+
+
+def rsi_ok(side, h4_rsi, h1_rsi, c):
+    """Momentum agrees with the trade: BUY needs H4 RSI >= h4_rsi_min and H1 RSI >= h1_rsi_min;
+    SELL the mirror (<= 100 - min)."""
+    if side == 'BUY':
+        return h4_rsi >= c['h4_rsi_min'] and h1_rsi >= c['h1_rsi_min']
+    return h4_rsi <= 100 - c['h4_rsi_min'] and h1_rsi <= 100 - c['h1_rsi_min']
+
+
+class ConfluenceRsi(LiveConfluence):
+    """Live-Test-ONLY: the pair's live Confluence agent (same score, skip, hours, analysis and management)
+    that only enters when H4 and H1 RSI (last closed bars, RSI 14) agree with the trade. 1-year tick replay,
+    10 Dec 2026, on XAUUSD/BTCUSD/XAUEUR/XAGUSD/ETHUSD: -50.4R -> +80.0R, max drawdown 258R -> 55R, both
+    half-years positive. Forex pairs were not helped (spread too large for the stop). Never part of live trading."""
+    strategy_id = 'CONFLUENCE_RSI'
+    version = 'confluence_rsi@1'
+    # skip_hours_utc: no new entries 04:00-08:00 UTC (12:00-16:00 MYT), the only block negative in both
+    # half-years of the 10 Dec study (-26.5R over 220 trades; +80R -> ~+106R without it).
+    DEFAULTS_RSI = dict(h4_rsi_min=62, h1_rsi_min=60, skip_hours_utc=[240, 480])
+
+    @classmethod
+    def for_live(cls, live: LiveConfluence) -> 'ConfluenceRsi':
+        return cls(dict(live.config, **cls.DEFAULTS_RSI))
+
+    def label(self):
+        skip = self.config.get('skip_hours_utc')
+        myt = lambda m: f"{(m // 60 + 8) % 24}"
+        return (f"Confluence test · RSI H4 {self.config['h4_rsi_min']:g} / H1 {self.config['h1_rsi_min']:g}"
+                + (f" · skip {myt(skip[0])}-{myt(skip[1])} MYT" if skip else ''))
+
+    def _rsi(self, market, symbol, now):
+        from confluence_strategy import indicators
+        c = self.config
+        _, h1, h4 = live_frames(market, symbol, now, FRAMES, c['history_bars'], 250,
+                                c['bar_grace_seconds'], 'confluence', indicators)   # cached: same frames as the analysis
+        return float(h4.rsi.iloc[-1]), float(h1.rsi.iloc[-1])
+
+    def evaluate(self, now, quote, candles, point, state, market=None, symbol=None):
+        sig = super().evaluate(now, quote, candles, point, state, market=market, symbol=symbol)
+        if not sig:
+            return None
+        symbol = symbol or quote.symbol
+        log = dict(symbol=symbol, side=sig['side'], epoch=now, signal_id=sig['extra']['signal_id'], setup=sig['extra']['setup'])
+        skip = self.config.get('skip_hours_utc')
+        if skip and skip[0] <= int(now // 60) % 1440 < skip[1]:
+            self._emit(state, 'SKIP', reason='SKIP_HOURS', detail='12:00-16:00 MYT is skipped', **log)
+            return None
+        h4, h1 = self._rsi(market, symbol, now)
+        if rsi_ok(sig['side'], h4, h1, self.config):
+            return sig
+        self._emit(state, 'SKIP', reason='RSI_MOMENTUM', **log,
+                   detail=f"H4 RSI {h4:.1f}, H1 RSI {h1:.1f} do not agree with {sig['side']}")
+        return None
