@@ -10,7 +10,7 @@ function render(){
  if(!agent&&autoPair)applyAutoPair(s);
  if(!ns.includes(selected))selected=ns[0]||'';
  renderPairOptions(ns,!agent);
- setOptions($('filter-symbol'),[...new Set([...names(s),...s.allSignals.map(x=>x.symbol)])],true);
+ setOptions($('filter-symbol'),[...new Set([...names(s),...s.allSignals.map(x=>x.symbol),...(s.demo_orders||[]).map(d=>d.symbol)])],true);
  $('chart-strategy').value=agent?'agent:'+chartAgent:view;
 
  // v1.20: shared parts always; page-specific parts only for the page on screen (showPage() renders on switch)
@@ -236,9 +236,21 @@ function renderBrief(s){
 }
 
 const setupName=t=>{t=String(t||'').replaceAll('_',' ').toLowerCase().replace(/reentry/g,'re-entry').replace(/\bcsa\b/g,'CSA');return t.charAt(0).toUpperCase()+t.slice(1);};
+// Strategy filter: the fixed choices, then every promoted agent ("LT · <label>") found in the journal's orders.
+function journalStrategyOptions(s){
+ const el=$('filter-strategy'),old=el.value,orders=s.demo_orders||[];
+ const agents=[...new Set(orders.filter(d=>String(d.ledger_strategy||'').startsWith('AGENT')).map(d=>d.strategy))].sort();
+ const items=[['CURRENT','Current strategy'],['ALL','All strategies'],['BBMA','BBMA'],['CONFLUENCE','Confluence'],['ORB','ORB']];
+ if(agents.length)items.push(['AGENTS','All promoted agents'],...agents.map(a=>[a,a.replace(/^LT · /,'')]));
+ const signature=JSON.stringify(items);if(el.dataset.signature===signature)return;el.dataset.signature=signature;
+ el.innerHTML=items.map(([v,t])=>(v==='AGENTS'?'<option disabled>──────────</option>':'')+`<option value="${esc(v)}">${esc(t)}</option>`).join('');
+ el.value=items.some(([v])=>v===old)?old:'CURRENT';
+}
 function renderHistory(s){
+ journalStrategyOptions(s);
  const st=$('filter-status').value,fs=$('filter-symbol').value,strategy=$('filter-strategy').value;
- const rows=(s.demo_orders||[]).filter(d=>(strategy==='ALL'||d.strategy===(strategy==='CURRENT'?view:strategy))&&(fs==='ALL'||d.symbol===fs)&&(st==='ALL'||tradeAction(d)===st));
+ const isAgent=d=>String(d.ledger_strategy||'').startsWith('AGENT');
+ const rows=(s.demo_orders||[]).filter(d=>(strategy==='ALL'||(strategy==='AGENTS'?isAgent(d):d.strategy===(strategy==='CURRENT'?view:strategy)))&&(fs==='ALL'||d.symbol===fs)&&(st==='ALL'||tradeAction(d)===st));
  $('journal-count').textContent='/ '+rows.length+' shown';
  paginate('signals','signals-pager',rows,d=>{const v=d.status==='CLOSED'?d.realised:d.profit,rd=rowDigits(d.actual_entry??d.reference,d.actual_sl??d.sl,d.tp1,d.actual_tp??d.tp2),px=x=>esc(pricePx(x,d.symbol,s,rd)),note=d.actual_entry==null?ledgerNote(d.note):'';
  return `<tr data-trade="${esc(d.key)}" role="button" tabindex="0"><td class="nowrap">${mt5Time(d.created)}</td><td><b>${esc(d.symbol)}</b><small>${esc(d.strategy)} · ${esc(setupName(d.context?.setup))}</small></td><td>${sideChip(d.side)}</td><td><span class="lv">${px(d.actual_entry??d.reference)}<span class="sell">${px(d.actual_sl??d.sl)}</span><span class="buy">${px(d.tp1)} / ${px(d.actual_tp??d.tp2)}</span></span>${note?`<small class="why">${esc(note)}</small>`:''}</td><td class="r ${v==null?'':v>=0?'buy':'sell'}">${v==null?'—':(v>=0?'+':'')+Number(v).toFixed(2)+' '+esc(d.currency||'')}</td><td>${chip(tradeAction(d),d.actual_entry==null?'warn':'')}</td></tr>`;},{pageSize:10,colspan:6,empty:'No broker trade records match this view.'});

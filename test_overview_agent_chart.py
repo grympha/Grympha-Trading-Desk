@@ -37,5 +37,18 @@ class ConfluencePopupRedraw(unittest.TestCase):
         self.assertIn('readPairHours()', body)
 
 
+class JournalStrategyFilter(unittest.TestCase):
+    # 11 Dec 2026: the Signal journal strategy filter was fixed to BBMA / Confluence / ORB, so promoted agents
+    # (strategy "LT · <label>") could not be picked; the options must come from the journal's own orders
+    def test_options_are_built_from_the_orders(self):
+        src = (ROOT / 'js' / 'overview.js').read_text(encoding='utf-8')
+        body = re.search(r'function renderHistory\(s\)\{(.*?)\n\}', src, re.S).group(1)
+        self.assertIn('journalStrategyOptions(s)', body)
+        self.assertIn("strategy==='AGENTS'", body)
+        fn = re.search(r'function journalStrategyOptions\(s\)\{(.*?)\n\}', src, re.S).group(1)
+        self.assertIn('demo_orders', fn)
+        self.assertIn("'AGENTS'", fn)
+
+
 if __name__ == '__main__':
     unittest.main()
