@@ -18,7 +18,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from live_test import config_id, MYT
-from live_test_bbma import live_frames, management_extra
+from live_test_bbma import live_frames, management_extra, pair_hours_utc, in_hours_utc
 
 # Confluence keys copied from config.json's "confluence" block.
 LIVE_KEYS = ('min_score', 'sr_lookback_h1', 'sr_near_pct', 'sl_atr', 'tp1_atr', 'tp2_atr',
@@ -59,9 +59,7 @@ class LiveConfluence:
             extra['min_score'] = int(own)
         hours = (s.get('confluence_pair_hours') or {}).get(symbol)
         if hours:   # the pair's own entry hours (MT5 server time) as UTC minutes; absent = all hours, as before
-            off = int(round(float((cfg or {}).get('tick_timestamp_offset_hours') or 0) * 60))
-            to_utc = lambda t: (int(t[:2]) * 60 + int(t[3:5]) - off) % 1440
-            extra['entry_hours_utc'] = [to_utc(hours['start']), to_utc(hours['end'])]
+            extra['entry_hours_utc'] = pair_hours_utc(hours, cfg)
         return cls(extra)
 
     def label(self):
@@ -71,12 +69,7 @@ class LiveConfluence:
                 + (f" · hours {fmt(hours[0])}-{fmt(hours[1])} UTC" if hours else ''))
 
     def _in_hours(self, now):
-        hours = self.config.get('entry_hours_utc')
-        if not hours:
-            return True
-        m = int(now // 60) % 1440
-        a, b = hours
-        return a <= m < b if a < b else (m >= a or m < b)
+        return in_hours_utc(self.config.get('entry_hours_utc'), now)
 
 
     def _emit(self, state, event, **kw):

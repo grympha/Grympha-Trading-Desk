@@ -14,7 +14,7 @@ live executor (risk_check.py / trade_management.py):
   * at TP1: 50% partial close at the observed price and stop to break-even +50 points
     (only when there is a separate runner target — as live);
   * trailing stop 1R behind price once +1R is reached.
-Not modelled: news blackouts, trade windows, the shared position cap and the 15 s live poll.
+Pair hours: the pair's own BBMA hours from Settings (as live). Not modelled: news blackouts, trade windows, the shared position cap and the 15 s live poll.
 
 READ-ONLY: it receives only the ReadOnlyMarketData adapter and never an order API.
 """
@@ -86,6 +86,22 @@ def management_extra(c, tp1, single_target):
     return extra
 
 
+def pair_hours_utc(hours, cfg):
+    """A pair's own entry hours {start, end} (HH:MM MT5 server time) as [start, end] UTC minutes."""
+    off = int(round(float((cfg or {}).get('tick_timestamp_offset_hours') or 0) * 60))
+    to_utc = lambda t: (int(t[:2]) * 60 + int(t[3:5]) - off) % 1440
+    return [to_utc(hours['start']), to_utc(hours['end'])]
+
+
+def in_hours_utc(hours, now):
+    """True when `now` (epoch) is inside [start, end) UTC minutes (may wrap midnight); no hours = always."""
+    if not hours:
+        return True
+    m = int(now // 60) % 1440
+    a, b = hours
+    return a <= m < b if a < b else (m >= a or m < b)
+
+
 def _num(v):
     v = float(v)
     return int(v) if v.is_integer() else v
@@ -117,6 +133,7 @@ def dashboard_settings(store, cfg) -> dict:
                            if s['confluence'].get('skip_extended_r') else {})),
         confluence_pairs=dict(s['confluence'].get('pair_scores') or {}),
         confluence_pair_hours=dict(s['confluence'].get('pair_hours') or {}),
+        bbma_pair_hours=dict(s['bbma'].get('pair_hours') or {}),
         orb=dict(skip_weekdays=list(orb['skip_weekdays']), skip_months=list(orb['skip_months']),
                  signals_per_day=int(orb['signals_per_day']), sl_multiplier=float(orb['sl_multiplier']),
                  buy_sl_buffer_points=int(orb['buy_sl_buffer_points']),
@@ -149,15 +166,24 @@ class LiveBBMA:
         self.timeframe = self.config['entry_timeframe']
 
     @classmethod
-    def from_live_config(cls, cfg: dict, setup: str, settings: dict | None = None) -> 'LiveBBMA':
-        """config.json analysis values + (optionally) the live dashboard settings."""
+    def from_live_config(cls, cfg: dict, setup: str, settings: dict | None = None,
+                         symbol: str | None = None) -> 'LiveBBMA':
+        """config.json analysis values + (optionally) the live dashboard settings. With `symbol`, that
+        pair's own BBMA entry hours (Settings, as live) limit new entries; absent = all hours."""
         s = settings or {}
+        hours = (s.get('bbma_pair_hours') or {}).get(symbol)
         return cls({**{k: cfg[k] for k in LIVE_KEYS if k in (cfg or {})},
-                    **(s.get('bbma') or {}), **(s.get('management') or {}), 'setup': setup})
+                    **(s.get('bbma') or {}), **(s.get('management') or {}), 'setup': setup,
+                    **({'entry_hours_utc': pair_hours_utc(hours, cfg)} if hours else {})})
+
+    def _in_hours(self, now):
+        return in_hours_utc(self.config.get('entry_hours_utc'), now)
 
     def label(self):
-        late = self.config.get('skip_late_atr')
-        return f"BBMA live · {SETUP_LABELS[self.config['setup']]}" + (f" · skip late {late:g} ATR" if late else '')
+        late, hours = self.config.get('skip_late_atr'), self.config.get('entry_hours_utc')
+        fmt = lambda m: f'{m // 60:02d}:{m % 60:02d}'
+        return (f"BBMA live · {SETUP_LABELS[self.config['setup']]}" + (f" · skip late {late:g} ATR" if late else '')
+                + (f" · hours {fmt(hours[0])}-{fmt(hours[1])} UTC" if hours else ''))
 
     def _emit(self, state, event, **kw):
         state.setdefault('_emit', []).append(dict(event=event, **kw))
@@ -221,6 +247,10 @@ class LiveBBMA:
         if not plan or plan['id'] == state.get('last_plan'):
             return None
         state['last_plan'] = plan['id']
+        if not self._in_hours(now):              # the pair's own BBMA hours (as live)
+            self._emit(state, 'SKIP', reason='OUTSIDE_PAIR_HOURS', signal_id=plan['id'], symbol=symbol,
+                       side=plan['side'], epoch=now, setup=plan['setup'])
+            return None
         structural = plan.get('structural_tp') or {}
         pend = dict(id=plan['id'], side=plan['side'], setup=plan['setup'], entry=plan['entry'],
                     stop_loss=plan['stop_loss'], tp1=plan['tp1'], tp2=plan['tp2'],

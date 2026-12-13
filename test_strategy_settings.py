@@ -142,6 +142,21 @@ class StrategySettings(unittest.TestCase):
         self.assertTrue(on.label().endswith(' · skip late 3 ATR'))
         self.assertNotEqual(on.config_id, off.config_id)
 
+    def test_live_bbma_agent_follows_bbma_pair_hours(self):
+        from live_test_bbma import LiveBBMA, dashboard_settings
+        before = LiveBBMA.from_live_config({}, 'CSA_REENTRY', dashboard_settings(self.store, {}), 'XAUUSD')
+        cur = ss.load(self.store, {}); cur['bbma']['pair_hours'] = {'XAUUSD': {'start': '20:00', 'end': '11:00'}}
+        ss.save(self.store, cur)
+        cfg = {'tick_timestamp_offset_hours': 2}                     # MT5 server time = UTC+2
+        gold = LiveBBMA.from_live_config(cfg, 'CSA_REENTRY', dashboard_settings(self.store, cfg), 'XAUUSD')
+        other = LiveBBMA.from_live_config(cfg, 'CSA_REENTRY', dashboard_settings(self.store, cfg), 'EURUSD')
+        self.assertEqual(gold.config['entry_hours_utc'], [18 * 60, 9 * 60])
+        self.assertNotIn('entry_hours_utc', other.config)
+        self.assertNotIn('entry_hours_utc', before.config)
+        self.assertNotEqual(gold.config_id, before.config_id)
+        self.assertTrue(gold._in_hours(19 * 3600) and gold._in_hours(8 * 3600))
+        self.assertFalse(gold._in_hours(12 * 3600))
+
     def test_dashboard_endpoint_saves_and_rejects(self):
         server = build_server(self.store, 0)
         threading.Thread(target=server.serve_forever, daemon=True).start()

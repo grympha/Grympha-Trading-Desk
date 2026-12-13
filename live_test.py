@@ -1912,7 +1912,7 @@ def live_strategy_agents(cfg, store=None):
     bbma_symbols = list(cfg.get('symbols') or []) + extra
     for base in live_test_symbols({'symbols': bbma_symbols}) if bbma_symbols else []:
         for setup in SETUP_LABELS:
-            out.append((LiveBBMA.from_live_config(cfg, setup, settings), base))
+            out.append((LiveBBMA.from_live_config(cfg, setup, settings, base), base))
     conf_symbols = list((cfg.get('confluence') or {}).get('symbols') or cfg.get('symbols') or []) + extra
     for base in live_test_symbols({'symbols': conf_symbols}) if conf_symbols else []:
         out.append((LiveConfluence.from_live_config(cfg, settings, base), base))
