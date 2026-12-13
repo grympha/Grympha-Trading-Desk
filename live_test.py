@@ -1324,11 +1324,15 @@ class LiveTestEngine:
         out = [json.loads(r['payload']) for r in rows]
         return out[:limit] if limit else out
 
-    def report(self, now=None):
+    def report(self, now=None, since=None, until=None):
         now = time.time() if now is None else now
         # One query, newest first, grouped per agent here (a query per agent took seconds at ~300 agents).
+        # since/until (epoch, until exclusive) limit the closed trades behind stats and the trade list.
         with self.store.connect() as db:
-            rows = db.execute('SELECT agent_id, payload FROM live_test_trades ORDER BY closed_epoch DESC').fetchall()
+            rows = db.execute('SELECT agent_id, payload FROM live_test_trades WHERE closed_epoch>=? AND closed_epoch<? '
+                              'ORDER BY closed_epoch DESC',
+                              (since if since is not None else float('-inf'),
+                               until if until is not None else float('inf'))).fetchall()
         everything, by_agent = [], {}
         for r in rows:
             t = json.loads(r['payload'])

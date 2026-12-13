@@ -231,6 +231,16 @@ class EngineTicks(unittest.TestCase):
         self.assertEqual(row['stats']['total_trades'], 4)
         self.assertEqual(row['stats_tick']['total_trades'], 2)
 
+    def test_report_date_range_limits_stats_and_trades(self):
+        la = self.agent()
+        for i in range(4):
+            self.engine._save_position(dict(pos(last=T0), trade_id=f'd{i}', agent_id=la.id, status='CLOSED',
+                                            exit_time=T0 + i * 100, pnl_r=1.0))
+        rep = self.engine.report(now=T0 + 999, since=T0 + 100, until=T0 + 300)
+        row = next(a for a in rep['agents'] if a['id'] == la.id)
+        self.assertEqual(row['stats']['total_trades'], 2)            # 100 and 200; 300 is excluded
+        self.assertEqual(len(rep['recent_trades']), 2)
+
     def test_rollover_does_not_count_toward_catch_up_cap(self):
         before = datetime(2026, 12, 9, 21, 59, 50, tzinfo=timezone.utc).timestamp()
         reopen = datetime(2026, 12, 9, 23, 5, 10, tzinfo=timezone.utc).timestamp()

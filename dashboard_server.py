@@ -353,7 +353,10 @@ def build_server(store, port=8765, remote=(), access=None):
             if path=='/api/live-test':
                 from live_test import LiveTestEngine
                 import agent_execution
-                report=LiveTestEngine(store).report()
+                query=parse_qs(urlsplit(self.path).query)
+                try:since,until=(float(query[k][0]) if query.get(k) else None for k in ('from','to'))
+                except ValueError:return self.send(b'Invalid date range','text/plain',400)
+                report=LiveTestEngine(store).report(since=since,until=until)
                 live=agent_execution.load(store)   # which agents also trade live (switched on by the user)
                 for a in report.get('agents',[]):
                     a['trade_live']=a.get('id') in live

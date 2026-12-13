@@ -11,13 +11,22 @@ async function refreshLiveTest(force = false) {
  const req = ++liveTestReq; liveTestBusy = true;
  try {
   if (demo) { liveTestData = { agents: [], recent_trades: [], simulation: true }; renderLiveTest(); return; }
-  const res = await fetch('api/live-test', { cache: 'no-store' });
+  const res = await fetch('api/live-test' + ltRange(), { cache: 'no-store' });
   if (!res.ok) throw Error('HTTP ' + res.status);
   const r = await res.json(); if (req !== liveTestReq) return;
   liveTestData = r; renderLiveTest();
   refreshSignalAgent();
  } catch (e) { if (req !== liveTestReq) return; liveTestData = { error: e.message, agents: [], recent_trades: [] }; renderLiveTest(); }
  finally { if (req === liveTestReq) liveTestBusy = false; }
+}
+
+// Agents date filter: whole days in Malaysia time (UTC+8); "To" includes that day. Empty = all time.
+function ltRange() {
+ const day = id => { const v = ($(id) || {}).value; return v ? Date.parse(v + 'T00:00:00+08:00') / 1000 : null; };
+ const f = day('lt-agent-from'), t = day('lt-agent-to'), q = [];
+ if (f != null) q.push('from=' + f);
+ if (t != null) q.push('to=' + (t + 86400));
+ return q.length ? '?' + q.join('&') : '';
 }
 
 function ltControl(agentId, action) {
@@ -109,7 +118,7 @@ function renderLiveTest() {
  const shown = agents.filter(a => (!q || `${a.label || a.strategy_id} ${a.symbol}`.toLowerCase().includes(q)) && (fs === 'ALL' || a.strategy_id === fs) && (fy === 'ALL' || a.symbol === fy)
   && (fw === 'ALL' || 100 * ((a.stats || {}).win_rate ?? -1) >= Number(fw))
   && (ft === 'ALL' ? !oldv(a) : (ft === 'LIVE' ? a.trade_live : ft === 'OLD' ? (a.superseded && a.status !== 'RUNNING') : ft === 'PAUSED' ? (a.status === 'PAUSED' && !a.superseded) : a.status === ft)));
- $('lt-agent-count').textContent = `${shown.length} of ${current.length} current agents · ${current.filter(a => a.status === 'RUNNING').length} running · ${agents.length - current.length} old versions`;
+ $('lt-agent-count').textContent = `${shown.length} of ${current.length} current agents · ${current.filter(a => a.status === 'RUNNING').length} running · ${agents.length - current.length} old versions${ltRange() ? ' · results for the chosen dates only' : ''}`;
  paginate('lt-agents', 'lt-agents-pager', shown, a => {
   const running = a.status === 'RUNNING', old = a.superseded && !running, s = a.stats || {}, net = Number(s.net_r || 0);
   const wr = s.win_rate == null ? '—' : (100 * s.win_rate).toFixed(1) + '%';
@@ -282,6 +291,7 @@ $('lt-agents').addEventListener('change', async e => {
 });
 for (const id of ['lt-filter-strategy', 'lt-filter-symbol', 'lt-filter-reason', 'lt-filter-status']) $(id).addEventListener('change', renderLiveTest);
 for (const id of ['lt-agent-strategy', 'lt-agent-symbol', 'lt-agent-status', 'lt-agent-winrate']) $(id).addEventListener('change', () => { pagerState['lt-agents'] = 0; renderLiveTest(); });
+for (const id of ['lt-agent-from', 'lt-agent-to']) $(id).addEventListener('change', () => { pagerState['lt-agents'] = 0; refreshLiveTest(true); });
 $('lt-agent-q').addEventListener('input', () => { pagerState['lt-agents'] = 0; renderLiveTest(); });
 $('lt-csv-filtered').addEventListener('click', () => ltCsvDownload(ltFiltered(), 'live_test_trades_filtered.csv'));
 $('lt-csv-all').addEventListener('click', () => { if (demo) { ltCsvDownload(ltRows(), 'live_test_trades.csv'); return; } location.href = 'api/live-test.csv'; });
