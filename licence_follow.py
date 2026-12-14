@@ -4,7 +4,7 @@ Every follow licence gets all three live strategies (Admin's pairs on/off and OR
 what actually trades), exactly the agents Admin has on Trade live with Admin's exit rules, and Admin's
 current settings snapshot (licence_apply.snapshot). When any of it differs from the licence, the licence
 is re-saved (same password, licence id and end date; licence.issue keep=True) and published, so the
-User's launcher fetches it within ~10 minutes. Licences with 'Own pairs and hours' keep their own lists;
+User's launcher fetches it within ~2 minutes. Licences with 'Own pairs and hours' keep their own lists;
 only the results-report target (admin/report.json, user_report.py) is kept in step on every licence.
 """
 from __future__ import annotations

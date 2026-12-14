@@ -111,7 +111,7 @@ $('users-form').onsubmit=async e=>{
   if(!r.ok)throw Error(await r.text());
   const out=await r.json(),pub=out.published||{};
   const dl=`<a class="button small" href="api/users-licence?acct=${encodeURIComponent(out.acct)}">Download licence file</a>`;
-  const net=pub.ok?'Published to GitHub: their launcher picks it up within 10 minutes.':`<b>Not published to GitHub</b> (${esc(pub.message||'unknown error')}): send them the file instead. ${dl}`;
+  const net=pub.ok?'Published to GitHub: their launcher picks it up within 2 minutes.':`<b>Not published to GitHub</b> (${esc(pub.message||'unknown error')}): send them the file instead. ${dl}`;
   setUsersEditing(null);
   $('users-message').innerHTML=mode==='create'
    ?`Created <b>${esc(out.file)}</b> (valid until ${new Date(out.expires*1000).toLocaleDateString()}). ${dl} — send it to the user ONCE with the temporary password <b>${esc(body.password)}</b>. After that, changes reach them through GitHub.`

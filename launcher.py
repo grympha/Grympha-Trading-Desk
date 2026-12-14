@@ -101,7 +101,7 @@ class App:
         self.licence_note=None;root.after(5000,self.licence_tick)
     # ---------------------------------------------------------------- licence updates from Admin (licence_sync.py)
     def licence_tick(self):
-        """User PC: fetch Admin's licence changes from GitHub now and every 10 minutes (Admin PC: nothing)."""
+        """User PC: fetch Admin's licence changes from GitHub now and every 2 minutes (Admin PC: nothing)."""
         if self.closing:return
         def work():
             try:
@@ -109,10 +109,10 @@ class App:
             except Exception as exc:res=dict(state='error',message=str(exc)[:200])
             self.events.put(('licence_sync',res))
         threading.Thread(target=work,daemon=True).start()
-        self.root.after(600000,self.licence_tick)
+        self.root.after(120000,self.licence_tick)
     def on_licence_sync(self,res):
         if res['state']=='updated':
-            self.write(res['message']+(' · the running bot applies it within 10 minutes' if self.bot else ''))
+            self.write(res['message']+(' · the running bot applies it within a minute' if self.bot else ''))
             if self.tray:self.tray.balloon('Licence updated',res['message'])
         elif res['state'] in ('error','no_sync') and res['message']!=self.licence_note:
             self.write('Licence update check: '+res['message'])
