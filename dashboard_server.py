@@ -334,7 +334,8 @@ def build_server(store, port=8765, remote=(), access=None):
                 except Exception:cfg={}
                 orb_trades=licence_apply.snapshot(store,cfg)['strategy_settings']['orb'].get('trade')
                 body=dict(issued=licence.issued(),tabs=licence.TAB_NAMES,default_tabs=list(licence.DEFAULT_TABS),agents=agents,default_days=licence.DEFAULT_DAYS,
-                          strategies=licence_apply.summary(store,cfg),orb_trades=bool(orb_trades))
+                          strategies=licence_apply.summary(store,cfg),orb_trades=bool(orb_trades),
+                          reports=licence._read_json(licence.ROOT/'admin'/'reports.json',{}) or {},report_on=bool(licence.report_target()))
                 return self.send(json.dumps(body,allow_nan=False).encode(),'application/json')
             if path=='/api/users-licence':
                 import licence

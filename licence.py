@@ -162,6 +162,14 @@ def current(acct, root: Path = ROOT):
         return None
 
 
+def report_target(root: Path = ROOT):
+    """Admin's results-report target from admin/report.json {repo, token}, else None (user_report.py)."""
+    t = _read_json(root / 'admin' / 'report.json', None)
+    if isinstance(t, dict) and t.get('repo') and t.get('token'):
+        return dict(repo=str(t['repo']), token=str(t['token']))
+    return None
+
+
 def issue(acct, name, password, tabs=None, agents=None, agent_rules=None, days=DEFAULT_DAYS, now=None,
           root: Path = ROOT, save: bool = True, strategies=None, desk=None, keep: bool = False,
           expires=None) -> dict:
@@ -212,6 +220,9 @@ def issue(acct, name, password, tabs=None, agents=None, agent_rules=None, days=D
                    issued=issued_at, expires=end, must_change=True if reset else old['must_change'],
                    pw=hash_password(password) if reset else old['pw'],
                    sync=(old or {}).get('sync') or secrets.token_hex(32))
+    target = report_target(root)
+    if target:
+        payload['report'] = target                         # where the User's bot sends its results (user_report.py)
     lic = dict(payload, sig=ed25519.sign(secret, canonical(payload)).hex())
     if save:
         out = root / 'admin' / LICENCE_OUT.name / f'grympha_licence_{acct}.json'
@@ -389,7 +400,8 @@ def access(root: Path = ROOT, now=None) -> dict:
     return dict(role='user', acct=payload['acct'], name=payload['name'], tabs=payload['tabs'],
                 agents=payload['agents'], agent_rules=payload.get('agent_rules') or {},
                 strategies=payload.get('strategies') or [], desk=payload.get('desk') or {},
-                expires=payload['expires'], licence_id=payload['licence_id'], issued=payload['issued'])
+                expires=payload['expires'], licence_id=payload['licence_id'], issued=payload['issued'],
+                sync=payload.get('sync'), report=payload.get('report'))
 
 
 def issued(root: Path = ROOT) -> dict:

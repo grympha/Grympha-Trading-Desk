@@ -498,6 +498,7 @@ def _run(args):
             except Exception as exc:
                 logging.warning('Market Scout unavailable: %s', exc)
         licence_checked=time.time()
+        report_sent=report_read=0
         while True:
             journal.refresh_sources(executor.news if executor else calendar)
             journal.submission_errors.clear()
@@ -647,6 +648,20 @@ def _run(args):
                                   +time.strftime('%Y-%m-%d',time.localtime(access['expires'])),flush=True)
                         except Exception as exc:
                             logging.warning('Licence update not applied yet: %s', exc)
+                if access and access['role'] in ('user','admin') and not args.once:   # results report (user_report.py)
+                    try:
+                        import user_report,threading
+                        if access['role']=='user' and access.get('report') and time.time()-report_sent>user_report.SEND_EVERY:
+                            report_sent=time.time()
+                            import agent_execution
+                            sym=(cfg.get('symbols') or ['XAUUSD'])[0]
+                            server_now=executor.server_epoch(sym) if executor else int(time.time()+float(cfg.get('tick_timestamp_offset_hours',0))*3600)
+                            rep=user_report.build(mt5,server_now,cfg,agents_on=len(agent_execution.load(store)))
+                            threading.Thread(target=user_report.upload,args=(access['report'],access.get('sync'),rep),daemon=True).start()   # network off the trading loop
+                        if access['role']=='admin' and time.time()-report_read>user_report.READ_EVERY:
+                            report_read=time.time()
+                            threading.Thread(target=user_report.collect,daemon=True).start()
+                    except Exception as exc:logging.warning('Results report skipped: %s', exc)
                 try:   # read-only daily data pack for the user's outside AI agents (reports/daily_pack, after 06:00 MYT)
                     import daily_pack
                     daily_pack.maybe_write(store,cfg)

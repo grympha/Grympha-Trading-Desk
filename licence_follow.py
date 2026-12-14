@@ -4,7 +4,8 @@ Every follow licence gets all three live strategies (Admin's pairs on/off and OR
 what actually trades), exactly the agents Admin has on Trade live with Admin's exit rules, and Admin's
 current settings snapshot (licence_apply.snapshot). When any of it differs from the licence, the licence
 is re-saved (same password, licence id and end date; licence.issue keep=True) and published, so the
-User's launcher fetches it within ~10 minutes. Licences with 'Own pairs and hours' are never touched.
+User's launcher fetches it within ~10 minutes. Licences with 'Own pairs and hours' keep their own lists;
+only the results-report target (admin/report.json, user_report.py) is kept in step on every licence.
 """
 from __future__ import annotations
 
@@ -36,18 +37,26 @@ def refresh(want: dict, root=licence.ROOT, publish=None, now=None) -> list:
         publish = licence_sync.publish
     now = time.time() if now is None else now
     want = json.loads(json.dumps(want, default=str))                  # same JSON form the licence stores
+    target = licence.report_target(root)
     done = []
     for acct, x in licence.issued(root).items():
-        if x.get('follow_admin') is False or x.get('expires', 0) <= now:
+        if x.get('expires', 0) <= now:
             continue
         cur = licence.current(acct, root)
         if cur is None or cur['expires'] <= now:
             continue
-        if all(_same(cur.get(k) or ({} if k in ('desk', 'agent_rules') else []), want[k])
-               for k in ('strategies', 'agents', 'agent_rules', 'desk')):
+        follow = x.get('follow_admin') is not False
+        if follow:
+            src = want
+        else:                       # own pairs and hours: only the report target is kept in step
+            src = dict(strategies=cur.get('strategies') or [], agents=cur.get('agents') or [],
+                       agent_rules=cur.get('agent_rules') or {}, desk=dict(cur.get('desk') or {}, follow_admin=False))
+        if _same(cur.get('report'), target) and (not follow or all(
+                _same(cur.get(k) or ({} if k in ('desk', 'agent_rules') else []), want[k])
+                for k in ('strategies', 'agents', 'agent_rules', 'desk'))):
             continue
-        lic = licence.issue(acct, cur['name'], None, tabs=cur['tabs'], agents=want['agents'],
-                            agent_rules=want['agent_rules'], strategies=want['strategies'], desk=want['desk'],
+        lic = licence.issue(acct, cur['name'], None, tabs=cur['tabs'], agents=src['agents'],
+                            agent_rules=src['agent_rules'], strategies=src['strategies'], desk=src['desk'],
                             keep=True, expires=cur['expires'], now=now, root=root)
         licence.mark_published(acct, publish(root, lic), root=root, now=now)
         done.append(str(acct))

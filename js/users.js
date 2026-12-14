@@ -40,12 +40,17 @@ function usersOnline(x){
  return x.published?`<span class="chip good">published</span> <span class="small muted">${new Date(x.published_at*1000).toLocaleString()}</span>`
   :`<span class="chip bad">not published</span> <span class="small muted">${esc(x.publish_message||'')}</span>`;
 }
+function usersResult(r,on){
+ if(!r)return on?'<span class="muted">No report yet</span>':'<span class="muted">Reports off</span>';
+ const m=v=>`<span class="${v>0?'good':v<0?'bad':''}">${v>0?'+':''}${Number(v).toFixed(2)}</span>`,age=Math.round((Date.now()/1000-r.sent)/3600);
+ return `Balance ${Number(r.balance).toFixed(2)} ${esc(r.currency||'')} · equity ${Number(r.equity).toFixed(2)}<br>Today ${m(r.today)} (${r.trades_today} trades) · 7 days ${m(r.week)} (${r.trades_week})<br>${r.open_positions} open (${m(r.floating)}) · ${r.agents_on} agents live · <span class="${age>3?'bad':'muted'}">${age<1?'sent this hour':age+' h ago'}</span>`;
+}
 function renderUsers(){
  const u=usersData;if(!u)return;
  if(!usersFormDirty&&!usersEditing){renderUsersForm();if(!$('user-password').value)$('user-password').value=usersTempPassword();}
  const rows=Object.entries(u.issued||{}).sort((a,b)=>b[1].issued-a[1].issued);
  const left=e=>Math.ceil((e*1000-Date.now())/86400000);
- $('users-list').innerHTML=rows.length?rows.map(([acct,x])=>{const d=left(x.expires);return `<tr><td><b>${esc(acct)}</b></td><td>${esc(x.name)}</td><td>${new Date(x.expires*1000).toLocaleDateString()} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span></td><td class="small">${(x.tabs||[]).map(t=>esc(u.tabs[t]||t)).join(', ')}</td><td class="small">${(x.strategies||[]).map(k=>USER_STRATEGY_NAMES[k]||esc(k)).join(', ')||'no strategy'} · ${(x.agents||[]).length} agent(s)<br>${x.follow_admin===false?'Own pairs and hours':'Follows your settings'}</td><td>${usersOnline(x)}</td><td><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button> <a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></td></tr>`;}).join(''):'<tr><td colspan="7" class="small">No users registered yet.</td></tr>';
+ $('users-list').innerHTML=rows.length?rows.map(([acct,x])=>{const d=left(x.expires);return `<tr><td><b>${esc(acct)}</b></td><td>${esc(x.name)}</td><td>${new Date(x.expires*1000).toLocaleDateString()} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span></td><td class="small">${(x.tabs||[]).map(t=>esc(u.tabs[t]||t)).join(', ')}</td><td class="small">${(x.strategies||[]).map(k=>USER_STRATEGY_NAMES[k]||esc(k)).join(', ')||'no strategy'} · ${(x.agents||[]).length} agent(s)<br>${x.follow_admin===false?'Own pairs and hours':'Follows your settings'}</td><td>${usersOnline(x)}</td><td class="small">${usersResult(u.reports&&u.reports[acct],u.report_on)}</td><td><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button> <a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></td></tr>`;}).join(''):'<tr><td colspan="8" class="small">No users registered yet.</td></tr>';
 }
 $('users-form').addEventListener('input',()=>{usersFormDirty=true;});
 $('user-follow-admin').addEventListener('change',followLock);

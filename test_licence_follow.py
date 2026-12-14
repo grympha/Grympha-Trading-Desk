@@ -62,6 +62,20 @@ class Follow(unittest.TestCase):
         self.issue(days=1)
         self.assertEqual(F.refresh(self.want(), root=self.root, publish=self.publish, now=NOW + 2 * 86400), [])
 
+    def test_report_target_reaches_follow_and_own_settings_licences(self):
+        self.issue(acct=11112222, follow=True)
+        self.issue(acct=33334444, follow=False)
+        F.refresh(self.want(), root=self.root, publish=self.publish, now=NOW + 60)
+        (self.root / 'admin' / 'report.json').write_text(json.dumps(dict(repo='me/reports', token='t0k')), encoding='utf-8')
+        done = F.refresh(self.want(), root=self.root, publish=self.publish, now=NOW + 120)
+        self.assertEqual(sorted(done), ['11112222', '33334444'])
+        own = L.current(33334444, self.root)
+        self.assertEqual(own['report'], dict(repo='me/reports', token='t0k'))
+        self.assertEqual(own['agents'], ['OLD|XAUUSD|x'])                 # own list kept
+        self.assertIs(L.issued(self.root)['33334444']['follow_admin'], False)
+        self.assertEqual(L.current(11112222, self.root)['report'], dict(repo='me/reports', token='t0k'))
+        self.assertEqual(F.refresh(self.want(), root=self.root, publish=self.publish, now=NOW + 180), [])
+
     def test_desired_reads_the_trade_live_agents_and_their_rules(self):
         from dashboard_store import Store
         import agent_execution, agent_management
