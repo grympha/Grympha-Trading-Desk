@@ -1,0 +1,54 @@
+"""Admin PC: 'Follows your settings' licences follow Admin's whole desk, kept in step automatically.
+
+Every follow licence gets all three live strategies (Admin's pairs on/off and ORB trade setting decide
+what actually trades), exactly the agents Admin has on Trade live with Admin's exit rules, and Admin's
+current settings snapshot (licence_apply.snapshot). When any of it differs from the licence, the licence
+is re-saved (same password, licence id and end date; licence.issue keep=True) and published, so the
+User's launcher fetches it within ~10 minutes. Licences with 'Own pairs and hours' are never touched.
+"""
+from __future__ import annotations
+
+import json
+import time
+
+import licence
+
+
+def desired(store, cfg) -> dict:
+    """What every follow licence should carry now, read from this (Admin) desk."""
+    import agent_execution, agent_management, licence_apply
+    with store.connect() as db:
+        row = db.execute('SELECT value FROM meta WHERE key=?', (agent_execution.KEY,)).fetchone()
+    agents = sorted(json.loads(row['value']) if row else {})
+    rules = {a: r for a, r in agent_management.load_overrides(store).items() if a in agents}
+    return dict(strategies=list(licence.LIVE_STRATEGIES), agents=agents, agent_rules=rules,
+                desk=dict(licence_apply.snapshot(store, cfg), follow_admin=True))
+
+
+def _same(a, b) -> bool:
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def refresh(want: dict, root=licence.ROOT, publish=None, now=None) -> list:
+    """Re-save and publish every live follow licence that differs from `want`. Returns the accounts done."""
+    if publish is None:
+        import licence_sync
+        publish = licence_sync.publish
+    now = time.time() if now is None else now
+    want = json.loads(json.dumps(want, default=str))                  # same JSON form the licence stores
+    done = []
+    for acct, x in licence.issued(root).items():
+        if x.get('follow_admin') is False or x.get('expires', 0) <= now:
+            continue
+        cur = licence.current(acct, root)
+        if cur is None or cur['expires'] <= now:
+            continue
+        if all(_same(cur.get(k) or ({} if k in ('desk', 'agent_rules') else []), want[k])
+               for k in ('strategies', 'agents', 'agent_rules', 'desk')):
+            continue
+        lic = licence.issue(acct, cur['name'], None, tabs=cur['tabs'], agents=want['agents'],
+                            agent_rules=want['agent_rules'], strategies=want['strategies'], desk=want['desk'],
+                            keep=True, expires=cur['expires'], now=now, root=root)
+        licence.mark_published(acct, publish(root, lic), root=root, now=now)
+        done.append(str(acct))
+    return done

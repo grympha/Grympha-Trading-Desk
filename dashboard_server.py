@@ -115,6 +115,11 @@ def build_server(store, port=8765, remote=(), access=None):
                     if not isinstance(body,dict):raise ValueError('Invalid user')
                     agents=list(body.get('agents') or [])
                     rules={a:r for a,r in agent_management.load_overrides(store).items() if a in agents}   # Admin's exit rules go with each agent
+                    if body.get('follow_admin',True) is not False:   # follows Admin: the whole desk, kept in step by licence_follow
+                        import licence_follow
+                        try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
+                        except Exception:cfg={}
+                        want=licence_follow.desired(store,cfg);agents,rules=want['agents'],want['agent_rules'];body['strategies']=want['strategies']
                     import licence_apply
                     try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
                     except Exception:cfg={}

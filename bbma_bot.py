@@ -617,6 +617,18 @@ def _run(args):
                     import db_backup
                     db_backup.start(store,ROOT,cfg)  # daily verified copy in backups/, runs in the background
                 except Exception as exc:logging.warning('Database backup check skipped: %s', exc)
+                if access and access['role']=='admin' and time.time()-licence_checked>300:   # follow licences track this desk
+                    licence_checked=time.time()
+                    def _follow(want):
+                        try:
+                            import licence_follow
+                            done=licence_follow.refresh(want)
+                            if done:print('Licences updated to follow your desk: '+', '.join(done),flush=True)
+                        except Exception as exc:logging.warning('Follow licences not updated: %s', exc)
+                    try:
+                        import licence_follow,threading
+                        threading.Thread(target=_follow,args=(licence_follow.desired(store,cfg),),daemon=True).start()   # git push off the trading loop
+                    except Exception as exc:logging.warning('Follow licences not checked: %s', exc)
                 if access and access['role']=='user' and time.time()-licence_checked>600:   # licence still valid?
                     licence_checked=time.time()
                     import licence

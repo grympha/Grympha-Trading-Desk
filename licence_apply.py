@@ -10,7 +10,7 @@ pairs on/off and Confluence score / own hours per pair they chose (meta licence_
 they choose, Admin's apply).
 Follow Admin (desk['follow_admin'], on unless Admin unticks it in the Users tab): the User's own picks are
 ignored and Admin's trading hours and position cap apply too; the User keeps only lots and risk sizing.
-To give a User new settings, Admin renews (re-issues) their licence.
+Follow licences are re-issued automatically when Admin's desk changes (licence_follow.py, Admin PC).
 """
 from __future__ import annotations
 
