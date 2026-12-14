@@ -2,9 +2,9 @@
 
 Admin sets the target once in admin/report.json {"repo": "owner/name", "token": "..."}: a PRIVATE GitHub
 repo and a fine-grained token that can only read/write that repo's contents. Every licence carries it
-(licence.issue; licence_follow keeps it in step), so each User bot uploads `build()` every hour, encrypted
+(licence.issue; licence_follow keeps it in step), so each User bot uploads `build()` every 5 minutes, encrypted
 with its licence's sync key (licence_sync.seal) and named by a hash of it. Admin's bot reads them all back
-every 15 minutes into admin/reports.json. MT5 is only read (account info, deals, positions).
+every 2 minutes into admin/reports.json. MT5 is only read (account info, deals, positions).
 """
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ import licence
 import licence_sync
 
 API = 'https://api.github.com'
-SEND_EVERY = 3600
-READ_EVERY = 900
+SEND_EVERY = 300                                         # every 5 minutes
+READ_EVERY = 120                                         # every 2 minutes
 DAY = 86400
 
 

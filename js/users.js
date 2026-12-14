@@ -43,13 +43,13 @@ function usersOnline(x){
 }
 function usersMoney(v,sign){const n=Number(v)||0;return `${sign&&n>0?'+':''}${n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;}
 function usersResult(r,on){
- if(!r)return `<div class="ur-results ur-none"><span class="muted">${on?'No report yet. Their bot sends one each hour after they update Grympha.':'Reports are off on this PC.'}</span></div>`;
+ if(!r)return `<div class="ur-results ur-none"><span class="muted">${on?'No report yet. Their bot sends one every 5 minutes after they update Grympha.':'Reports are off on this PC.'}</span></div>`;
  const pl=(label,v,n)=>`<div class="ur-pl"><span class="ur-label">${label}</span><b class="${v>0?'up':v<0?'dn':''}">${usersMoney(v,true)}</b><span class="ur-sub">${n} trade${n===1?'':'s'}</span></div>`;
  const mins=Math.round((Date.now()/1000-r.sent)/60),ago=mins<60?`${Math.max(mins,1)} min ago`:`${Math.round(mins/60)} h ago`;
  return `<div class="ur-results"><div class="ur-bal"><span class="ur-label">Balance</span><b>${usersMoney(r.balance)}</b><span class="ur-sub">${esc(r.currency||'')}, equity ${usersMoney(r.equity)}</span></div>`
   +pl('Today',r.today,r.trades_today)+pl('7 days',r.week,r.trades_week)
   +`<div class="ur-pl"><span class="ur-label">Open</span><b class="${r.floating>0?'up':r.floating<0?'dn':''}">${r.open_positions?usersMoney(r.floating,true):'0'}</b><span class="ur-sub">${r.open_positions} position${r.open_positions===1?'':'s'}, ${r.agents_on} agents live</span></div>`
-  +`<span class="ur-age ${mins>180?'late':''}">Report ${ago}</span></div>`;
+  +`<span class="ur-age ${mins>30?'late':''}">Report ${ago}</span></div>`;
 }
 function renderUsers(){
  const u=usersData;if(!u)return;
