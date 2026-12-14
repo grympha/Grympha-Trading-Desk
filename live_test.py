@@ -1543,6 +1543,12 @@ def _build_agent(strategy_id, config):
             return ObBreakoutM30(config)
         except Exception:
             return None
+    if strategy_id == 'LONDON_ORB':
+        try:
+            from live_test_london_orb import LondonOrb
+            return LondonOrb(config)
+        except Exception:
+            return None
     if strategy_id == 'TREND_PULLBACK_M5':
         try:
             from live_test_trend_pullback import TrendPullbackM5
@@ -1886,6 +1892,9 @@ def ensure_default_agents(engine, cfg=None):
             engine.register(var, 'XAUUSD', parent.status if parent and parent.status == 'RUNNING' else 'PAUSED')
     # Trend Pullback M5 v1 (user's SOP, 4 Dec 2026): H4 EMA50/200 bias, M5 EMA8 pullback, XAUUSD-only.
     _reg(build_agent('TREND_PULLBACK_M5', cfg.get('trend_pullback') or {}), 'XAUUSD')
+    # London ORB 08:00 + retest (user spec, 14 Dec 2026), XAUUSD-only, no time exit: one BUY, one SELL agent.
+    for side in ('BUY', 'SELL'):
+        _reg(build_agent('LONDON_ORB', {'side': side, 'time_exit_minutes': None}), 'XAUUSD')
     # OB Breakout H4/M30 limit (user spec v2, 4 Dec 2026, no leg-base fallback), XAUUSD-only.
     _reg(build_agent('OB_BREAKOUT_M30', cfg.get('ob_breakout') or {}), 'XAUUSD')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),
