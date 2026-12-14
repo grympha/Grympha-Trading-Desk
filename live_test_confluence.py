@@ -211,3 +211,36 @@ class ConfluenceRsi(LiveConfluence):
         self._emit(state, 'SKIP', reason='RSI_MOMENTUM', **log,
                    detail=f"H4 RSI {h4:.1f}, H1 RSI {h1:.1f} do not agree with {sig['side']}")
         return None
+
+
+SESSION_PAIRS = ('XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD')
+
+
+class ConfluenceSession(LiveConfluence):
+    """Live-Test-ONLY: the pair's live Confluence agent (same score, skip, hours, analysis and management)
+    that opens no new entry 01:00-07:00 UTC (09:00-15:00 MYT). 1-year tick replay, 14 Dec 2026, live
+    Confluence on XAUUSD/XAGUSD/BTCUSD/ETHUSD: that window -60.9R over 1,068 trades, negative in both
+    half-years. Never part of live trading."""
+    strategy_id = 'CONFLUENCE_SESSION'
+    version = 'confluence_session@1'
+    DEFAULTS_SESSION = dict(skip_hours_utc=[60, 420])
+
+    @classmethod
+    def for_live(cls, live: LiveConfluence) -> 'ConfluenceSession':
+        return cls(dict(live.config, **cls.DEFAULTS_SESSION))
+
+    def label(self):
+        a, b = self.config['skip_hours_utc']
+        myt = lambda m: f"{(m // 60 + 8) % 24:02d}"
+        return f"Confluence test · skip {myt(a)}-{myt(b)} MYT"
+
+    def evaluate(self, now, quote, candles, point, state, market=None, symbol=None):
+        sig = super().evaluate(now, quote, candles, point, state, market=market, symbol=symbol)
+        if not sig:
+            return None
+        if in_hours_utc(self.config['skip_hours_utc'], now):
+            self._emit(state, 'SKIP', reason='SKIP_HOURS', detail=self.label().split(' · ')[-1] + ' is skipped',
+                       symbol=symbol or quote.symbol, side=sig['side'], epoch=now,
+                       signal_id=sig['extra']['signal_id'], setup=sig['extra']['setup'])
+            return None
+        return sig

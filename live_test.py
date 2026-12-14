@@ -1579,6 +1579,12 @@ def _build_agent(strategy_id, config):
             return ConfluenceSkip(config)
         except Exception:
             return None
+    if strategy_id == 'CONFLUENCE_SESSION':
+        try:
+            from live_test_confluence import ConfluenceSession
+            return ConfluenceSession(config)
+        except Exception:
+            return None
     if strategy_id == 'CONFLUENCE_RSI':
         try:
             from live_test_confluence import ConfluenceRsi
@@ -1705,6 +1711,15 @@ def confluence_skip_agents(cfg, store=None):
     return out
 
 
+def confluence_session_agents(cfg, store=None):
+    """[(agent, base)] Live-Test-only copies of the live Confluence agent that skip 09:00-15:00 MYT, on
+    metals and crypto only (`confluence_test.session_pairs`, default live_test_confluence.SESSION_PAIRS)."""
+    from live_test_confluence import ConfluenceSession, SESSION_PAIRS
+    pairs = set(((cfg or {}).get('confluence_test') or {}).get('session_pairs') or SESSION_PAIRS)
+    return [(ConfluenceSession.for_live(live), base) for live, base in live_strategy_agents(cfg, store)
+            if live.strategy_id == 'LIVE_CONFLUENCE' and base in pairs]
+
+
 def confluence_rsi_agents(cfg, store=None):
     """[(agent, base)] Live-Test-only copies of the live Confluence agent with the H4/H1 RSI momentum check,
     on the low-cost pairs only (`confluence_test.rsi_pairs`, default live_test_confluence.RSI_PAIRS)."""
@@ -1826,6 +1841,13 @@ def ensure_default_agents(engine, cfg=None):
         rsi_wanted = None
     if rsi_wanted is not None:
         replace_versions(engine, 'CONFLUENCE_RSI', rsi_wanted, follow='LIVE_CONFLUENCE')
+    # Confluence without 09:00-15:00 MYT entries (Live Test only, 14 Dec hour study), following the live agent.
+    try:
+        session_wanted = confluence_session_agents(cfg, engine.store)
+    except Exception:
+        session_wanted = None
+    if session_wanted is not None:
+        replace_versions(engine, 'CONFLUENCE_SESSION', session_wanted, follow='LIVE_CONFLUENCE')
     # BBMA with the guide's H4 trend filter (Live Test only), following the live BBMA agent's settings.
     try:
         h4_wanted = bbma_h4_agents(cfg, engine.store)
