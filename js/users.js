@@ -7,7 +7,7 @@
 let usersData=null,usersFormDirty=false,usersEditing=null,usersMode='create';
 const USER_STRATEGY_NAMES={BBMA:'BBMA',CONFLUENCE:'Confluence',ORB:'ORB'};
 async function refreshUsers(){
- if(demo){$('users-list').innerHTML='<tr><td colspan="7" class="small">Sample view: no users.</td></tr>';return;}
+ if(demo){$('users-list').innerHTML='<p class="user-empty small">Sample view: no users.</p>';return;}
  try{const r=await fetch('api/users',{cache:'no-store'});if(!r.ok)throw Error(r.status===403?'Admin only':'HTTP '+r.status);usersData=await r.json();renderUsers();}
  catch(err){$('users-message').textContent='Users unavailable: '+err.message;}
 }
@@ -32,30 +32,49 @@ function setUsersEditing(acct){
  usersEditing=acct;
  $('user-create-buttons').hidden=!!acct;$('user-edit-buttons').hidden=!acct;
  $('user-acct').readOnly=!!acct;$('user-password-wrap').hidden=!!acct;$('user-new-password').hidden=!!acct;
+ $('users-form-title').textContent=acct?'Edit '+((usersData&&usersData.issued[acct]||{}).name||acct):'New user';
  if(!acct){usersFormDirty=false;$('users-form').reset();renderUsersForm();$('user-password').value=usersTempPassword();$('users-message').textContent='';}
 }
 function usersOnline(x){
  if(!x.online)return '<span class="chip warn">old file</span> <span class="small muted">Save changes once, then send this file one last time</span>';
  if(x.published===undefined)return '<span class="small muted">—</span>';
- return x.published?`<span class="chip good">published</span> <span class="small muted">${new Date(x.published_at*1000).toLocaleString()}</span>`
+ return x.published?`<span class="chip good" title="${esc(x.publish_message||'')}">published ${new Date(x.published_at*1000).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</span>`
   :`<span class="chip bad">not published</span> <span class="small muted">${esc(x.publish_message||'')}</span>`;
 }
+function usersMoney(v,sign){const n=Number(v)||0;return `${sign&&n>0?'+':''}${n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;}
 function usersResult(r,on){
- if(!r)return on?'<span class="muted">No report yet</span>':'<span class="muted">Reports off</span>';
- const m=v=>`<span class="${v>0?'good':v<0?'bad':''}">${v>0?'+':''}${Number(v).toFixed(2)}</span>`,age=Math.round((Date.now()/1000-r.sent)/3600);
- return `Balance ${Number(r.balance).toFixed(2)} ${esc(r.currency||'')} · equity ${Number(r.equity).toFixed(2)}<br>Today ${m(r.today)} (${r.trades_today} trades) · 7 days ${m(r.week)} (${r.trades_week})<br>${r.open_positions} open (${m(r.floating)}) · ${r.agents_on} agents live · <span class="${age>3?'bad':'muted'}">${age<1?'sent this hour':age+' h ago'}</span>`;
+ if(!r)return `<div class="ur-results ur-none"><span class="muted">${on?'No report yet. Their bot sends one each hour after they update Grympha.':'Reports are off on this PC.'}</span></div>`;
+ const pl=(label,v,n)=>`<div class="ur-pl"><span class="ur-label">${label}</span><b class="${v>0?'up':v<0?'dn':''}">${usersMoney(v,true)}</b><span class="ur-sub">${n} trade${n===1?'':'s'}</span></div>`;
+ const mins=Math.round((Date.now()/1000-r.sent)/60),ago=mins<60?`${Math.max(mins,1)} min ago`:`${Math.round(mins/60)} h ago`;
+ return `<div class="ur-results"><div class="ur-bal"><span class="ur-label">Balance</span><b>${usersMoney(r.balance)}</b><span class="ur-sub">${esc(r.currency||'')}, equity ${usersMoney(r.equity)}</span></div>`
+  +pl('Today',r.today,r.trades_today)+pl('7 days',r.week,r.trades_week)
+  +`<div class="ur-pl"><span class="ur-label">Open</span><b class="${r.floating>0?'up':r.floating<0?'dn':''}">${r.open_positions?usersMoney(r.floating,true):'0'}</b><span class="ur-sub">${r.open_positions} position${r.open_positions===1?'':'s'}, ${r.agents_on} agents live</span></div>`
+  +`<span class="ur-age ${mins>180?'late':''}">Report ${ago}</span></div>`;
 }
 function renderUsers(){
  const u=usersData;if(!u)return;
  if(!usersFormDirty&&!usersEditing){renderUsersForm();if(!$('user-password').value)$('user-password').value=usersTempPassword();}
  const rows=Object.entries(u.issued||{}).sort((a,b)=>b[1].issued-a[1].issued);
  const left=e=>Math.ceil((e*1000-Date.now())/86400000);
- $('users-list').innerHTML=rows.length?rows.map(([acct,x])=>{const d=left(x.expires);return `<tr><td><b>${esc(acct)}</b></td><td>${esc(x.name)}</td><td>${new Date(x.expires*1000).toLocaleDateString()} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span></td><td class="small">${(x.tabs||[]).map(t=>esc(u.tabs[t]||t)).join(', ')}</td><td class="small">${(x.strategies||[]).map(k=>USER_STRATEGY_NAMES[k]||esc(k)).join(', ')||'no strategy'} · ${(x.agents||[]).length} agent(s)<br>${x.follow_admin===false?'Own pairs and hours':'Follows your settings'}</td><td>${usersOnline(x)}</td><td class="small">${usersResult(u.reports&&u.reports[acct],u.report_on)}</td><td><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button> <a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></td></tr>`;}).join(''):'<tr><td colspan="8" class="small">No users registered yet.</td></tr>';
+ const fresh=rows.filter(([acct])=>u.reports&&u.reports[acct]).length;
+ $('users-summary').textContent=rows.length?`${rows.length} user${rows.length===1?'':'s'}, ${fresh} reporting`:'';
+ $('users-list').innerHTML=rows.length?rows.map(([acct,x])=>{const d=left(x.expires);
+  const tabs=(x.tabs||[]).map(t=>u.tabs[t]||t).join(', ');
+  return `<article class="user-row"><div class="ur-who"><b class="ur-name">${esc(x.name)}</b><span class="ur-acct">${esc(acct)}</span>
+   <span class="ur-mode">${x.follow_admin===false?'Own pairs and hours':'Follows your settings'}</span></div>
+   <div class="ur-licence"><span>${(x.strategies||[]).map(k=>USER_STRATEGY_NAMES[k]||esc(k)).join(', ')||'No strategy'}, ${(x.agents||[]).length} agents</span>
+   <span title="${esc(tabs)}">${(x.tabs||[]).length} tabs</span>
+   <span>Ends ${new Date(x.expires*1000).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span></span>
+   <span>${usersOnline(x)}</span></div>
+   ${usersResult(u.reports&&u.reports[acct],u.report_on)}
+   <div class="ur-actions"><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button><a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></div></article>`;}).join('')
+  :'<p class="user-empty small">No users yet. Fill in the form below to create the first licence.</p>';
 }
 $('users-form').addEventListener('input',()=>{usersFormDirty=true;});
 $('user-follow-admin').addEventListener('change',followLock);
 $('user-new-password').onclick=()=>{$('user-password').value=usersTempPassword();};
 $('user-edit-cancel').onclick=()=>setUsersEditing(null);
+$('user-new').onclick=()=>{setUsersEditing(null);$('users-form').scrollIntoView({block:'start'});$('user-acct').focus({preventScroll:true});};
 for(const b of document.querySelectorAll('[data-user-mode]'))b.addEventListener('click',()=>{usersMode=b.dataset.userMode;});
 $('users-list').addEventListener('click',e=>{
  const b=e.target.closest('[data-user-edit]');if(!b||!usersData)return;

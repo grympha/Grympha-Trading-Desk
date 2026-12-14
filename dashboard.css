@@ -560,3 +560,32 @@ small.why,.why{color:var(--amber)}
 #rg-rows td{white-space:normal}#rg-rows td.num{white-space:nowrap}#rg-rows .rg-bar{display:block;margin:4px 0 0}
 #panel-lab table{min-width:0}
 #panel-review table{min-width:0}
+/* Users tab: one row per user, results set largest */
+#panel-users .users-layout{grid-template-columns:1fr}
+#panel-users .panel-head{flex-direction:row;align-items:center}
+#users-summary{margin:2px 0 0}
+.user-roster{border-top:1px solid var(--line)}
+.user-row{display:grid;grid-template-columns:minmax(150px,1fr) minmax(190px,1.15fr) minmax(0,2.6fr) auto;gap:22px;align-items:center;padding:16px 22px;border-bottom:1px solid var(--line)}
+.user-row:last-child{border-bottom:0}
+.user-row:hover{background:#13302a}
+.ur-who,.ur-licence{display:grid;gap:3px;min-width:0}
+.ur-name{font-size:16px;font-weight:650;color:var(--text);overflow-wrap:anywhere}
+.ur-acct{font-variant-numeric:tabular-nums;color:var(--gold-soft);font-size:13px}
+.ur-mode,.ur-licence{font-size:12px;color:var(--muted)}
+.ur-licence .chip{padding:2px 7px;letter-spacing:0;font-weight:600}
+.ur-results{display:grid;grid-template-columns:1.25fr 1fr 1fr 1.2fr;gap:4px 18px;align-items:end;padding:10px 14px;border-radius:7px;background:#0d221d}
+.ur-results.ur-none{display:block;font-size:12px;align-self:stretch;align-content:center}
+.ur-bal,.ur-pl{display:grid;gap:1px;min-width:0}
+.ur-label{font-size:11px;color:var(--muted)}
+.ur-results b{font-size:19px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2;white-space:nowrap}
+.ur-bal b{font-size:22px;color:var(--gold-soft)}
+.ur-results b.up{color:var(--teal)}.ur-results b.dn{color:var(--red)}
+.ur-sub{font-size:11px;color:var(--muted)}
+.ur-age{grid-column:1/-1;font-size:11px;color:var(--muted)}.ur-age.late{color:var(--amber)}
+.ur-actions{display:flex;flex-direction:column;gap:6px}
+.ur-actions .button{text-align:center}
+.user-empty{padding:18px 22px;margin:0;color:var(--muted)}
+.users-form-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 32px}
+.users-form-grid h3:first-child{margin-top:0}
+@media(max-width:1250px){.user-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.ur-results{grid-column:1/3;grid-row:2}.ur-actions{grid-row:1/3;grid-column:3}}
+@media(max-width:800px){.users-form-grid{grid-template-columns:1fr}.user-row{grid-template-columns:1fr;gap:12px}.ur-results{grid-column:auto;grid-row:auto;grid-template-columns:1fr 1fr}.ur-actions{grid-row:auto;grid-column:auto;flex-direction:row}}
