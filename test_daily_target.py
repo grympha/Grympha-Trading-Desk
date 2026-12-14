@@ -1,0 +1,150 @@
+"""Daily profit target: once today's bot P/L (closed today + open) reaches the target, every bot position
+is closed, pending entries are cancelled and no new entry opens until MT5 server midnight. Fake MT5 only."""
+import json
+import unittest
+from types import SimpleNamespace as N
+
+import daily_target as dt
+import test_demo_execution as demo_tests
+from test_weekend_close import Broker, Executor as WeekendExecutor, server
+from trade_controls import validate
+
+MON_10, MON_23, TUE_00 = server(2026, 12, 14, 10), server(2026, 12, 14, 23, 59), server(2026, 12, 15, 0, 0)
+MAGIC = 816002   # Confluence
+
+
+def deal(ticket, profit, t, magic=MAGIC, commission=0.):
+    return N(ticket=ticket, order=1, position_id=ticket, symbol='AUDUSD', magic=magic, entry=1, profit=profit,
+             commission=commission, swap=0., fee=0., reason=3, price=1.1, time=t)
+
+
+class Setting(unittest.TestCase):
+    def test_target_is_off_by_default_and_validated(self):
+        self.assertEqual(validate({})['daily_target'], 0)
+        self.assertEqual(validate({'daily_target': 100})['daily_target'], 100.0)
+        for bad in (-1, 'x', True, float('inf')):
+            with self.assertRaises(ValueError):
+                validate({'daily_target': bad})
+
+
+class DayResult(unittest.TestCase):
+    def test_closed_today_plus_open_bot_positions_only(self):
+        m = demo_tests.FakeMT5()
+        m.deals = [deal(1, 25., MON_10, commission=-1.),               # today: +24
+                   deal(2, 50., MON_10 - 11 * 3600),                   # yesterday (Sunday 23:00): not counted
+                   deal(3, 40., MON_10, magic=0),                      # manual trade / balance: not counted
+                   N(ticket=4, magic=MAGIC, profit=9.)]                # no time: skipped
+        m.positions = [N(magic=MAGIC, profit=30., swap=-.5), N(magic=816004, profit=20., swap=0.),
+                       N(magic=123, profit=500., swap=0.)]             # a manual position is ignored
+        self.assertEqual(dt.day_result(m, {}, MON_10), (24.0, 49.5))
+
+    def test_day_resets_at_server_midnight(self):
+        self.assertEqual(dt.day_window(MON_23)[0], dt.day_window(MON_10)[0])
+        self.assertEqual(dt.day_window(TUE_00)[0], dt.day_window(MON_10)[0] + 86400)
+
+
+class Executor(unittest.TestCase):
+    setUp = demo_tests.Demo.setUp
+    tearDown = demo_tests.Demo.tearDown
+    result = demo_tests.Demo.result
+    submit = demo_tests.Demo.submit
+    latest = demo_tests.Demo.latest
+    executor = WeekendExecutor.executor
+    run_at = WeekendExecutor.run_at
+    open_position = WeekendExecutor.open_position
+
+    def set_target(self, usd):
+        with self.store.connect() as db:                                # change only the target
+            cur = json.loads(db.execute("SELECT value FROM meta WHERE key='trade_controls'").fetchone()['value'])
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('trade_controls',?)", (json.dumps({**cur, 'daily_target': usd}),))
+
+    def state(self):
+        with self.store.connect() as db:
+            return json.loads(db.execute("SELECT value FROM meta WHERE key=?", (dt.STATE_KEY,)).fetchone()['value'])
+
+    def test_target_reached_closes_open_trades(self):
+        self.set_target(100)
+        ex = self.open_position(MON_10)                                  # open position floating +4.56
+        self.mt5.deals.append(deal(9, 96., MON_10))                      # closed earlier today: +96
+        with self.run_at(MON_10):
+            ex.refresh()
+        close = self.mt5.sent[-1]
+        self.assertEqual((close['action'], close['position']), (1, 701))
+        self.assertIn('daily target', close['comment'])
+        self.assertEqual(self.latest()['daily_target_close']['status'], 'ACCEPTED')
+        s = self.state()
+        self.assertTrue(s['hit'])
+        self.assertAlmostEqual(s['hit_total'], 96 + 4.56 - .02, places=6)   # fake entry deal has no time
+        with self.run_at(MON_10 + 15):
+            ex.refresh()                                                 # never sent twice
+        self.assertEqual(sum(1 for r in self.mt5.sent if r.get('position') == 701), 1)
+
+    def test_under_target_keeps_trading(self):
+        self.set_target(100)
+        ex = self.open_position(MON_10)
+        self.mt5.deals.append(deal(9, 90., MON_10))
+        with self.run_at(MON_10):
+            ex.refresh()
+        self.assertFalse(any(r.get('position') for r in self.mt5.sent))
+        self.assertFalse(self.state()['hit'])
+
+    def test_off_when_zero(self):
+        ex = self.open_position(MON_10)
+        self.mt5.deals.append(deal(9, 5000., MON_10))
+        with self.run_at(MON_10):
+            ex.refresh()
+        self.assertFalse(any(r.get('position') for r in self.mt5.sent))
+
+    def test_new_server_day_trades_again(self):
+        self.set_target(100)
+        ex = self.executor(MON_10)
+        self.mt5.deals = [deal(9, 150., MON_10)]
+        with self.run_at(MON_10):
+            ex.refresh()
+        self.assertTrue(self.state()['hit'])
+        self.mt5.clock = TUE_00
+        with self.run_at(TUE_00):
+            ex.refresh()
+            self.submit(ex, self.result(key='c'))
+        self.assertFalse(self.state()['hit'])
+        self.assertEqual(self.mt5.sent[-1]['action'], 1)                 # Tuesday's entry is sent
+
+    def test_hit_stays_for_the_day_after_the_close(self):
+        self.set_target(100)
+        ex = self.executor(MON_10)
+        self.mt5.deals = [deal(9, 150., MON_10)]
+        with self.run_at(MON_10):
+            ex.refresh()
+        self.mt5.deals = [deal(9, 150., MON_10), deal(10, -80., MON_10 + 30)]   # later loss today: still stopped
+        with self.run_at(MON_10 + 60):
+            ex.refresh()
+            self.submit(ex, self.result(key='d'))
+        self.assertEqual(self.latest()['status'], 'SKIPPED_DAILY_TARGET')
+
+    def test_raising_the_target_rearms(self):
+        self.set_target(100)
+        ex = self.executor(MON_10)
+        self.mt5.deals = [deal(9, 150., MON_10)]
+        with self.run_at(MON_10):
+            ex.refresh()
+        self.set_target(200)
+        with self.run_at(MON_10 + 60):
+            ex.refresh()
+        self.assertFalse(self.state()['hit'])
+
+    def test_pending_entry_is_cancelled(self):
+        self.set_target(100)
+        ex = self.executor(MON_10)
+        with self.run_at(MON_10):
+            self.submit(ex, self.result('BBMA', 'p'))                    # BUY STOP pending
+        self.assertEqual(self.mt5.sent[0]['action'], 5)
+        self.mt5.deals.append(deal(9, 120., MON_10))
+        with self.run_at(MON_10 + 15):
+            ex.refresh()
+        self.assertEqual(self.mt5.sent[-1]['action'], 8)
+        self.assertEqual(self.latest()['status'], 'CANCELLED')
+        self.assertIn('Daily target', self.latest()['note'])
+
+
+if __name__ == '__main__':
+    unittest.main()

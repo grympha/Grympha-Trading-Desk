@@ -20,7 +20,7 @@ TV_SYMBOLS = ('XAUUSD', 'BTCUSD', 'ETHUSD', 'XAGUSD', 'EURUSD', 'GBPUSD', 'USDJP
 TV_BARS = 60
 OPEN_STATES = ('OPEN',)
 RISK_SAID_NO = {'BLOCKED_NEWS': 'news pause', 'SKIPPED_CAPACITY': 'trade limit full',
-                'SKIPPED_WINDOW': 'outside trading hours', 'SKIPPED_WEEKEND': 'weekend rule'}
+                'SKIPPED_WINDOW': 'outside trading hours', 'SKIPPED_WEEKEND': 'weekend rule', 'SKIPPED_DAILY_TARGET': 'daily target reached'}
 
 
 def _safe(fn, default):

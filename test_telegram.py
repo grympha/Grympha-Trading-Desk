@@ -148,6 +148,13 @@ class Alerts(unittest.TestCase):
             self.assertEqual(len(self.sent), before)  # switched off in launcher: nothing goes out
         self.patch.start()
 
+    def test_daily_target_alert_once_per_day(self):
+        hit = {'daily_target_state': {'day': '2026-12-14', 'hit': True, 'hit_total': 101.2, 'target': 100.0, 'currency': 'USD'}}
+        n = self.notifier([snap(), snap(meta=hit), snap(meta=hit)])
+        self.assertEqual([n.check() for _ in range(3)], [[], ['health'], []])
+        self.drain(n)
+        self.assertIn('Daily target reached', self.sent[-1]); self.assertIn('101.20 of 100 USD', self.sent[-1])
+
     def test_dashboard_endpoints(self):
         from dashboard_server import build_server
         server = build_server(self.store, 0); threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -145,7 +145,7 @@ class Notifier:
 
     def _save_seen(self):
         rows = dict(list(self.seen['rows'].items())[-400:]); sigs = self.seen['signals'][-400:]
-        self.seen = dict(rows=rows, signals=sigs, duplicates=self.seen.get('duplicates', ''))
+        self.seen = dict(rows=rows, signals=sigs, duplicates=self.seen.get('duplicates', ''), daily_target=self.seen.get('daily_target', ''))
         with self.store.connect() as db:
             db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (SEEN_KEY, json.dumps(self.seen)))
 
@@ -239,6 +239,12 @@ class Notifier:
         if dup_sig and dup_sig != self.seen.get('duplicates'):
             emit('health', f"⚠ Another bot is trading this account ({len(dup.get('trades', []))} unknown bot trade(s)).\nNew entries are PAUSED. Stop the other bot, then acknowledge in the dashboard.")
         self.seen['duplicates'] = dup_sig
+        goal = snap['meta'].get('daily_target_state') or {}
+        goal_sig = goal.get('day') if goal.get('hit') else ''
+        if goal_sig and goal_sig != self.seen.get('daily_target'):
+            emit('health', f"🏁 Daily target reached: {goal.get('hit_total', 0):.2f} of {goal.get('target', 0):g} {goal.get('currency') or ''}\n"
+                           "All bot trades are being closed; no new entries until MT5 server midnight.")
+        self.seen['daily_target'] = goal_sig
         self._save_seen()
         return sent
 

@@ -337,6 +337,10 @@ class DemoExecutor:
         if closing_time(signal['symbol'],self.server_epoch(signal['symbol']),self.cfg,weekend_strategy(signal['strategy'],signal.get('agent_id'))):
             self.reserve(signal,'SKIPPED_WEEKEND',dict(base,note=describe(self.cfg)))
             return
+        if (getattr(self,'daily_target',None) or {}).get('hit'):
+            from daily_target import describe as target_note
+            self.reserve(signal,'SKIPPED_DAILY_TARGET',dict(base,note=target_note(self.daily_target)))
+            return
         if getattr(self,'duplicate_block',False):
             self.reserve(signal,'BLOCKED',dict(base,note='Paused: another bot copy is trading this account (System Health). Acknowledge there to resume.'))
             return
@@ -438,6 +442,9 @@ class DemoExecutor:
         m=self.mt5;positions=m.positions_get();orders=m.orders_get()
         if positions is None or orders is None:self.publish_meta('UNAVAILABLE','Broker orders/positions unavailable');return
         self.check_duplicates(positions,orders)
+        from daily_target import evaluate, describe as target_note
+        self.daily_target=evaluate(self)   # daily profit target: when hit, close all bot trades for the day
+        target_hit=self.daily_target.get('hit')
         from pair_controls import disabled_pairs, enabled
         disabled = disabled_pairs(self.store)
         snap=self.store.snapshot();a=m.account_info()
@@ -494,6 +501,15 @@ class DemoExecutor:
                             continue                    # no early-exit / management on a position being closed
                     except Exception as exc:
                         p['weekend_close_note']='Weekend close could not be checked: '+str(exc)[:120]
+                if target_hit and p['quote_fresh']:
+                    try:
+                        info,tick=self.quote(row['symbol'])
+                        close_position(self,row,p,pos,tick,info,state_key='daily_target_close',label='daily target',
+                                       operation='DAILY_TARGET_CLOSE',note=target_note(self.daily_target))
+                        self.save(row['key'],'OPEN_PARTIAL' if p.get('partial') else 'OPEN',p)
+                        continue                    # no mirror / management on a position being closed
+                    except Exception as exc:
+                        p['daily_target_note']='Daily target close could not be sent: '+str(exc)[:120]
                 if row['strategy'].startswith('AGENT:'):
                     # Live Test agent: exits, partials and stop moves mirror its simulated trade
                     # (no strategy early-exit monitor and no dashboard trade management).
@@ -531,6 +547,8 @@ class DemoExecutor:
                     reason = 'Pair disabled for this strategy; cancelling its pending entry.'
                 elif closing_time(row['symbol'],self.server_epoch(row['symbol']),self.cfg,weekend_strategy(row['strategy'],p.get('agent_id'))):
                     reason = 'Weekend rule: pending entry cancelled from Friday 20:00 MT5 time (no weekend holding).'
+                elif target_hit:
+                    reason = 'Daily target reached: pending entry cancelled until MT5 server midnight.'
                 elif expired or invalid:
                     reason = 'Own pending order expired, news blocked, or strategy invalidated before fill.'
                 else:
