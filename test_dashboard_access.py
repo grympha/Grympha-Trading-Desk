@@ -44,6 +44,12 @@ class Rules(unittest.TestCase):
         self.assertEqual((out['partial_enabled'], out['trailing_enabled']), (True, True))      # Admin's
         self.assertEqual((out['max_positions'], out['pair_lots']), (4, {'XAUUSD': 0.01}))      # User's
 
+    def test_user_sets_own_daily_target_also_when_following_admin(self):
+        for follow in (False, True):
+            out = da.user_controls(dict(daily_target=0.0, max_positions=8), dict(daily_target=25.0, max_positions=2), follow)
+            self.assertEqual(out['daily_target'], 25.0, follow)
+        self.assertEqual(out['max_positions'], 8)                                             # follow: Admin's cap
+
     def test_public_view(self):
         self.assertNotIn('users', da.public_view(USER)['tabs'])
         self.assertIn('users', da.public_view(ADMIN)['tabs'])
