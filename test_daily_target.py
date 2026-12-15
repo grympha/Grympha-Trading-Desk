@@ -38,6 +38,12 @@ class DayResult(unittest.TestCase):
                        N(magic=123, profit=500., swap=0.)]             # a manual position is ignored
         self.assertEqual(dt.day_result(m, {}, MON_10), (24.0, 49.5))
 
+    def test_b6_positions_are_left_out(self):
+        m = demo_tests.FakeMT5()
+        m.deals = [deal(1, 25., MON_10), N(**{**deal(2, 60., MON_10).__dict__, 'position_id': 77})]   # 77 = a B6 trade
+        m.positions = [N(magic=MAGIC, identifier=5, profit=30., swap=0.), N(magic=816004, identifier=77, profit=50., swap=0.)]
+        self.assertEqual(dt.day_result(m, {}, MON_10, skip={77}), (25.0, 30.0))
+
     def test_day_resets_at_server_midnight(self):
         self.assertEqual(dt.day_window(MON_23)[0], dt.day_window(MON_10)[0])
         self.assertEqual(dt.day_window(TUE_00)[0], dt.day_window(MON_10)[0] + 86400)
@@ -78,6 +84,33 @@ class Executor(unittest.TestCase):
         with self.run_at(MON_10 + 15):
             ex.refresh()                                                 # never sent twice
         self.assertEqual(sum(1 for r in self.mt5.sent if r.get('position') == 701), 1)
+
+    def test_b6_guide_trade_stays_open_when_target_is_hit(self):
+        self.set_target(100)
+        ex = self.open_position(MON_10)
+        with self.store.connect() as db:                                 # the open trade belongs to a B6 Guide agent
+            for key, payload in db.execute('SELECT key,payload FROM demo_orders').fetchall():
+                db.execute('UPDATE demo_orders SET payload=? WHERE key=?',
+                           (json.dumps({**json.loads(payload), 'agent_id': 'B6_GUIDE|AUDUSD|x'}), key))
+        self.mt5.deals.append(deal(9, 120., MON_10))                     # other trades alone reach the target
+        with self.run_at(MON_10):
+            ex.refresh()
+        self.assertTrue(self.state()['hit'])
+        self.assertFalse(any(r.get('position') == 701 for r in self.mt5.sent))   # not closed
+        self.assertNotIn('daily_target_close', self.latest())
+
+    def test_b6_profit_does_not_count_towards_the_target(self):
+        self.set_target(100)
+        ex = self.open_position(MON_10)                                  # floating +4.56, B6 Guide trade
+        with self.store.connect() as db:
+            for key, payload in db.execute('SELECT key,payload FROM demo_orders').fetchall():
+                db.execute('UPDATE demo_orders SET payload=? WHERE key=?',
+                           (json.dumps({**json.loads(payload), 'agent_id': 'B6_GUIDE|AUDUSD|x'}), key))
+        self.mt5.deals.append(deal(9, 96., MON_10))                      # 96 + B6's 4.56 would reach 100
+        with self.run_at(MON_10):
+            ex.refresh()
+        self.assertFalse(self.state()['hit'])
+        self.assertEqual(self.state()['total'], 96.0)
 
     def test_under_target_keeps_trading(self):
         self.set_target(100)

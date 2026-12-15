@@ -442,7 +442,7 @@ class DemoExecutor:
         m=self.mt5;positions=m.positions_get();orders=m.orders_get()
         if positions is None or orders is None:self.publish_meta('UNAVAILABLE','Broker orders/positions unavailable');return
         self.check_duplicates(positions,orders)
-        from daily_target import evaluate, describe as target_note
+        from daily_target import evaluate, describe as target_note, closes as target_closes
         self.daily_target=evaluate(self)   # daily profit target: when hit, close all bot trades for the day
         target_hit=self.daily_target.get('hit')
         from pair_controls import disabled_pairs, enabled
@@ -501,7 +501,7 @@ class DemoExecutor:
                             continue                    # no early-exit / management on a position being closed
                     except Exception as exc:
                         p['weekend_close_note']='Weekend close could not be checked: '+str(exc)[:120]
-                if target_hit and p['quote_fresh']:
+                if target_hit and p['quote_fresh'] and target_closes(p):
                     try:
                         info,tick=self.quote(row['symbol'])
                         close_position(self,row,p,pos,tick,info,state_key='daily_target_close',label='daily target',
