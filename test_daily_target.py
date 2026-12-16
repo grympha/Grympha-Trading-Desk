@@ -254,8 +254,8 @@ class Executor(unittest.TestCase):
         self.assertTrue(self.state()['hit'])
         with self.run_at(MON_10 + 60):
             ex.refresh()
-        self.assertEqual((self.state()['goal'], self.state()['steps_done']), (172.0, 2))
-        self.mt5.deals.append(deal(11, 15., MON_10 + 70))                # 177 >= 172: last step reached
+        self.assertEqual((self.state()['goal'], self.state()['steps_done']), (170.0, 2))
+        self.mt5.deals.append(deal(11, 15., MON_10 + 70))                # 177 >= 170: last step reached
         with self.run_at(MON_10 + 75):
             ex.refresh()
         with self.run_at(MON_10 + 90):
@@ -263,6 +263,49 @@ class Executor(unittest.TestCase):
         s = self.state()
         self.assertTrue(s['hit'])
         self.assertEqual(s['steps_done'], 2)
+        self.assertIn('until MT5 server midnight', dt.describe(s))
+
+    def climb(self, ex, totals, t=MON_10):
+        """Book each day total as closed P/L and refresh twice (hit, then resume). Returns the next time."""
+        for i, tot in enumerate(totals):
+            self.mt5.deals = [deal(9, tot, t)]
+            with self.run_at(t + 1):
+                ex.refresh()
+            with self.run_at(t + 2):
+                ex.refresh()
+            t += 10
+        return t
+
+    def test_after_a_loss_the_target_steps_back_to_the_ladder_level_above_the_day(self):
+        self.set_target(150)
+        self.set_steps(10, 5)
+        ex = self.executor(MON_10)
+        t = self.climb(ex, [150., 160., 170.])                           # reached 150, 160 and 170
+        self.assertEqual(self.state()['goal'], 180.0)
+        self.mt5.deals = [deal(9, 145., t)]                              # lost 25: day 145
+        with self.run_at(t + 1):
+            ex.refresh()
+        self.assertEqual(self.state()['goal'], 150.0)                    # win back to 150 first
+        self.assertFalse(self.state()['hit'])
+        self.mt5.deals = [deal(9, 151., t)]                              # 151: target 150 reached again
+        with self.run_at(t + 2):
+            ex.refresh()
+        self.assertTrue(self.state()['hit'])
+        with self.run_at(t + 3):
+            ex.refresh()
+        self.assertEqual(self.state()['goal'], 160.0)                    # then the increases carry on
+        self.mt5.deals = [deal(9, 155., t)]                              # (another day) 155: next is 160
+        with self.run_at(t + 4):
+            ex.refresh()
+        self.assertEqual(self.state()['goal'], 160.0)
+
+    def test_the_top_of_the_ladder_stops_the_day(self):
+        self.set_target(150)
+        self.set_steps(10, 2)                                            # 150, 160, 170: then stop
+        ex = self.executor(MON_10)
+        self.climb(ex, [150., 160., 171.])
+        s = self.state()
+        self.assertTrue(s['hit'])
         self.assertIn('until MT5 server midnight', dt.describe(s))
 
     def test_auto_increase_waits_until_the_trades_are_closed(self):

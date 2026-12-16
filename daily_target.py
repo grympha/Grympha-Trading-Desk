@@ -10,9 +10,10 @@ nor closed), the bot's pending entries are cancelled and no new entry is
 opened until the next server day. Manual trades are never counted or touched; Live Test simulation is
 unaffected. The hit is remembered for the day (the closes must not re-open trading); a changed target
 re-arms it. Checked once per bot cycle, so the final total can land a little above or below the target.
-Auto increase (`daily_target_step` > 0, `daily_target_steps` times): after a target close, once no bot trade
-is open, trading resumes with the target raised to the day's total + step; after the last increase the next
-hit stops the day. Once the bot has resumed after a target, the loss line moves up to breakeven (day result 0)
+Auto increase (`daily_target_step` > 0, `daily_target_steps` times): the targets form a ladder (e.g. 150, 160,
+170 ... up to target + steps x step). After a target close, once no bot trade is open, trading resumes aiming for
+the next rung; after a loss the target drops back to the first rung above the day's result (reached 170, fell to
+145: next close at 150; fell to 155: at 160). Reaching the top rung stops the day. Once the bot has resumed after a target, the loss line moves up to breakeven (day result 0)
 unless `daily_target_breakeven` is off.
 A loss-limit hit always stops the day.
 """
@@ -81,10 +82,36 @@ def b6_positions(ex) -> set:
     return ids
 
 
+def rung_above(state, total) -> float:
+    """The first ladder target above `total`: target, target + step, ... (no ladder: the target)."""
+    target, step = float(state.get('target') or 0), float(state.get('step') or 0)
+    if step <= 0 or total < target:
+        return target
+    return round(target + (math.floor((total - target) / step + 1e-9) + 1) * step, 2)
+
+
+def top(state) -> float:
+    """The last ladder target: the step the first target close reached + `steps` increases."""
+    if state.get('top') is not None:
+        return float(state['top'])
+    return float(state.get('target') or 0) + float(state.get('step') or 0) * int(state.get('steps') or 0)
+
+
+def first_top(state, total) -> float:
+    target, step = float(state.get('target') or 0), float(state.get('step') or 0)
+    reached = rung_above(state, total) - step if step > 0 else target
+    return round(max(target, reached) + step * int(state.get('steps') or 0), 2)
+
+
+def next_goal(state) -> float:
+    """After a target close: the rung above both the target just reached and the day's result."""
+    return rung_above(state, max(float(state.get('goal') or 0), float(state.get('hit_total') or 0)))
+
+
 def resumes(state) -> bool:
-    """A target hit that trading comes back from (auto increase steps left); a loss-limit hit never does."""
+    """A target hit that trading comes back from (a rung left below the top); a loss-limit hit never does."""
     return bool(state.get('hit') and state.get('reason') == 'target' and float(state.get('step') or 0) > 0
-                and int(state.get('steps_done') or 0) < int(state.get('steps') or 0))
+                and next_goal(state) <= top(state) + 1e-9)
 
 
 def open_bot_trades(ex, skip) -> bool:
@@ -123,6 +150,8 @@ def evaluate(ex):
         state.update(realised=round(realised, 2), floating=round(floating, 2), total=round(realised + floating, 2))
         settled = now_server - day_window(now_server)[0] >= ROLLOVER_SECONDS   # midnight spreads: no close yet
         total = realised + floating
+        if step > 0 and not state['hit'] and state['steps_done'] > 0:   # after a loss: back down the ladder
+            state['goal'] = min(float(state['goal']), rung_above(state, total))
         goal = float(state['goal'])
         # after a target (auto increase resumed) the loss line moves up to breakeven: a target day never ends in a loss
         floor = 0.0 if be_lock and state['steps_done'] > 0 else -loss if loss > 0 else None
@@ -130,9 +159,11 @@ def evaluate(ex):
         reason = 'target' if target > 0 and total >= goal else 'loss' if floor is not None and total <= floor else None
         if settled and not state['hit'] and reason:
             state.update(hit=True, reason=reason, hit_epoch=time.time(), hit_total=total)
+            if reason == 'target' and state.get('top') is None:
+                state['top'] = first_top(state, total)
         elif resumes(state) and not open_bot_trades(ex, skip):
             # auto increase: the target close is done, trade on for `step` more
-            state.update(hit=False, reason=None, steps_done=state['steps_done'] + 1, goal=round(total + step, 2),
+            state.update(hit=False, reason=None, steps_done=state['steps_done'] + 1, goal=next_goal(state),
                          resumed_epoch=time.time())
     except Exception as exc:                            # unknown P/L: no close, trading as before
         state['error'] = str(exc)[:160]
@@ -152,9 +183,8 @@ def describe(state):
                 f"bot trades closed and no new entries until MT5 server midnight.").replace('  ', ' ')
     goal = state.get('goal', state.get('target', 0))
     if resumes(state):
-        nxt = state.get('hit_total', 0) + float(state.get('step') or 0)
         return (f"Daily target reached ({state.get('hit_total', 0):.2f} of {goal:g} {cur}): bot trades closed; "
-                f"trading resumes once they are closed, next target {nxt:g} "
-                f"(increase {int(state.get('steps_done') or 0) + 1} of {state.get('steps')}).").replace('  ', ' ')
+                f"trading resumes once they are closed, next target {next_goal(state):g} "
+                f"(top {top(state):g}).").replace('  ', ' ')
     return (f"Daily target reached ({state.get('hit_total', 0):.2f} of {goal:g} {cur}): "
             f"bot trades closed and no new entries until MT5 server midnight.").replace('  ', ' ')
