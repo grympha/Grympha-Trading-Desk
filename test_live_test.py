@@ -568,6 +568,21 @@ class CmsRegistration(unittest.TestCase):
             self.assertIn(sid, sids)
         self.assertTrue(all(la.status == 'PAUSED' for la in eng.agents.values()))
 
+    def test_new_b6_d1_agents_start_running_where_b6_runs(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        eng = LiveTestEngine(Store(Path(tmp.name) / 'db.sqlite3'))
+        cfg = {'symbols': ['EURUSD', 'GBPJPY'], 'b6': {'d1': False}}
+        ensure_default_agents(eng, cfg)
+        for la in list(eng.agents.values()):
+            if la.agent.strategy_id == 'B6_GUIDE' and la.base_symbol == 'EURUSD':
+                eng.set_status(la.id, 'RUNNING')
+        ensure_default_agents(eng, {'symbols': ['EURUSD', 'GBPJPY']})        # D1 copies arrive
+        d1 = {la.base_symbol: la.status for la in eng.agents.values()
+              if la.agent.strategy_id == 'B6_GUIDE' and la.agent.timeframe == 'D1'}
+        self.assertEqual(set(d1), {'EURUSD', 'GBPJPY'})
+        self.assertEqual(d1['EURUSD'], 'RUNNING')
+        self.assertEqual(d1['GBPJPY'], 'PAUSED')
+
     def test_default_agents_cover_all_configured_pairs(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         eng = LiveTestEngine(Store(Path(tmp.name) / 'db.sqlite3'))
@@ -597,7 +612,7 @@ class CmsRegistration(unittest.TestCase):
             self.assertEqual(len(ew), 2)                                      # wave 3 and wave 5
             self.assertTrue(all(la.status == 'PAUSED' for la in ew))
             b6 = [la for la in eng.agents.values() if la.base_symbol == base and la.agent.strategy_id == 'B6_GUIDE']
-            self.assertEqual(len(b6), 6)                                      # 3 entry modes x key-level filter
+            self.assertEqual(len(b6), 9)                                      # 3 modes x key-level filter + 3 on D1
             self.assertTrue(all(la.status == 'PAUSED' for la in b6))
         # ORB, the two ported gold desks and the AMD Power-of-Three models are XAUUSD-only
         for sid in ('ORB_BREAKOUT_RETEST', 'MOMENTUM_M5_M1', 'ADVOCATE_EMA_PULLBACK', 'AMD_PO3', 'TREND_PULLBACK_M5', 'OB_BREAKOUT_M30'):

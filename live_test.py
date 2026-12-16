@@ -1686,13 +1686,19 @@ def elliott_agent_configs(cfg, base):
 
 def b6_agent_configs(cfg, base):
     """B6 Guide configs for one pair: `b6.modes` (default REJECTION, REJECTION_LIMIT and BMS) x
-    `b6.key_level_variants` (previous-week OHLC filter; default off and on), plus `b6.symbol_overrides`."""
+    `b6.key_level_variants` (previous-week OHLC filter; default off and on), plus `b6.symbol_overrides`,
+    plus the same modes on D1 candles."""
     s = (cfg or {}).get('b6') or {}
     modes = [m for m in (s.get('modes') or ['REJECTION', 'REJECTION_LIMIT', 'BMS'])
              if m in ('REJECTION', 'REJECTION_LIMIT', 'BMS')]
     klv = s.get('key_level_variants') or [False, True]
     ov = (s.get('symbol_overrides') or {}).get(base) or {}
-    return [{'mode': m, 'key_levels': bool(k), **ov} for m in modes for k in klv]
+    out = [{'mode': m, 'key_levels': bool(k), **ov} for m in modes for k in klv]
+    # D1 paper test (16 Dec 2026 timeframe study: only daily candles were positive over 1 year); key levels
+    # filter almost nothing on D1, so no copies with them. `b6.d1: false` turns it off.
+    if s.get('d1', True):
+        out += [{'mode': m, 'key_levels': False, **ov, 'entry_timeframe': 'D1'} for m in modes]
+    return out
 
 
 def confluence_score_agents(cfg):
@@ -1825,13 +1831,13 @@ def ensure_default_agents(engine, cfg=None):
             _reg(build_agent('SNR_ZONES', snr), base)
         # Elliott Wave impulse entries: wave 3 and wave 5 (regime filter variants optional).
         ew_wanted += [(build_agent('EW_IMPULSE', ew), base) for ew in elliott_agent_configs(cfg, base)]
-        # B6 Guide (H4 baseline breakout + Safezone retest): one agent per entry mode x key-level filter.
+        # B6 Guide (H4 baseline breakout + Safezone retest): one agent per entry mode x key-level filter, plus the three modes on D1 (paper).
         b6_wanted += [(build_agent('B6_GUIDE', b6), base) for b6 in b6_agent_configs(cfg, base)]
         # Confluence minimum-score comparison (Live Test only; never the live settings).
         cs_wanted += [(a, base) for a in confluence_score_agents(cfg)
                       if int(a.config['min_score']) != live_score.get(base)]
     replace_versions(engine, 'EW_IMPULSE', ew_wanted)
-    replace_versions(engine, 'B6_GUIDE', b6_wanted)
+    replace_versions(engine, 'B6_GUIDE', b6_wanted, follow='B6_GUIDE')   # new B6 copies (D1) run where B6 runs
     replace_versions(engine, 'CONFLUENCE_SCORE', cs_wanted, follow='LIVE_CONFLUENCE')
     # Confluence "skip if extended" limit comparison (Live Test only), following the live agent's settings.
     try:

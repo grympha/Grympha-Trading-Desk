@@ -47,6 +47,7 @@ from live_test import config_id
 
 H4 = 'H4'
 H4_DUR = 14400
+TF_SECONDS = {'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'D1': 86400}
 WEEK = 604800
 WEEK_SHIFT = 2 * 86400            # weeks run Saturday 00:00 UTC -> Saturday (the Sunday open joins its week)
 MODES = ('REJECTION', 'REJECTION_LIMIT', 'BMS')
@@ -219,9 +220,11 @@ class B6Guide:
             raise ValueError(f"B6: unknown mode {self.config['mode']!r}")
         self.config_id = config_id(self.config)
         self.timeframe = self.config['entry_timeframe']
+        self.bar_seconds = TF_SECONDS[self.timeframe]     # the rules count candles of this timeframe
 
     def label(self):
-        return f"B6 · {MODE_NAMES[self.config['mode']]}" + (' · key levels' if self.config['key_levels'] else '')
+        tf = '' if self.timeframe == H4 else f' {self.timeframe}'
+        return f"B6{tf} · {MODE_NAMES[self.config['mode']]}" + (' · key levels' if self.config['key_levels'] else '')
 
     def _emit(self, state, event, **kw):
         state.setdefault('_emit', []).append(dict(event=event, **kw))
@@ -238,15 +241,15 @@ class B6Guide:
             if sig:
                 return sig
         try:
-            bars = market.candles(symbol, H4, c['h4_lookback'], now=now)
+            bars = market.candles(symbol, self.timeframe, c['h4_lookback'], now=now)
         except Exception as exc:
-            state['_feed_note'] = f'H4 data unavailable: {exc}'
+            state['_feed_note'] = f'{self.timeframe} data unavailable: {exc}'
             return None
         if len(bars) < 40 or bars[-1].time == state.get('last_h4'):
             return None
         first = state.get('last_h4') is None
         state['last_h4'] = bars[-1].time
-        closed_at = bars[-1].time + H4_DUR
+        closed_at = bars[-1].time + self.bar_seconds
         if first or now - closed_at > c['max_late_seconds']:
             return None                                   # warm-up / restart: never trade an old candle
         setups = scan(bars, c)
@@ -336,15 +339,15 @@ class B6Guide:
             if not (min_sl <= risk <= max_sl):
                 return skip('RISK_OUT_OF_BOUNDS', risk=round(risk, digits), min_risk=round(min_sl, digits))
             state['pending'] = dict(fields, signal_id=sid, price=round(price, digits), sl=round(sl, digits),
-                                    tp=round(price + d * c['rr'] * risk, digits), expires=now + c['limit_bars'] * H4_DUR,
-                                    signal_time=bars[last].time + H4_DUR)
+                                    tp=round(price + d * c['rr'] * risk, digits), expires=now + c['limit_bars'] * self.bar_seconds,
+                                    signal_time=bars[last].time + self.bar_seconds)
             return None
         entry = quote.ask if buy else quote.bid
         risk = abs(entry - sl)
         if d * (entry - sl) <= 0 or not (min_sl <= risk <= max_sl):
             return skip('RISK_OUT_OF_BOUNDS', risk=round(risk, digits), min_risk=round(min_sl, digits))
         tp = entry + d * c['rr'] * risk
-        return self._signal(fields, sid, entry, sl, tp, bars[last].time + H4_DUR, quote, now)
+        return self._signal(fields, sid, entry, sl, tp, bars[last].time + self.bar_seconds, quote, now)
 
     def _pending(self, p, now, quote, state, symbol):
         """Resting limit at 50% of the rejection candle: fills when the executable price reaches it."""
@@ -384,5 +387,5 @@ class B6Guide:
                                                        f"(CS Vol {fields['cs_vol_spend']}x SZ)",
                     signal_time=signal_time, trigger_price=(quote.bid + quote.ask) / 2.0,
                     initial_sl=round(sl, digits), initial_tp=round(tp, digits), session=None,
-                    timeframe=self.timeframe, entry_candle_end=float(now + c['time_exit_bars'] * H4_DUR),
+                    timeframe=self.timeframe, entry_candle_end=float(now + c['time_exit_bars'] * self.bar_seconds),
                     config_snapshot=dict(c), extra=extra)

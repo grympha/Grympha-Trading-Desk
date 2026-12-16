@@ -149,10 +149,36 @@ class Entries(unittest.TestCase):
 
     def test_configs_per_pair(self):
         cfgs = b6_agent_configs({}, 'EURUSD')
-        self.assertEqual(len(cfgs), 6)
+        self.assertEqual(len(cfgs), 9)
         self.assertEqual({c['mode'] for c in cfgs}, {'REJECTION', 'REJECTION_LIMIT', 'BMS'})
         labels = {build_agent('B6_GUIDE', c).label() for c in cfgs}
         self.assertIn('B6 · Rejection · key levels', labels)
+        # D1 paper test (16 Dec 2026): the three modes on daily candles, no key-level copies
+        d1 = [c for c in cfgs if c.get('entry_timeframe') == 'D1']
+        self.assertEqual(sorted(c['mode'] for c in d1), ['BMS', 'REJECTION', 'REJECTION_LIMIT'])
+        self.assertFalse(any(c['key_levels'] for c in d1))
+        self.assertIn('B6 D1 · Rejection', labels)
+        # the H4 agents keep their ids (no new setting in their config)
+        self.assertEqual(build_agent('B6_GUIDE', {'mode': 'REJECTION', 'key_levels': False}).config_id, '6bc3c1eb2ca5')
+
+    def test_d1_agent_reads_daily_candles(self):
+        D = 86400
+        t0 = T0 - T0 % D
+        rows = [(100.0, 100.5, 99.5, 100.0)] * 40 + FORMATION + ACTIVATION + REJECTION
+        bars = [Bar(t0 + i * D, *r) for i, r in enumerate(rows)]
+
+        class Daily:
+            def candles(self, symbol, tf, count, now=None):
+                assert tf == 'D1'
+                return [b for b in bars if b.time + D <= now][-count:]
+        agent, st = build_agent('B6_GUIDE', {'mode': 'REJECTION', 'entry_timeframe': 'D1'}), {}
+        warm = bars[-2].time + D + 30
+        agent.evaluate(warm, quote(bars[-2].close, warm), [], 0.01, st, market=Daily(), symbol='EURUSD')
+        t = bars[-1].time + D + 60
+        s = agent.evaluate(t, quote(101.4, t), [], 0.01, st, market=Daily(), symbol='EURUSD')
+        self.assertEqual(s['timeframe'], 'D1')
+        self.assertEqual(s['signal_time'], bars[-1].time + D)
+        self.assertEqual(s['entry_candle_end'], t + 42 * D)          # time exit after 42 daily candles
 
 
 if __name__ == '__main__':
