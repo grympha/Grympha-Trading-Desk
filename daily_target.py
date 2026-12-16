@@ -10,6 +10,9 @@ nor closed), the bot's pending entries are cancelled and no new entry is
 opened until the next server day. Manual trades are never counted or touched; Live Test simulation is
 unaffected. The hit is remembered for the day (the closes must not re-open trading); a changed target
 re-arms it. Checked once per bot cycle, so the final total can land a little above or below the target.
+Auto increase (`daily_target_step` > 0, `daily_target_steps` times): after a target close, once no bot trade
+is open, trading resumes with the target raised to the day's total + step; after the last increase the next
+hit stops the day. A loss-limit hit always stops the day.
 """
 from __future__ import annotations
 
@@ -76,6 +79,20 @@ def b6_positions(ex) -> set:
     return ids
 
 
+def resumes(state) -> bool:
+    """A target hit that trading comes back from (auto increase steps left); a loss-limit hit never does."""
+    return bool(state.get('hit') and state.get('reason') == 'target' and float(state.get('step') or 0) > 0
+                and int(state.get('steps_done') or 0) < int(state.get('steps') or 0))
+
+
+def open_bot_trades(ex, skip) -> bool:
+    """Any bot position still open (B6 Guide's left out)? Unknown counts as open."""
+    from demo_execution import MAGIC
+    positions = ex.mt5.positions_get()
+    return positions is None or any(int(p.magic) in set(MAGIC.values()) and int(getattr(p, 'identifier', 0) or 0)
+                                    not in skip for p in positions)
+
+
 def load_state(store):
     with store.connect() as db:
         row = db.execute('SELECT value FROM meta WHERE key=?', (STATE_KEY,)).fetchone()
@@ -87,11 +104,15 @@ def evaluate(ex):
     from trade_controls import controls
     c = controls(ex.store, ex.cfg)
     target, loss = float(c.get('daily_target') or 0), float(c.get('daily_loss') or 0)
+    step, steps = float(c.get('daily_target_step') or 0), int(c.get('daily_target_steps') or 0)
     now_server = ex.server_epoch((ex.cfg.get('symbols') or ['XAUUSD'])[0])
     day = datetime.fromtimestamp(day_window(now_server)[0], timezone.utc).date().isoformat()
     old = load_state(ex.store)
-    same = old.get('day') == day and old.get('target') == target and float(old.get('loss') or 0) == loss
-    state = old if same else dict(day=day, target=target, loss=loss, hit=False)
+    same = (old.get('day') == day and old.get('target') == target and float(old.get('loss') or 0) == loss
+            and float(old.get('step') or 0) == step and int(old.get('steps') or 0) == steps)
+    state = old if same else dict(day=day, target=target, loss=loss, step=step, steps=steps, hit=False)
+    state.setdefault('goal', target)
+    state.setdefault('steps_done', 0)
     state.pop('error', None)
     try:
         skip = b6_positions(ex)                                    # B6 Guide trades: not counted, not closed
@@ -99,9 +120,14 @@ def evaluate(ex):
         state.update(realised=round(realised, 2), floating=round(floating, 2), total=round(realised + floating, 2))
         settled = now_server - day_window(now_server)[0] >= ROLLOVER_SECONDS   # midnight spreads: no close yet
         total = realised + floating
-        reason = 'target' if target > 0 and total >= target else 'loss' if loss > 0 and total <= -loss else None
+        goal = float(state['goal'])
+        reason = 'target' if target > 0 and total >= goal else 'loss' if loss > 0 and total <= -loss else None
         if settled and not state['hit'] and reason:
             state.update(hit=True, reason=reason, hit_epoch=time.time(), hit_total=total)
+        elif resumes(state) and not open_bot_trades(ex, skip):
+            # auto increase: the target close is done, trade on for `step` more
+            state.update(hit=False, reason=None, steps_done=state['steps_done'] + 1, goal=round(total + step, 2),
+                         resumed_epoch=time.time())
     except Exception as exc:                            # unknown P/L: no close, trading as before
         state['error'] = str(exc)[:160]
     state.update(updated=time.time(), currency=getattr(ex.mt5.account_info(), 'currency', ''))
@@ -115,5 +141,11 @@ def describe(state):
     if state.get('reason') == 'loss':
         return (f"Daily loss limit reached ({state.get('hit_total', 0):.2f}, limit -{state.get('loss', 0):g} {cur}): "
                 f"bot trades closed and no new entries until MT5 server midnight.").replace('  ', ' ')
-    return (f"Daily target reached ({state.get('hit_total', 0):.2f} of {state.get('target', 0):g} {cur}): "
+    goal = state.get('goal', state.get('target', 0))
+    if resumes(state):
+        nxt = state.get('hit_total', 0) + float(state.get('step') or 0)
+        return (f"Daily target reached ({state.get('hit_total', 0):.2f} of {goal:g} {cur}): bot trades closed; "
+                f"trading resumes once they are closed, next target {nxt:g} "
+                f"(increase {int(state.get('steps_done') or 0) + 1} of {state.get('steps')}).").replace('  ', ' ')
+    return (f"Daily target reached ({state.get('hit_total', 0):.2f} of {goal:g} {cur}): "
             f"bot trades closed and no new entries until MT5 server midnight.").replace('  ', ' ')

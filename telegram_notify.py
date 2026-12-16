@@ -240,12 +240,16 @@ class Notifier:
             emit('health', f"⚠ Another bot is trading this account ({len(dup.get('trades', []))} unknown bot trade(s)).\nNew entries are PAUSED. Stop the other bot, then acknowledge in the dashboard.")
         self.seen['duplicates'] = dup_sig
         goal = snap['meta'].get('daily_target_state') or {}
-        goal_sig = goal.get('day') if goal.get('hit') else ''
+        goal_sig = f"{goal.get('day')}#{goal.get('steps_done', 0)}" if goal.get('hit') else ''   # each auto-increase hit
         if goal_sig and goal_sig != self.seen.get('daily_target'):
+            from daily_target import resumes
             head = (f"🛑 Daily loss limit reached: {goal.get('hit_total', 0):.2f} (limit -{goal.get('loss', 0):g} {goal.get('currency') or ''})"
                     if goal.get('reason') == 'loss' else
-                    f"🏁 Daily target reached: {goal.get('hit_total', 0):.2f} of {goal.get('target', 0):g} {goal.get('currency') or ''}")
-            emit('health', head + "\nAll bot trades are being closed; no new entries until MT5 server midnight.")
+                    f"🏁 Daily target reached: {goal.get('hit_total', 0):.2f} of {goal.get('goal', goal.get('target', 0)):g} {goal.get('currency') or ''}")
+            tail = (f"\nAll bot trades are being closed; trading then resumes with the next target "
+                    f"{goal.get('hit_total', 0) + float(goal.get('step') or 0):g} (increase {int(goal.get('steps_done') or 0) + 1} of {goal.get('steps')})."
+                    if resumes(goal) else "\nAll bot trades are being closed; no new entries until MT5 server midnight.")
+            emit('health', head + tail)
         self.seen['daily_target'] = goal_sig
         self._save_seen()
         return sent

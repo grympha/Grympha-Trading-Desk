@@ -16,8 +16,8 @@ USER_POSTS = frozenset({'/api/controls', '/api/strategy-lots', '/api/portfolio-c
                         '/api/telegram-test', '/api/duplicate-ack', '/api/backup-now',
                         '/api/strategy-settings', '/api/pair-controls', '/api/record-gate'})   # merged: only the User's own choices
 CHOICES_KEY = 'licence_user_choices'   # meta: what the User chose; kept when the licence is applied again
-USER_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'daily_target', 'daily_loss', 'max_positions', 'trade_windows')
-LOT_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'daily_target', 'daily_loss')   # all a User keeps when following Admin (their own account size)
+USER_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'daily_target', 'daily_loss', 'daily_target_step', 'daily_target_steps', 'max_positions', 'trade_windows')
+LOT_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'daily_target', 'daily_loss', 'daily_target_step', 'daily_target_steps')   # all a User keeps when following Admin (their own account size)
 # Data a tab needs; a User without the tab cannot read it.
 TAB_GETS = {
     'livetest': ('/api/live-test', '/api/live-test.csv', '/api/live-test-signals.csv', '/api/signal-agent',

@@ -4,7 +4,7 @@
 'use strict';
 let controlsDirty=false;
 function controlChanges(cur,next){
- const names={max_positions:'Trade limit (positions + orders)',risk_enabled:'Risk-based lot sizing',risk_percent:'Risk per trade %',partial_enabled:'Partial close at TP1',partial_percent:'Partial close volume %',breakeven_enabled:'Break-even at TP1',breakeven_offset_points:'BE offset (points)',trailing_enabled:'Trailing SL',trailing_start_r:'Trailing start (R)',trailing_distance_r:'Trailing distance (R)',daily_target:'Daily profit target',daily_loss:'Daily loss limit'};
+ const names={max_positions:'Trade limit (positions + orders)',risk_enabled:'Risk-based lot sizing',risk_percent:'Risk per trade %',partial_enabled:'Partial close at TP1',partial_percent:'Partial close volume %',breakeven_enabled:'Break-even at TP1',breakeven_offset_points:'BE offset (points)',trailing_enabled:'Trailing SL',trailing_start_r:'Trailing start (R)',trailing_distance_r:'Trailing distance (R)',daily_target:'Daily profit target',daily_loss:'Daily loss limit',daily_target_step:'Auto increase amount',daily_target_steps:'Auto increase times'};
  const show=v=>v===true?'ON':v===false?'OFF':v==null||v===''?'—':String(v);
  const out=[];
  for(const k of controlKeys){if(!(k in cur))continue;const a=cur[k],b=next[k];if(typeof b==='boolean'?!!a!==b:Number(a)!==Number(b))out.push(`• ${names[k]||k}: ${show(a)} → ${show(b)}`);}
@@ -14,17 +14,17 @@ function controlChanges(cur,next){
  for(const s of ['BBMA','CONFLUENCE','ORB']){const a=ow[s]||{},b=nw[s]||{},as=a.enabled?`${twServerToLocal(a.start)}–${twServerToLocal(a.end)}`:'OFF',bs=b.enabled?`${twServerToLocal(b.start)}–${twServerToLocal(b.end)}`:'OFF';if(as!==bs)out.push(`• ${s} trade window (MT5 time): ${as} → ${bs}`);}
  return out;
 }
-const controlKeys=['max_positions','risk_enabled','risk_percent','partial_enabled','partial_percent','breakeven_enabled','breakeven_offset_points','trailing_enabled','trailing_start_r','trailing_distance_r','daily_target','daily_loss'];
+const controlKeys=['max_positions','risk_enabled','risk_percent','partial_enabled','partial_percent','breakeven_enabled','breakeven_offset_points','trailing_enabled','trailing_start_r','trailing_distance_r','daily_target','daily_loss','daily_target_step','daily_target_steps'];
 function renderControls(s){
  if(controlsDirty)return;
- const c={daily_target:0,daily_loss:0,...(s.meta.trade_controls||{max_positions:s.meta.demo_execution?.max_positions??6,risk_enabled:false,risk_percent:.5,partial_enabled:false,partial_percent:50,breakeven_enabled:false,breakeven_offset_points:0,trailing_enabled:false,trailing_start_r:1,trailing_distance_r:1})};   // daily_target: older saved controls have none (= off)
+ const c={daily_target:0,daily_loss:0,daily_target_step:0,daily_target_steps:0,...(s.meta.trade_controls||{max_positions:s.meta.demo_execution?.max_positions??6,risk_enabled:false,risk_percent:.5,partial_enabled:false,partial_percent:50,breakeven_enabled:false,breakeven_offset_points:0,trailing_enabled:false,trailing_start_r:1,trailing_distance_r:1})};   // daily_target: older saved controls have none (= off)
  for(const k of controlKeys){const v=k==='max_positions'?(c.max_positions??s.meta.demo_execution?.max_positions??6):c[k];if(typeof v==='boolean')$(k).checked=v;else $(k).value=v;}
  const lots=c.pair_lots||{},strategies=data?.meta?.strategies||{};
  const symbols=[...new Set([...Object.values(strategies).flatMap(x=>x.symbols||[]),...(data?.meta?.symbols||[]),...Object.keys(lots)])];
  $('pair-lots').innerHTML=symbols.map(sym=>`<label>${esc(sym)}<input data-pair-lot="${esc(sym)}" aria-label="${esc(sym)} default lot" type="number" min="0.00000001" max="100" step="any" placeholder="Use global settings" value="${lots[sym]??''}"></label>`).join('');
  renderTradeWindows(c);
  const g=s.meta.daily_target_state;   // today's bot P/L against the target (daily_target.py)
- if($('daily-target-status'))$('daily-target-status').textContent=g&&g.total!=null?(g.hit?`${g.reason==='loss'?'Loss limit':'Target'} reached today (${Number(g.hit_total).toFixed(2)} ${g.currency||''}): trading stopped until MT5 midnight.`:`Today so far: ${Number(g.total).toFixed(2)} ${g.currency||''} (closed ${Number(g.realised).toFixed(2)}, open ${Number(g.floating).toFixed(2)}).`):'';
+ if($('daily-target-status'))$('daily-target-status').textContent=g&&g.total!=null?(g.hit?`${g.reason==='loss'?'Loss limit':'Target'} reached today (${Number(g.hit_total).toFixed(2)} ${g.currency||''}): ${g.reason!=='loss'&&g.step>0&&(g.steps_done||0)<g.steps?'trades closing, then trading resumes for the next target.':'trading stopped until MT5 midnight.'}`:`Today so far: ${Number(g.total).toFixed(2)} ${g.currency||''} (closed ${Number(g.realised).toFixed(2)}, open ${Number(g.floating).toFixed(2)})${g.goal&&g.steps_done?`; target now ${Number(g.goal).toFixed(2)} after ${g.steps_done} of ${g.steps} increases`:''}.`):'';
 }
 const WINDOW_STRATEGIES=['BBMA','CONFLUENCE','ORB'];
 // Trade windows are STORED and ENFORCED in MT5 server (broker) time; the UI shows the

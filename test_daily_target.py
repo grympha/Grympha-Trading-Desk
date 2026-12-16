@@ -35,6 +35,16 @@ class Setting(unittest.TestCase):
                 validate({'daily_loss': bad})
 
 
+    def test_auto_increase_is_off_by_default_and_validated(self):
+        self.assertEqual((validate({})['daily_target_step'], validate({})['daily_target_steps']), (0, 0))
+        v = validate({'daily_target_step': 10, 'daily_target_steps': 5.0})
+        self.assertEqual((v['daily_target_step'], v['daily_target_steps']), (10.0, 5))
+        for bad in ({'daily_target_step': -1}, {'daily_target_step': True}, {'daily_target_steps': 2.5},
+                    {'daily_target_steps': 101}, {'daily_target_steps': -1}):
+            with self.assertRaises(ValueError):
+                validate(bad)
+
+
 class DayResult(unittest.TestCase):
     def test_closed_today_plus_open_bot_positions_only(self):
         m = demo_tests.FakeMT5()
@@ -206,6 +216,76 @@ class Executor(unittest.TestCase):
             ex.refresh()
             self.submit(ex, self.result(key='d'))
         self.assertEqual(self.latest()['status'], 'SKIPPED_DAILY_TARGET')
+
+    def set_steps(self, usd, times):
+        with self.store.connect() as db:
+            cur = json.loads(db.execute("SELECT value FROM meta WHERE key='trade_controls'").fetchone()['value'])
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('trade_controls',?)",
+                       (json.dumps({**cur, 'daily_target_step': usd, 'daily_target_steps': times}),))
+
+    def test_auto_increase_resumes_with_a_higher_target_then_stops_after_the_last_step(self):
+        self.set_target(100)
+        self.set_steps(10, 2)
+        ex = self.executor(MON_10)
+        self.mt5.deals = [deal(9, 150., MON_10)]
+        with self.run_at(MON_10):
+            ex.refresh()                                                 # 150 >= 100: stop and close
+        self.assertTrue(self.state()['hit'])
+        self.assertIn('next target 160', dt.describe(self.state()))
+        with self.run_at(MON_10 + 15):
+            ex.refresh()                                                 # nothing open any more: resume
+        s = self.state()
+        self.assertFalse(s['hit'])
+        self.assertEqual((s['goal'], s['steps_done']), (160.0, 1))
+        self.mt5.clock = MON_10 + 30                                     # fresh quote for the entry
+        with self.run_at(MON_10 + 30):
+            self.submit(ex, self.result(key='e'))
+        self.assertEqual(self.mt5.sent[-1]['action'], 1)                 # trading again
+        self.mt5.positions = []                                          # that trade closed: +12, 162 >= 160
+        self.mt5.deals = [deal(9, 150., MON_10), deal(10, 12., MON_10 + 40)]
+        with self.run_at(MON_10 + 45):
+            ex.refresh()
+        self.assertTrue(self.state()['hit'])
+        with self.run_at(MON_10 + 60):
+            ex.refresh()
+        self.assertEqual((self.state()['goal'], self.state()['steps_done']), (172.0, 2))
+        self.mt5.deals.append(deal(11, 15., MON_10 + 70))                # 177 >= 172: last step reached
+        with self.run_at(MON_10 + 75):
+            ex.refresh()
+        with self.run_at(MON_10 + 90):
+            ex.refresh()                                                 # no more increases: stopped for the day
+        s = self.state()
+        self.assertTrue(s['hit'])
+        self.assertEqual(s['steps_done'], 2)
+        self.assertIn('until MT5 server midnight', dt.describe(s))
+
+    def test_auto_increase_waits_until_the_trades_are_closed(self):
+        self.set_target(100)
+        self.set_steps(10, 5)
+        ex = self.open_position(MON_10)                                  # stays open in the fake broker
+        self.mt5.deals.append(deal(9, 120., MON_10))
+        with self.run_at(MON_10):
+            ex.refresh()
+        self.mt5.positions = [N(ticket=702, identifier=702, symbol='AUDUSD', magic=MAGIC, comment='x', profit=1.,
+                                swap=0., price_open=1.1, price_current=1.1, volume=.01, sl=1.09, tp=1.2)]
+        with self.run_at(MON_10 + 15):
+            ex.refresh()
+        self.assertTrue(self.state()['hit'])                            # a bot trade still open: no resume yet
+        self.mt5.positions = []
+        with self.run_at(MON_10 + 30):
+            ex.refresh()
+        self.assertFalse(self.state()['hit'])
+
+    def test_loss_limit_never_resumes(self):
+        self.set_loss(50)
+        self.set_steps(10, 5)
+        ex = self.executor(MON_10)
+        self.mt5.deals = [deal(9, -60., MON_10)]
+        with self.run_at(MON_10):
+            ex.refresh()
+        with self.run_at(MON_10 + 15):
+            ex.refresh()
+        self.assertTrue(self.state()['hit'])
 
     def test_raising_the_target_rearms(self):
         self.set_target(100)
