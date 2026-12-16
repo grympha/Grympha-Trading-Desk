@@ -276,6 +276,31 @@ class Executor(unittest.TestCase):
             ex.refresh()
         self.assertFalse(self.state()['hit'])
 
+    def test_after_the_target_the_loss_limit_moves_to_breakeven(self):
+        self.set_target(150)
+        self.set_loss(250)
+        self.set_steps(10, 5)
+        ex = self.executor(MON_10)
+        self.mt5.deals = [deal(9, 150., MON_10)]
+        with self.run_at(MON_10):
+            ex.refresh()                                                 # 150: target, close
+        with self.run_at(MON_10 + 15):
+            ex.refresh()                                                 # resumed, next target 160
+        self.assertFalse(self.state()['hit'])
+        self.mt5.deals = [deal(9, 150., MON_10), deal(10, -100., MON_10 + 20)]   # 50: still in profit
+        with self.run_at(MON_10 + 30):
+            ex.refresh()
+        self.assertFalse(self.state()['hit'])
+        self.mt5.deals.append(deal(11, -50., MON_10 + 40))               # back to 0: breakeven, stop (not -250)
+        with self.run_at(MON_10 + 45):
+            ex.refresh()
+        with self.run_at(MON_10 + 60):
+            ex.refresh()
+        s = self.state()
+        self.assertTrue(s['hit'])
+        self.assertEqual(s['reason'], 'loss')
+        self.assertIn('breakeven', dt.describe(s))
+
     def test_loss_limit_never_resumes(self):
         self.set_loss(50)
         self.set_steps(10, 5)

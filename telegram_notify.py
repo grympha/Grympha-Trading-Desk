@@ -243,7 +243,9 @@ class Notifier:
         goal_sig = f"{goal.get('day')}#{goal.get('steps_done', 0)}" if goal.get('hit') else ''   # each auto-increase hit
         if goal_sig and goal_sig != self.seen.get('daily_target'):
             from daily_target import resumes
-            head = (f"🛑 Daily loss limit reached: {goal.get('hit_total', 0):.2f} (limit -{goal.get('loss', 0):g} {goal.get('currency') or ''})"
+            head = (f"🛑 Back to breakeven after the daily target: {goal.get('hit_total', 0):.2f} {goal.get('currency') or ''}"
+                    if goal.get('reason') == 'loss' and int(goal.get('steps_done') or 0) > 0 else
+                    f"🛑 Daily loss limit reached: {goal.get('hit_total', 0):.2f} (limit -{goal.get('loss', 0):g} {goal.get('currency') or ''})"
                     if goal.get('reason') == 'loss' else
                     f"🏁 Daily target reached: {goal.get('hit_total', 0):.2f} of {goal.get('goal', goal.get('target', 0)):g} {goal.get('currency') or ''}")
             tail = (f"\nAll bot trades are being closed; trading then resumes with the next target "

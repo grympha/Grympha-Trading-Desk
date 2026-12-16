@@ -12,7 +12,8 @@ unaffected. The hit is remembered for the day (the closes must not re-open tradi
 re-arms it. Checked once per bot cycle, so the final total can land a little above or below the target.
 Auto increase (`daily_target_step` > 0, `daily_target_steps` times): after a target close, once no bot trade
 is open, trading resumes with the target raised to the day's total + step; after the last increase the next
-hit stops the day. A loss-limit hit always stops the day.
+hit stops the day. Once the bot has resumed after a target, the loss line moves up to breakeven (day result 0).
+A loss-limit hit always stops the day.
 """
 from __future__ import annotations
 
@@ -121,7 +122,9 @@ def evaluate(ex):
         settled = now_server - day_window(now_server)[0] >= ROLLOVER_SECONDS   # midnight spreads: no close yet
         total = realised + floating
         goal = float(state['goal'])
-        reason = 'target' if target > 0 and total >= goal else 'loss' if loss > 0 and total <= -loss else None
+        # after a target (auto increase resumed) the loss line moves up to breakeven: a target day never ends in a loss
+        floor = 0.0 if state['steps_done'] > 0 else -loss if loss > 0 else None
+        reason = 'target' if target > 0 and total >= goal else 'loss' if floor is not None and total <= floor else None
         if settled and not state['hit'] and reason:
             state.update(hit=True, reason=reason, hit_epoch=time.time(), hit_total=total)
         elif resumes(state) and not open_bot_trades(ex, skip):
@@ -138,6 +141,9 @@ def evaluate(ex):
 
 def describe(state):
     cur = state.get('currency') or ''
+    if state.get('reason') == 'loss' and int(state.get('steps_done') or 0) > 0:
+        return (f"Day fell back to breakeven after reaching the target ({state.get('hit_total', 0):.2f} {cur}): "
+                f"bot trades closed and no new entries until MT5 server midnight.").replace('  ', ' ')
     if state.get('reason') == 'loss':
         return (f"Daily loss limit reached ({state.get('hit_total', 0):.2f}, limit -{state.get('loss', 0):g} {cur}): "
                 f"bot trades closed and no new entries until MT5 server midnight.").replace('  ', ' ')
