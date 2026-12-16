@@ -3,7 +3,7 @@ import datetime
 import math
 import re
 from decimal import Decimal, ROUND_FLOOR
-DEFAULTS=dict(pair_lots={},risk_enabled=True,risk_percent=.5,partial_enabled=False,partial_percent=50.,breakeven_enabled=False,breakeven_offset_points=0.,trailing_enabled=False,trailing_start_r=1.,trailing_distance_r=1.,max_positions=6,trade_windows={},daily_target=0.,daily_loss=0.,daily_target_step=0.,daily_target_steps=0)
+DEFAULTS=dict(pair_lots={},risk_enabled=True,risk_percent=.5,partial_enabled=False,partial_percent=50.,breakeven_enabled=False,breakeven_offset_points=0.,trailing_enabled=False,trailing_start_r=1.,trailing_distance_r=1.,max_positions=6,trade_windows={},daily_target=0.,daily_loss=0.,daily_target_step=0.,daily_target_steps=0,daily_target_breakeven=True)
 
 # Per-strategy trade-time windows are expressed in MT5 server time (the broker wall clock),
 # to match how the dashboard report shows timestamps. A window only gates NEW entries.
@@ -64,7 +64,7 @@ def validate(values):
     if not isinstance(values,dict) or set(values)-set(DEFAULTS):raise ValueError('Unknown trade control')
     d={**DEFAULTS,**values}
     d['trade_windows']=validate_windows(d.get('trade_windows') or {})
-    for k in ('risk_enabled','partial_enabled','breakeven_enabled','trailing_enabled'):
+    for k in ('risk_enabled','partial_enabled','breakeven_enabled','trailing_enabled','daily_target_breakeven'):
         if not isinstance(d[k],bool):raise ValueError(k+' must be boolean')
     for k,lo,hi in [('risk_percent',.01,2),('partial_percent',1,99),('breakeven_offset_points',0,1000),('trailing_start_r',.1,10),('trailing_distance_r',.1,10)]:
         v=d[k]

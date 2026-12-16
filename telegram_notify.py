@@ -244,7 +244,7 @@ class Notifier:
         if goal_sig and goal_sig != self.seen.get('daily_target'):
             from daily_target import resumes
             head = (f"🛑 Back to breakeven after the daily target: {goal.get('hit_total', 0):.2f} {goal.get('currency') or ''}"
-                    if goal.get('reason') == 'loss' and int(goal.get('steps_done') or 0) > 0 else
+                    if goal.get('reason') == 'loss' and int(goal.get('steps_done') or 0) > 0 and goal.get('breakeven', True) else
                     f"🛑 Daily loss limit reached: {goal.get('hit_total', 0):.2f} (limit -{goal.get('loss', 0):g} {goal.get('currency') or ''})"
                     if goal.get('reason') == 'loss' else
                     f"🏁 Daily target reached: {goal.get('hit_total', 0):.2f} of {goal.get('goal', goal.get('target', 0)):g} {goal.get('currency') or ''}")

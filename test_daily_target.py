@@ -35,6 +35,12 @@ class Setting(unittest.TestCase):
                 validate({'daily_loss': bad})
 
 
+    def test_breakeven_lock_is_on_by_default_and_validated(self):
+        self.assertIs(validate({})['daily_target_breakeven'], True)
+        self.assertIs(validate({'daily_target_breakeven': False})['daily_target_breakeven'], False)
+        with self.assertRaises(ValueError):
+            validate({'daily_target_breakeven': 1})
+
     def test_auto_increase_is_off_by_default_and_validated(self):
         self.assertEqual((validate({})['daily_target_step'], validate({})['daily_target_steps']), (0, 0))
         v = validate({'daily_target_step': 10, 'daily_target_steps': 5.0})
@@ -300,6 +306,29 @@ class Executor(unittest.TestCase):
         self.assertTrue(s['hit'])
         self.assertEqual(s['reason'], 'loss')
         self.assertIn('breakeven', dt.describe(s))
+
+    def test_breakeven_lock_can_be_turned_off(self):
+        self.set_target(150)
+        self.set_loss(250)
+        self.set_steps(10, 5)
+        with self.store.connect() as db:
+            cur = json.loads(db.execute("SELECT value FROM meta WHERE key='trade_controls'").fetchone()['value'])
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('trade_controls',?)",
+                       (json.dumps({**cur, 'daily_target_breakeven': False}),))
+        ex = self.executor(MON_10)
+        self.mt5.deals = [deal(9, 150., MON_10)]
+        with self.run_at(MON_10):
+            ex.refresh()
+        with self.run_at(MON_10 + 15):
+            ex.refresh()                                                 # resumed
+        self.mt5.deals.append(deal(10, -160., MON_10 + 20))              # -10: below breakeven, above -250
+        with self.run_at(MON_10 + 30):
+            ex.refresh()
+        self.assertFalse(self.state()['hit'])
+        self.mt5.deals.append(deal(11, -240., MON_10 + 40))              # -250: the normal loss limit
+        with self.run_at(MON_10 + 45):
+            ex.refresh()
+        self.assertTrue(self.state()['hit'])
 
     def test_loss_limit_never_resumes(self):
         self.set_loss(50)

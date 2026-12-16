@@ -12,7 +12,8 @@ unaffected. The hit is remembered for the day (the closes must not re-open tradi
 re-arms it. Checked once per bot cycle, so the final total can land a little above or below the target.
 Auto increase (`daily_target_step` > 0, `daily_target_steps` times): after a target close, once no bot trade
 is open, trading resumes with the target raised to the day's total + step; after the last increase the next
-hit stops the day. Once the bot has resumed after a target, the loss line moves up to breakeven (day result 0).
+hit stops the day. Once the bot has resumed after a target, the loss line moves up to breakeven (day result 0)
+unless `daily_target_breakeven` is off.
 A loss-limit hit always stops the day.
 """
 from __future__ import annotations
@@ -106,6 +107,7 @@ def evaluate(ex):
     c = controls(ex.store, ex.cfg)
     target, loss = float(c.get('daily_target') or 0), float(c.get('daily_loss') or 0)
     step, steps = float(c.get('daily_target_step') or 0), int(c.get('daily_target_steps') or 0)
+    be_lock = c.get('daily_target_breakeven', True) is not False
     now_server = ex.server_epoch((ex.cfg.get('symbols') or ['XAUUSD'])[0])
     day = datetime.fromtimestamp(day_window(now_server)[0], timezone.utc).date().isoformat()
     old = load_state(ex.store)
@@ -123,7 +125,8 @@ def evaluate(ex):
         total = realised + floating
         goal = float(state['goal'])
         # after a target (auto increase resumed) the loss line moves up to breakeven: a target day never ends in a loss
-        floor = 0.0 if state['steps_done'] > 0 else -loss if loss > 0 else None
+        floor = 0.0 if be_lock and state['steps_done'] > 0 else -loss if loss > 0 else None
+        state['breakeven'] = be_lock
         reason = 'target' if target > 0 and total >= goal else 'loss' if floor is not None and total <= floor else None
         if settled and not state['hit'] and reason:
             state.update(hit=True, reason=reason, hit_epoch=time.time(), hit_total=total)
@@ -141,7 +144,7 @@ def evaluate(ex):
 
 def describe(state):
     cur = state.get('currency') or ''
-    if state.get('reason') == 'loss' and int(state.get('steps_done') or 0) > 0:
+    if state.get('reason') == 'loss' and int(state.get('steps_done') or 0) > 0 and state.get('breakeven', True):
         return (f"Day fell back to breakeven after reaching the target ({state.get('hit_total', 0):.2f} {cur}): "
                 f"bot trades closed and no new entries until MT5 server midnight.").replace('  ', ' ')
     if state.get('reason') == 'loss':
