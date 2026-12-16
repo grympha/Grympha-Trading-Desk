@@ -589,3 +589,10 @@ small.why,.why{color:var(--amber)}
 .users-form-grid h3:first-child{margin-top:0}
 @media(max-width:1250px){.user-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.ur-results{grid-column:1/3;grid-row:2}.ur-actions{grid-row:1/3;grid-column:3}}
 @media(max-width:800px){.users-form-grid{grid-template-columns:1fr}.user-row{grid-template-columns:1fr;gap:12px}.ur-results{grid-column:auto;grid-row:auto;grid-template-columns:1fr 1fr}.ur-actions{grid-row:auto;grid-column:auto;flex-direction:row}}
+
+/* v1.74 trading on/off and Close all (Overview, Users tab) */
+.trade-switch{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 14px}
+.ts-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.trade-switch.is-off{border-color:var(--red)}
+.ts-close,.ur-close{color:var(--red);border-color:var(--red)}
+.ur-trading{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px}

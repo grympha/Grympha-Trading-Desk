@@ -109,6 +109,28 @@ def build_server(store, port=8765, remote=(), access=None):
                             if db.execute('SELECT count(*) FROM strategy_versions').fetchone()[0]>=30:raise ValueError('Version limit reached')
                             key=add_version(db,values['name'],values['policy'])
                     return self.send(json.dumps({'ok':True,'id':key,'research_only':True}).encode(),'application/json')
+                if self.path in ('/api/trading-switch','/api/close-all'):   # this account (Overview)
+                    import trading_switch
+                    body=json.loads(self.rfile.read(size))
+                    if not isinstance(body,dict):raise ValueError('Invalid request')
+                    if self.path=='/api/close-all':out=trading_switch.request_close(store)
+                    else:
+                        if not isinstance(body.get('off'),bool):raise ValueError('Expected off: true/false')
+                        try:out=trading_switch.set_off(store,body['off'])
+                        except PermissionError as exc:return self.send(str(exc).encode(),'text/plain',403)
+                    return self.send(json.dumps({'ok':True,'state':out}).encode(),'application/json')
+                if self.path=='/api/user-trading':   # Admin: a User's trading on/off or Close all, through their licence
+                    import licence,licence_follow,trading_switch
+                    body=json.loads(self.rfile.read(size))
+                    if not isinstance(body,dict) or str(body.get('acct')) not in licence.issued():raise ValueError('Unknown user')
+                    if 'off' in body and not isinstance(body['off'],bool):raise ValueError('Expected off: true/false')
+                    entry=trading_switch.set_user(store,body['acct'],off=body.get('off'),close_all=body.get('close_all') is True)
+                    try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
+                    except Exception:cfg={}
+                    done=licence_follow.refresh(licence_follow.desired(store,cfg),only=body['acct'])
+                    x=licence.issued().get(str(body['acct']),{})
+                    return self.send(json.dumps({'ok':True,'entry':entry,'published':bool(done) and bool(x.get('published')),
+                                                 'message':x.get('publish_message') if done else 'Licence not re-saved (expired?)'}).encode(),'application/json')
                 if self.path=='/api/users-issue':
                     import licence,agent_management
                     body=json.loads(self.rfile.read(size))
@@ -120,7 +142,7 @@ def build_server(store, port=8765, remote=(), access=None):
                         try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
                         except Exception:cfg={}
                         want=licence_follow.desired(store,cfg);agents,rules=want['agents'],want['agent_rules'];body['strategies']=want['strategies']
-                    import licence_apply
+                    import licence_apply,trading_switch
                     try:cfg=json.loads((ROOT/'config.json').read_text(encoding='utf-8-sig'))
                     except Exception:cfg={}
                     # create = new user (new password, new file to hand over) · save = same password and end date ·
@@ -138,7 +160,8 @@ def build_server(store, port=8765, remote=(), access=None):
                         elif mode=='renew':expires=min(max(time.time(),old['expires'])+days*86400,time.time()+366*86400)
                         lic=licence.issue(body.get('acct'),body.get('name'),body.get('password') if mode in ('create','reset') else None,
                                           tabs=body.get('tabs'),agents=agents,agent_rules=rules,days=days,expires=expires,keep=mode!='create',
-                                          strategies=body.get('strategies') or [],desk=dict(licence_apply.snapshot(store,cfg),follow_admin=body.get('follow_admin',True) is not False))
+                                          strategies=body.get('strategies') or [],desk=dict(licence_apply.snapshot(store,cfg),follow_admin=body.get('follow_admin',True) is not False,
+                                                                             **trading_switch.desk_fields(trading_switch.users(store).get(str(body.get('acct'))))))
                     except licence.LicenceError as exc:return self.send(str(exc).encode(),'text/plain',400)
                     import licence_sync
                     pub=licence_sync.publish(ROOT,lic)
@@ -335,7 +358,8 @@ def build_server(store, port=8765, remote=(), access=None):
                 orb_trades=licence_apply.snapshot(store,cfg)['strategy_settings']['orb'].get('trade')
                 body=dict(issued=licence.issued(),tabs=licence.TAB_NAMES,default_tabs=list(licence.DEFAULT_TABS),agents=agents,default_days=licence.DEFAULT_DAYS,
                           strategies=licence_apply.summary(store,cfg),orb_trades=bool(orb_trades),
-                          reports=licence._read_json(licence.ROOT/'admin'/'reports.json',{}) or {},report_on=bool(licence.report_target()))
+                          reports=licence._read_json(licence.ROOT/'admin'/'reports.json',{}) or {},report_on=bool(licence.report_target()),
+                          controls=__import__('trading_switch').users(store))
                 return self.send(json.dumps(body,allow_nan=False).encode(),'application/json')
             if path=='/api/users-licence':
                 import licence

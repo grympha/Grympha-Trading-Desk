@@ -24,7 +24,7 @@ READ_EVERY = 120                                         # every 2 minutes
 DAY = 86400
 
 
-def build(mt5, server_now, cfg=None, agents_on=0, now=None) -> dict:
+def build(mt5, server_now, cfg=None, agents_on=0, now=None, control=None) -> dict:
     """Balance, equity, today's and the last 7 days' closed P/L and trade counts, open positions."""
     a, positions = mt5.account_info(), mt5.positions_get()
     start = int(server_now) // DAY * DAY                      # today on the MT5 server clock
@@ -50,7 +50,8 @@ def build(mt5, server_now, cfg=None, agents_on=0, now=None) -> dict:
                 today=round(out['today'], 2), week=round(out['week'], 2), trades_today=out['trades_today'],
                 trades_week=out['trades_week'], open_positions=len(positions),
                 floating=round(sum(float(p.profit) + float(getattr(p, 'swap', 0) or 0) for p in positions), 2),
-                agents_on=int(agents_on), sent=int(time.time() if now is None else now))
+                agents_on=int(agents_on), sent=int(time.time() if now is None else now),
+                control=control or {})   # trading_switch.report: trading off / last Close all
 
 
 def _http(method, url, token, body=None):

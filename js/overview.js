@@ -22,7 +22,7 @@ function render(){
  if(page==='monitor'){renderPlatform();renderBackup(s);}
  if(page==='lab')renderLab();
  if(page==='trades')renderDaily();
- renderComparison(s);renderStatusBar(s);renderDuplicate(s);
+ renderComparison(s);renderStatusBar(s);renderDuplicate(s);renderTradeSwitch(s);
  $('idea-label').textContent='ACTIVE MT5 TRADES';
  $('idea-note').textContent='Broker positions and pending orders';
  const vt=VIEW_TEXT[view]||VIEW_TEXT.BBMA;
@@ -272,6 +272,34 @@ $('duplicate-ack').onclick=async()=>{
   if(!r.ok)throw Error(r.status===404?'Restart the bot to enable this (v1.25 backend).':'HTTP '+r.status);
   $('duplicate-msg').textContent='Acknowledged. New entries resume.';await refresh();}
  catch(err){$('duplicate-msg').textContent='Not saved: '+err.message;}
+};
+
+// ---- v1.74 trading on/off and Close all (trading_switch.py) ----
+let tsOff=false;
+function renderTradeSwitch(s){
+ const t=s.meta.trading_switch||{},c=s.meta.close_all||{},off=!!(t.off||t.admin_off);tsOff=off;
+ $('trade-switch').classList.toggle('is-off',off);
+ $('ts-chip').className='chip '+(off?'bad':'good');$('ts-chip').textContent=off?'OFF':'ON';
+ $('ts-note').textContent=t.admin_off?'Admin switched trading off for this account. Open trades keep their SL/TP.':off?'No new entries. Open trades keep their SL/TP and management.':'Bot strategies and live agents may open trades.';
+ $('ts-toggle').textContent=off?'Switch trading on':'Switch trading off';$('ts-toggle').disabled=!!t.admin_off;
+ if(c.id&&!c.done)$('ts-msg').textContent=`Closing${c.left?' · '+c.left+' trade(s) left':''}…`;
+ else if(c.done&&now()-c.done<600)$('ts-msg').textContent=c.note||`Close all done ${new Date(c.done*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}${c.by==='admin'?' (sent by Admin)':''}.`;
+}
+async function tsPost(path,body,okText){
+ if(demo){$('ts-msg').textContent='Sample view: nothing sent.';return;}
+ try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Request':'controls'},body:JSON.stringify(body)});
+  if(!r.ok)throw Error(r.status===404?'Restart the bot to enable this.':await r.text()||'HTTP '+r.status);
+  $('ts-msg').textContent=okText;await refresh();}
+ catch(err){$('ts-msg').textContent='Not sent: '+err.message;}
+}
+$('ts-toggle').onclick=()=>{
+ const off=!tsOff;
+ if(!confirm(off?'Switch trading OFF?\n\nNo new entries from any bot strategy or live agent, and pending entries are cancelled. Open trades stay open with their SL/TP. It stays off until you switch it on.':'Switch trading back ON?'))return;
+ tsPost('api/trading-switch',{off},off?'Trading switched off.':'Trading switched on.');
+};
+$('ts-close').onclick=()=>{
+ if(!confirm('Close ALL bot trades now at market price?\n\nEvery open bot trade is closed (losing ones at their loss) and pending entries are cancelled. Manual trades and B6 Guide trades are not touched. Trading stays on unless you switch it off.'))return;
+ tsPost('api/close-all',{},'Close all sent: the bot closes them within about 5 seconds.');
 };
 
 // ---- v1.26 ORB agent ----

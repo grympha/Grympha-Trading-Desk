@@ -459,6 +459,7 @@ def _run(args):
                 synced=agent_execution.sync_licence(store,access['agents'],access.get('agent_rules') or {})
                 import licence_apply                       # BBMA / Confluence / ORB follow Admin's settings
                 desk=licence_apply.apply(store,cfg,access.get('strategies') or [],access.get('desk') or {})
+                import trading_switch;trading_switch.apply_licence(store,access.get('desk'))   # Admin's trading off / Close all
                 print('Licence strategies: '+(', '.join(f"{s} {len(p)} pairs" for s,p in desk['pairs_on'].items() if s in desk['strategies']) or 'none (agents only)'),flush=True)
                 if live_engine:live_engine._sync()
                 print(f"Licence: {access['name']} · account {access['acct']} · live agents {len(synced['on'])}"
@@ -642,6 +643,7 @@ def _run(args):
                             import agent_execution,licence_apply
                             synced=agent_execution.sync_licence(store,now_access['agents'],now_access.get('agent_rules') or {})
                             licence_apply.apply(store,cfg,now_access.get('strategies') or [],now_access.get('desk') or {})
+                            import trading_switch;trading_switch.apply_licence(store,now_access.get('desk'))
                             if live_engine:live_engine._sync()
                             access=now_access
                             print(f"Licence updated by Admin: live agents {len(synced['on'])} · strategies "
@@ -657,7 +659,8 @@ def _run(args):
                             import agent_execution
                             sym=(cfg.get('symbols') or ['XAUUSD'])[0]
                             server_now=executor.server_epoch(sym) if executor else int(time.time()+float(cfg.get('tick_timestamp_offset_hours',0))*3600)
-                            rep=user_report.build(mt5,server_now,cfg,agents_on=len(agent_execution.load(store)))
+                            import trading_switch
+                            rep=user_report.build(mt5,server_now,cfg,agents_on=len(agent_execution.load(store)),control=trading_switch.report(store))
                             threading.Thread(target=user_report.upload,args=(access['report'],access.get('sync'),rep),daemon=True).start()   # network off the trading loop
                         if access['role']=='admin' and time.time()-report_read>user_report.READ_EVERY:
                             report_read=time.time()
@@ -672,7 +675,14 @@ def _run(args):
             if store:
                 try:store.beat()   # alive even when no scanner recorded this cycle (all pairs off)
                 except Exception as exc:logging.warning('Heartbeat not written: %s', exc)
-            time.sleep(cfg['poll_seconds'])
+            wake=time.time()+cfg['poll_seconds'];fast=0
+            while time.time()<wake:   # Close all (Overview / Admin) is sent within ~5 s, not at the next cycle
+                time.sleep(1)
+                if executor and store and time.time()-fast>=3:
+                    try:
+                        import trading_switch
+                        if trading_switch.pending(store):fast=time.time();executor.refresh()
+                    except Exception as exc:logging.warning('Close all check failed: %s', exc)
     finally:
         if 'journal' in locals():
             error_type=sys.exc_info()[0]

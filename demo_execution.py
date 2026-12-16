@@ -341,6 +341,10 @@ class DemoExecutor:
             from daily_target import describe as target_note
             self.reserve(signal,'SKIPPED_DAILY_TARGET',dict(base,note=target_note(self.daily_target)))
             return
+        import trading_switch
+        if trading_switch.is_off(self.store):
+            self.reserve(signal,'SKIPPED_TRADING_OFF',dict(base,note='Trading is switched off (Overview): no new entries until it is switched back on.'))
+            return
         if getattr(self,'duplicate_block',False):
             self.reserve(signal,'BLOCKED',dict(base,note='Paused: another bot copy is trading this account (System Health). Acknowledge there to resume.'))
             return
@@ -445,6 +449,9 @@ class DemoExecutor:
         from daily_target import evaluate, describe as target_note, closes as target_closes
         self.daily_target=evaluate(self)   # daily profit target: when hit, close all bot trades for the day
         target_hit=self.daily_target.get('hit')
+        import trading_switch
+        close_req=trading_switch.pending(self.store);close_left=0   # Close all (Overview / Admin): one-shot
+        trading_off=trading_switch.is_off(self.store)
         from pair_controls import disabled_pairs, enabled
         disabled = disabled_pairs(self.store)
         snap=self.store.snapshot();a=m.account_info()
@@ -501,6 +508,16 @@ class DemoExecutor:
                             continue                    # no early-exit / management on a position being closed
                     except Exception as exc:
                         p['weekend_close_note']='Weekend close could not be checked: '+str(exc)[:120]
+                if trading_switch.covers(close_req,row,p):
+                    close_left+=1
+                    try:
+                        info,tick=self.quote(row['symbol'])
+                        close_position(self,row,p,pos,tick,info,state_key='close_all_'+close_req['id'],label='close all',
+                                       operation='CLOSE_ALL',note='Close all: every bot trade closed at market on request.')
+                        self.save(row['key'],'OPEN_PARTIAL' if p.get('partial') else 'OPEN',p)
+                        continue                    # no mirror / management on a position being closed
+                    except Exception as exc:
+                        p['close_all_note']='Close all could not be sent: '+str(exc)[:120]
                 if target_hit and p['quote_fresh'] and target_closes(p):
                     try:
                         info,tick=self.quote(row['symbol'])
@@ -549,6 +566,8 @@ class DemoExecutor:
                     reason = 'Weekend rule: pending entry cancelled from Friday 20:00 MT5 time (no weekend holding).'
                 elif target_hit:
                     reason = 'Daily target reached: pending entry cancelled until MT5 server midnight.'
+                elif trading_off or trading_switch.covers(close_req,row,p):
+                    reason = 'Trading switched off or Close all: pending entry cancelled.'
                 elif expired or invalid:
                     reason = 'Own pending order expired, news blocked, or strategy invalidated before fill.'
                 else:
@@ -585,4 +604,5 @@ class DemoExecutor:
                 else:self.save(row['key'],'REVIEW_UNKNOWN',dict(p,decision='REVIEW_DATA',note='No matching broker position/order yet; no resend.'))
             elif row['status'] in ('PRECHECK','SENDING','UNCERTAIN','CANCEL_UNCERTAIN','REVIEW_UNKNOWN'):
                 self.save(row['key'],'UNCERTAIN',dict(p,decision='REVIEW_DATA',note='Ambiguous demo request; reconcile manually in MT5. No resend.'))
+        if close_req:trading_switch.progress(self.store,close_req,close_left)   # none left: Close all done
         self.publish_meta('ENABLED')

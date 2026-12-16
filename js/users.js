@@ -51,6 +51,19 @@ function usersResult(r,on){
   +`<div class="ur-pl"><span class="ur-label">Open</span><b class="${r.floating>0?'up':r.floating<0?'dn':''}">${r.open_positions?usersMoney(r.floating,true):'0'}</b><span class="ur-sub">${r.open_positions} position${r.open_positions===1?'':'s'}, ${r.agents_on} agents live</span></div>`
   +`<span class="ur-age ${mins>30?'late':''}">Report ${ago}</span></div>`;
 }
+function usersTrading(acct,c,r){   // v1.74: Admin's switch and Close all for this User (trading_switch.py)
+ const off=!!c.off,rc=r&&r.control||null,want=c.close_all;
+ let got='';
+ if(rc){
+  if(!!rc.admin_off!==off)got=`<span class="chip warn">waiting for their bot</span>`;
+  if(want){const mine=rc.close_id===want.id;
+   got+=mine&&rc.close_done?` <span class="chip good">closed${rc.close_left?' · '+rc.close_left+' left':''}</span>`
+    :mine?` <span class="chip warn">closing</span>`:(Date.now()/1000-want.at<3600?` <span class="chip warn">Close all waiting for their bot</span>`:'');}
+ }else if(off||want)got=`<span class="small muted">No report from their bot yet</span>`;
+ return `<div class="ur-trading"><span>Trading</span><span class="chip ${off?'bad':'good'}">${off?'OFF':'ON'}</span>${got}
+  <button type="button" class="button small" data-user-off="${esc(acct)}" data-off="${off?'0':'1'}">${off?'Switch on':'Switch off'}</button>
+  <button type="button" class="button small ur-close" data-user-close="${esc(acct)}">Close all</button></div>`;
+}
 function renderUsers(){
  const u=usersData;if(!u)return;
  if(!usersFormDirty&&!usersEditing){renderUsersForm();if(!$('user-password').value)$('user-password').value=usersTempPassword();}
@@ -67,6 +80,7 @@ function renderUsers(){
    <span>Ends ${new Date(x.expires*1000).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span></span>
    <span>${usersOnline(x)}</span></div>
    ${usersResult(u.reports&&u.reports[acct],u.report_on)}
+   ${usersTrading(acct,(u.controls||{})[acct]||{},u.reports&&u.reports[acct])}
    <div class="ur-actions"><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button><a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></div></article>`;}).join('')
   :'<p class="user-empty small">No users yet. Fill in the form below to create the first licence.</p>';
 }
@@ -76,7 +90,25 @@ $('user-new-password').onclick=()=>{$('user-password').value=usersTempPassword()
 $('user-edit-cancel').onclick=()=>setUsersEditing(null);
 $('user-new').onclick=()=>{setUsersEditing(null);$('users-form').scrollIntoView({block:'start'});$('user-acct').focus({preventScroll:true});};
 for(const b of document.querySelectorAll('[data-user-mode]'))b.addEventListener('click',()=>{usersMode=b.dataset.userMode;});
+async function usersTradingPost(body,what){
+ if(demo){$('users-message').textContent='Sample view: nothing sent.';return;}
+ if(!confirm(what))return;
+ $('users-message').textContent='Saving and publishing to GitHub…';
+ try{const r=await fetch('api/user-trading',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Request':'controls'},body:JSON.stringify(body)});
+  if(!r.ok)throw Error(await r.text()||'HTTP '+r.status);
+  const out=await r.json();
+  $('users-message').textContent=out.published?'Published: their bot applies it within about 3 minutes (when their PC and bot are running).':'Not published to GitHub: '+(out.message||'unknown error');
+  await refreshUsers();}
+ catch(err){$('users-message').textContent='Not sent: '+err.message;}
+}
 $('users-list').addEventListener('click',e=>{
+ const t=e.target.closest('[data-user-off],[data-user-close]');
+ if(t&&usersData){
+  const acct=t.dataset.userOff||t.dataset.userClose,name=(usersData.issued[acct]||{}).name||acct;
+  if(t.dataset.userClose)usersTradingPost({acct,close_all:true},`Close ALL bot trades on ${name}'s account (${acct}) at market price?\n\nIt reaches their bot within about 3 minutes. Manual and B6 Guide trades are not touched.`);
+  else{const off=t.dataset.off==='1';usersTradingPost({acct,off},off?`Switch trading OFF for ${name} (${acct})?\n\nNo new entries on their account until you switch it on; they cannot switch it on themselves. Open trades keep their SL/TP.`:`Switch trading back ON for ${name} (${acct})?`);}
+  return;
+ }
  const b=e.target.closest('[data-user-edit]');if(!b||!usersData)return;
  const acct=b.dataset.userEdit,x=usersData.issued[acct];if(!x)return;
  renderUsersForm();setUsersEditing(acct);usersFormDirty=true;

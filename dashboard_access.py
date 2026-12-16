@@ -14,7 +14,8 @@ from __future__ import annotations
 
 USER_POSTS = frozenset({'/api/controls', '/api/strategy-lots', '/api/portfolio-controls', '/api/telegram-prefs',
                         '/api/telegram-test', '/api/duplicate-ack', '/api/backup-now',
-                        '/api/strategy-settings', '/api/pair-controls', '/api/record-gate'})   # merged: only the User's own choices
+                        '/api/strategy-settings', '/api/pair-controls', '/api/record-gate',
+                        '/api/trading-switch', '/api/close-all'})   # merged: only the User's own choices
 CHOICES_KEY = 'licence_user_choices'   # meta: what the User chose; kept when the licence is applied again
 USER_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'daily_target', 'daily_loss', 'daily_target_step', 'daily_target_steps', 'daily_target_breakeven', 'max_positions', 'trade_windows')
 LOT_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'daily_target', 'daily_loss', 'daily_target_step', 'daily_target_steps', 'daily_target_breakeven')   # all a User keeps when following Admin (their own account size)
