@@ -1549,6 +1549,12 @@ def _build_agent(strategy_id, config):
             return LondonOrb(config)
         except Exception:
             return None
+    if strategy_id == 'ASIA_BREAK':
+        try:
+            from live_test_asia_break import AsiaBreak
+            return AsiaBreak(config)
+        except Exception:
+            return None
     if strategy_id == 'TREND_PULLBACK_M5':
         try:
             from live_test_trend_pullback import TrendPullbackM5
@@ -1901,6 +1907,9 @@ def ensure_default_agents(engine, cfg=None):
     # London ORB 08:00 + retest (user spec, 14 Dec 2026), XAUUSD-only, no time exit: one BUY, one SELL agent.
     for side in ('BUY', 'SELL'):
         _reg(build_agent('LONDON_ORB', {'side': side, 'time_exit_minutes': None}), 'XAUUSD')
+    # London Asia-range break (16 Dec 2026, from the channel simulator's SCALP_LDN_ASIA_BREAK v1; 1-year tick
+    # test +15.3R/136), XAUUSD-only paper agent.
+    _reg(build_agent('ASIA_BREAK', cfg.get('asia_break') or {}), 'XAUUSD')
     # OB Breakout H4/M30 limit (user spec v2, 4 Dec 2026, no leg-base fallback), XAUUSD-only.
     _reg(build_agent('OB_BREAKOUT_M30', cfg.get('ob_breakout') or {}), 'XAUUSD')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),

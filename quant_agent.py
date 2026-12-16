@@ -48,7 +48,7 @@ DAY_SECONDS = 86400
 TF_SECONDS = {'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'D1': 86400}
 SAMPLE_OFFSETS = (1, 20, 40, 59)          # seconds into each M1 candle: open, extreme, extreme, close
 TICK_STEP_SECONDS = 15                    # tick mode: Live Test's poll interval
-WARMUP_BARS = {'M1': 600, 'M5': 2100, 'M15': 600, 'M30': 400, 'H1': 600, 'H4': 600, 'D1': 200}
+WARMUP_BARS = {'M1': 600, 'M5': 12000, 'M15': 600, 'M30': 400, 'H1': 600, 'H4': 600, 'D1': 200}   # M5: Asia break's 20-day median needs ~40 days
 
 
 # --------------------------------------------------------------------------- market
