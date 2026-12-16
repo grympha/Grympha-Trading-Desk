@@ -109,6 +109,12 @@ class Confluence(unittest.TestCase):
         self.assertEqual(r['score'],0)
         self.assertIsNone(r['entry_plan'])
 
+    def test_h1_alignment_is_mandatory_even_when_score_is_met(self):
+        m,h1,h4=frames();h1.loc[0,'ema9']=100.   # H1 EMA9 below EMA21: H1 not aligned with the H4 BUY
+        r=evaluate(m,h1,h4,100.,100.2,.01,2,CFG,1850)
+        self.assertEqual(r['score'],4)
+        self.assertFalse(r['qualified']);self.assertIsNone(r['entry_plan'])
+
     def test_minimum_three_includes_h4_as_one_factor(self):
         m,h1,h4=frames();m.loc[0,'rsi']=80.;m.loc[0,'macd']=0.
         self.assertEqual(evaluate(m,h1,h4,100.,100.2,.01,2,CFG,1850)['score'],3)

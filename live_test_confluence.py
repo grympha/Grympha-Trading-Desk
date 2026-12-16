@@ -3,7 +3,7 @@ fully SIMULATED. One agent per pair.
 
 The analysis is NOT re-implemented: the agent builds the same M15/H1/H4 frames as the live
 runner (confluence_strategy.Runner) and calls the live `confluence_strategy.indicators` and
-`confluence_strategy.evaluate`. A score >= min_score (live: 4/5, H4 trend required) enters at
+`confluence_strategy.evaluate`. A score >= min_score (live: 4/5, H4 and H1 trends required) enters at
 market, once per closed M15 candle. Execution mirrors the live executor:
   * SL 1.5 ATR, broker TP = TP2 (3.5 ATR);
   * rejected if the spread exceeds 25% of the initial stop distance;

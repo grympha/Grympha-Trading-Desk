@@ -142,7 +142,7 @@ function renderDemo(s){
 }
 function factors(x,digits){
  if(!x?.factors)return '';
- return `<div class="factors"><div class="scoreline"><div><b>Five-factor score</b><br><small class="muted">Threshold ${x.min_score??4}/5 · not a win probability</small></div><strong>${x.score}/5</strong></div>${x.factors.map(f=>`<div class="factor"><span>${esc(f.name)}<br><small>${esc(f.detail)}</small></span><b class="${f.passed?'buy':'muted'}">${f.passed?'PASS':'—'}</b></div>`).join('')}<div class="small muted">H1 support ${fmt(x.support,digits)} · resistance ${fmt(x.resistance,digits)}<br>M15 ATR ${fmt(x.atr,digits)}<br>Analysis ${date(x.analysis_utc,true)}</div></div>`;
+ return `<div class="factors"><div class="scoreline"><div><b>Five-factor score</b><br><small class="muted">Threshold ${x.min_score??4}/5 · H4 and H1 must both pass · not a win probability</small></div><strong>${x.score}/5</strong></div>${x.factors.map(f=>`<div class="factor"><span>${esc(f.name)}<br><small>${esc(f.detail)}</small></span><b class="${f.passed?'buy':'muted'}">${f.passed?'PASS':'—'}</b></div>`).join('')}<div class="small muted">H1 support ${fmt(x.support,digits)} · resistance ${fmt(x.resistance,digits)}<br>M15 ATR ${fmt(x.atr,digits)}<br>Analysis ${date(x.analysis_utc,true)}</div></div>`;
 }
 // ---- v1.49 Auto pair: the chart follows the most active OPEN market, re-checked every hour ----
 // Activity = average range of the last 2 closed H1 candles ÷ that pair's own average H1 range (last 80 hours),

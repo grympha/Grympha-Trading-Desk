@@ -68,7 +68,7 @@ def evaluate(m15,h1,h4,bid,ask,point,digits,cfg,now):
            ('M15 MACD',bool(r15.macd>r15.macd_signal if side=='BUY' else r15.macd<r15.macd_signal if side=='SELL' else False),'MACD versus signal'),
            ('Near H1 level',bool(support<=price and (price-support)/price<c['sr_near_pct'] if side=='BUY' else resistance>=price and (resistance-price)/price<c['sr_near_pct'] if side=='SELL' else False),f'Within {c["sr_near_pct"]*100:g}%; H1 rolling {c["sr_lookback_h1"]}-bar low/high')]
     score=sum(int(ok) for _,ok,_ in tests)
-    qualified=bool(side and score>=c['min_score'])
+    qualified=bool(side and tests[1][1] and score>=c['min_score'])  # H4 and H1 must both align
     analysis_id=f'{int(r15.time)}:{side or "HOLD"}'
     factors=[dict(name=name,passed=ok,detail=detail) for name,ok,detail in tests]
     plan=None;skipped=None
@@ -103,7 +103,7 @@ def evaluate(m15,h1,h4,bid,ask,point,digits,cfg,now):
                 entry_plan=plan,score=score,max_score=5,min_score=c['min_score'],qualified=qualified,
                 factors=factors,support=support,resistance=resistance,atr=float(r15.atr),skipped=skipped,
                 reason=f'{score}/5 factors passed. '+('Quote reference only; no entry trigger.' if qualified else
-                       f"SKIP: {skipped['detail']}." if skipped else 'HOLD: insufficient confluence or no H4 direction.'),
+                       f"SKIP: {skipped['detail']}." if skipped else 'HOLD: insufficient confluence, or H4 and H1 not aligned.'),
                 quote=dict(bid=float(bid),ask=float(ask),spread=float(ask-bid),spread_points=spread_points,digits=int(digits)),
                 chart=[dict(time=int(r.time),open=float(r.open),high=float(r.high),low=float(r.low),close=float(r.close),
                             mid=float(r.mid),upper=float(r.upper),lower=float(r.lower)) for r in m15.tail(80).itertuples()],
