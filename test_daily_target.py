@@ -299,6 +299,25 @@ class Executor(unittest.TestCase):
             ex.refresh()
         self.assertEqual(self.state()['goal'], 160.0)
 
+    def test_an_open_trade_dip_does_not_step_the_target_back(self):
+        self.set_target(150)
+        self.set_steps(10, 5)
+        ex = self.executor(MON_10)
+        t = self.climb(ex, [150.])                                       # reached 150: next 160
+        self.mt5.positions = [N(ticket=7, identifier=7, magic=MAGIC, profit=-15., swap=0., time=t)]
+        with self.run_at(t + 1):
+            ex.refresh()                                                 # day 135, but only while open
+        self.assertEqual(self.state()['goal'], 160.0)
+        self.mt5.positions = [N(ticket=7, identifier=7, magic=MAGIC, profit=3., swap=0., time=t)]
+        with self.run_at(t + 2):
+            ex.refresh()                                                 # 153: no close at 150
+        self.assertFalse(self.state()['hit'])
+        self.mt5.positions = []
+        self.mt5.deals = [deal(9, 150., MON_10), deal(10, -15., t + 3)]  # the dip closed: balance 135
+        with self.run_at(t + 4):
+            ex.refresh()
+        self.assertEqual(self.state()['goal'], 150.0)
+
     def test_the_top_of_the_ladder_stops_the_day(self):
         self.set_target(150)
         self.set_steps(10, 2)                                            # 150, 160, 170: then stop

@@ -12,7 +12,7 @@ unaffected. The hit is remembered for the day (the closes must not re-open tradi
 re-arms it. Checked once per bot cycle, so the final total can land a little above or below the target.
 Auto increase (`daily_target_step` > 0, `daily_target_steps` times): the targets form a ladder (e.g. 150, 160,
 170 ... up to target + steps x step). After a target close, once no bot trade is open, trading resumes aiming for
-the next rung; after a loss the target drops back to the first rung above the day's result (reached 170, fell to
+the next rung; after a closed loss the target drops back to the first rung above the day's closed result (reached 170, fell to
 145: next close at 150; fell to 155: at 160). Reaching the top rung stops the day. Once the bot has resumed after a target, the loss line moves up to breakeven (day result 0)
 unless `daily_target_breakeven` is off.
 A loss-limit hit always stops the day.
@@ -150,8 +150,8 @@ def evaluate(ex):
         state.update(realised=round(realised, 2), floating=round(floating, 2), total=round(realised + floating, 2))
         settled = now_server - day_window(now_server)[0] >= ROLLOVER_SECONDS   # midnight spreads: no close yet
         total = realised + floating
-        if step > 0 and not state['hit'] and state['steps_done'] > 0:   # after a loss: back down the ladder
-            state['goal'] = min(float(state['goal']), rung_above(state, total))
+        if step > 0 and not state['hit'] and state['steps_done'] > 0:   # after a closed loss: back down the ladder
+            state['goal'] = min(float(state['goal']), rung_above(state, realised))   # open-trade dips don't count
         goal = float(state['goal'])
         # after a target (auto increase resumed) the loss line moves up to breakeven: a target day never ends in a loss
         floor = 0.0 if be_lock and state['steps_done'] > 0 else -loss if loss > 0 else None
