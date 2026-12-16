@@ -1,7 +1,9 @@
-"""Daily profit target (Settings -> Trade management, `daily_target` in the account currency; 0 = off).
+"""Daily profit target and daily loss limit (Settings -> Trade management, `daily_target` / `daily_loss` in the
+account currency; 0 = off). Either one, when reached, stops the bot for the day the same way.
 
 Today's bot result = P/L of every deal booked today with a bot magic number (profit + commission + swap +
-fee) + the floating P/L of the bot's open positions (profit + swap). The day follows the MT5 server clock
+fee) + the floating P/L (profit + swap) of the bot's positions opened today; trades still open from an
+earlier day count only once they close. No hit in the first 15 minutes after server midnight (wide spreads). The day follows the MT5 server clock
 and resets at server midnight, like the dashboard's daily history. When the result reaches the target:
 every open bot position is closed at market (B6 Guide agent trades run for days: they are neither counted
 nor closed), the bot's pending entries are cancelled and no new entry is
@@ -17,6 +19,7 @@ import time
 from datetime import datetime, timezone
 
 STATE_KEY = 'daily_target_state'
+ROLLOVER_SECONDS = 15 * 60   # first minutes after server midnight: spreads are wide, the target waits
 HOLDS_THROUGH = ('B6_GUIDE',)   # H4 agents whose trades run for days: the target close leaves them open
 
 
@@ -53,8 +56,11 @@ def day_result(mt5, cfg, server_epoch, magics=None, skip=()):
             continue
         seen.add(d.ticket)
         realised += sum(float(getattr(d, k, 0) or 0) for k in ('profit', 'commission', 'swap', 'fee'))
+    def opened_today(p):   # yesterday's open trades are not today's profit (no time: counted)
+        t = getattr(p, 'time', None)
+        return t is None or float(t) - correction * 3600 >= start
     floating = sum(float(p.profit) + float(getattr(p, 'swap', 0) or 0) for p in positions
-                   if int(p.magic) in magics and int(getattr(p, 'identifier', 0) or 0) not in skip)
+                   if int(p.magic) in magics and int(getattr(p, 'identifier', 0) or 0) not in skip and opened_today(p))
     if not (math.isfinite(realised) and math.isfinite(floating)):
         raise RuntimeError('Non-finite broker P/L')
     return realised, floating
@@ -79,18 +85,23 @@ def load_state(store):
 def evaluate(ex):
     """Update today's state for executor `ex`; returns it. state['hit'] = stop and close for the day."""
     from trade_controls import controls
-    target = float(controls(ex.store, ex.cfg).get('daily_target') or 0)
+    c = controls(ex.store, ex.cfg)
+    target, loss = float(c.get('daily_target') or 0), float(c.get('daily_loss') or 0)
     now_server = ex.server_epoch((ex.cfg.get('symbols') or ['XAUUSD'])[0])
     day = datetime.fromtimestamp(day_window(now_server)[0], timezone.utc).date().isoformat()
     old = load_state(ex.store)
-    state = old if old.get('day') == day and old.get('target') == target else dict(day=day, target=target, hit=False)
+    same = old.get('day') == day and old.get('target') == target and float(old.get('loss') or 0) == loss
+    state = old if same else dict(day=day, target=target, loss=loss, hit=False)
     state.pop('error', None)
     try:
         skip = b6_positions(ex)                                    # B6 Guide trades: not counted, not closed
         realised, floating = day_result(ex.mt5, ex.cfg, now_server, skip=skip)
         state.update(realised=round(realised, 2), floating=round(floating, 2), total=round(realised + floating, 2))
-        if target > 0 and not state['hit'] and realised + floating >= target:
-            state.update(hit=True, hit_epoch=time.time(), hit_total=realised + floating)
+        settled = now_server - day_window(now_server)[0] >= ROLLOVER_SECONDS   # midnight spreads: no close yet
+        total = realised + floating
+        reason = 'target' if target > 0 and total >= target else 'loss' if loss > 0 and total <= -loss else None
+        if settled and not state['hit'] and reason:
+            state.update(hit=True, reason=reason, hit_epoch=time.time(), hit_total=total)
     except Exception as exc:                            # unknown P/L: no close, trading as before
         state['error'] = str(exc)[:160]
     state.update(updated=time.time(), currency=getattr(ex.mt5.account_info(), 'currency', ''))
@@ -101,5 +112,8 @@ def evaluate(ex):
 
 def describe(state):
     cur = state.get('currency') or ''
+    if state.get('reason') == 'loss':
+        return (f"Daily loss limit reached ({state.get('hit_total', 0):.2f}, limit -{state.get('loss', 0):g} {cur}): "
+                f"bot trades closed and no new entries until MT5 server midnight.").replace('  ', ' ')
     return (f"Daily target reached ({state.get('hit_total', 0):.2f} of {state.get('target', 0):g} {cur}): "
             f"bot trades closed and no new entries until MT5 server midnight.").replace('  ', ' ')

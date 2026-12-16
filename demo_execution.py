@@ -504,7 +504,7 @@ class DemoExecutor:
                 if target_hit and p['quote_fresh'] and target_closes(p):
                     try:
                         info,tick=self.quote(row['symbol'])
-                        close_position(self,row,p,pos,tick,info,state_key='daily_target_close',label='daily target',
+                        close_position(self,row,p,pos,tick,info,state_key='daily_target_close',label='daily loss' if self.daily_target.get('reason')=='loss' else 'daily target',
                                        operation='DAILY_TARGET_CLOSE',note=target_note(self.daily_target))
                         self.save(row['key'],'OPEN_PARTIAL' if p.get('partial') else 'OPEN',p)
                         continue                    # no mirror / management on a position being closed

@@ -3,7 +3,7 @@ import datetime
 import math
 import re
 from decimal import Decimal, ROUND_FLOOR
-DEFAULTS=dict(pair_lots={},risk_enabled=True,risk_percent=.5,partial_enabled=False,partial_percent=50.,breakeven_enabled=False,breakeven_offset_points=0.,trailing_enabled=False,trailing_start_r=1.,trailing_distance_r=1.,max_positions=6,trade_windows={},daily_target=0.)
+DEFAULTS=dict(pair_lots={},risk_enabled=True,risk_percent=.5,partial_enabled=False,partial_percent=50.,breakeven_enabled=False,breakeven_offset_points=0.,trailing_enabled=False,trailing_start_r=1.,trailing_distance_r=1.,max_positions=6,trade_windows={},daily_target=0.,daily_loss=0.)
 
 # Per-strategy trade-time windows are expressed in MT5 server time (the broker wall clock),
 # to match how the dashboard report shows timestamps. A window only gates NEW entries.
@@ -76,6 +76,10 @@ def validate(values):
     goal=d['daily_target']   # daily profit target in the account currency (daily_target.py); 0 = off
     if isinstance(goal,bool) or not isinstance(goal,(int,float)) or not math.isfinite(goal) or not 0<=goal<=10_000_000:raise ValueError('daily_target must be 0 (off) or a positive amount')
     d['daily_target']=float(goal)
+    for k in ('daily_target','daily_loss'):   # daily_loss: daily loss limit in the account currency; 0 = off
+        v=d[k]
+        if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or not 0<=v<=10_000_000:raise ValueError(f'{k} must be 0 (off) or a positive amount')
+        d[k]=float(v)
     lots=d['pair_lots']
     if not isinstance(lots,dict) or len(lots)>50:raise ValueError('Invalid pair lot map')
     clean={}

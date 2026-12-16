@@ -37,8 +37,8 @@ function applyAccess(){
  if(!admin){
   if(!note){note=document.createElement('p');note.id='access-note';note.className='small muted';$('controls-form')?.prepend(note);}
   note.textContent=`Logged in: ${a.name||''} · account ${a.acct||''}${a.expires?' · licence valid until '+new Date(a.expires*1000).toLocaleDateString():''}. `+(a.follow_admin
-   ?'Your settings follow Admin: strategies, pairs, trading hours and the position limit. You can change your lot size, risk sizing and daily profit target.'
-   :'Partial close, break-even and trailing are set by Admin; you can change lots, risk, the daily profit target, the position limit and trading hours, and in Strategies the pairs on/off and the Confluence score and own hours per pair.');
+   ?'Your settings follow Admin: strategies, pairs, trading hours and the position limit. You can change your lot size, risk sizing, daily profit target and daily loss limit.'
+   :'Partial close, break-even and trailing are set by Admin; you can change lots, risk, the daily profit target and loss limit, the position limit and trading hours, and in Strategies the pairs on/off and the Confluence score and own hours per pair.');
  }else if(note)note.remove();
  const page=currentPage();
  if(!pageAllowed(page))location.hash='#overview';

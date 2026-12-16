@@ -27,6 +27,14 @@ class Setting(unittest.TestCase):
                 validate({'daily_target': bad})
 
 
+    def test_daily_loss_is_off_by_default_and_validated(self):
+        self.assertEqual(validate({})['daily_loss'], 0)
+        self.assertEqual(validate({'daily_loss': 50})['daily_loss'], 50.0)
+        for bad in (-1, 'x', True, float('inf')):
+            with self.assertRaises(ValueError):
+                validate({'daily_loss': bad})
+
+
 class DayResult(unittest.TestCase):
     def test_closed_today_plus_open_bot_positions_only(self):
         m = demo_tests.FakeMT5()
@@ -43,6 +51,12 @@ class DayResult(unittest.TestCase):
         m.deals = [deal(1, 25., MON_10), N(**{**deal(2, 60., MON_10).__dict__, 'position_id': 77})]   # 77 = a B6 trade
         m.positions = [N(magic=MAGIC, identifier=5, profit=30., swap=0.), N(magic=816004, identifier=77, profit=50., swap=0.)]
         self.assertEqual(dt.day_result(m, {}, MON_10, skip={77}), (25.0, 30.0))
+
+    def test_floating_of_trades_opened_before_today_is_not_counted(self):
+        m = demo_tests.FakeMT5()
+        m.positions = [N(magic=MAGIC, profit=128., swap=0., time=MON_10 - 11 * 3600),   # opened yesterday
+                       N(magic=MAGIC, profit=7., swap=0., time=MON_10 - 3600)]          # opened today
+        self.assertEqual(dt.day_result(m, {}, MON_10), (0.0, 7.0))
 
     def test_day_resets_at_server_midnight(self):
         self.assertEqual(dt.day_window(MON_23)[0], dt.day_window(MON_10)[0])
@@ -112,6 +126,32 @@ class Executor(unittest.TestCase):
         self.assertFalse(self.state()['hit'])
         self.assertEqual(self.state()['total'], 96.0)
 
+    def set_loss(self, usd):
+        with self.store.connect() as db:
+            cur = json.loads(db.execute("SELECT value FROM meta WHERE key='trade_controls'").fetchone()['value'])
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('trade_controls',?)", (json.dumps({**cur, 'daily_loss': usd}),))
+
+    def test_daily_loss_reached_closes_open_trades(self):
+        self.set_loss(50)
+        ex = self.open_position(MON_10)                                  # open position floating +4.56
+        self.mt5.deals.append(deal(9, -60., MON_10))                     # lost 60 earlier today
+        with self.run_at(MON_10):
+            ex.refresh()
+        close = self.mt5.sent[-1]
+        self.assertEqual((close['action'], close['position']), (1, 701))
+        self.assertIn('daily loss', close['comment'])
+        s = self.state()
+        self.assertTrue(s['hit']);self.assertEqual(s['reason'], 'loss')
+        self.assertIn('Daily loss limit reached', dt.describe(s))   # same hit flag as the target: entries stop
+
+    def test_loss_under_the_limit_keeps_trading(self):
+        self.set_loss(50)
+        ex = self.open_position(MON_10)
+        self.mt5.deals.append(deal(9, -40., MON_10))                     # -40 + 4.56: above -50
+        with self.run_at(MON_10):
+            ex.refresh()
+        self.assertFalse(self.state()['hit'])
+
     def test_under_target_keeps_trading(self):
         self.set_target(100)
         ex = self.open_position(MON_10)
@@ -141,6 +181,19 @@ class Executor(unittest.TestCase):
             self.submit(ex, self.result(key='c'))
         self.assertFalse(self.state()['hit'])
         self.assertEqual(self.mt5.sent[-1]['action'], 1)                 # Tuesday's entry is sent
+
+    def test_no_hit_in_the_first_15_minutes_after_server_midnight(self):
+        self.set_target(100)
+        ex = self.executor(TUE_00)
+        self.mt5.clock = TUE_00
+        self.mt5.deals = [deal(9, 150., TUE_00 + 30)]
+        with self.run_at(TUE_00 + 60):                                  # rollover spreads: no target close yet
+            ex.refresh()
+        self.assertFalse(self.state()['hit'])
+        self.mt5.clock = TUE_00 + 15 * 60
+        with self.run_at(TUE_00 + 15 * 60):
+            ex.refresh()
+        self.assertTrue(self.state()['hit'])
 
     def test_hit_stays_for_the_day_after_the_close(self):
         self.set_target(100)

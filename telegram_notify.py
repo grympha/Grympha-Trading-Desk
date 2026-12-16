@@ -242,8 +242,10 @@ class Notifier:
         goal = snap['meta'].get('daily_target_state') or {}
         goal_sig = goal.get('day') if goal.get('hit') else ''
         if goal_sig and goal_sig != self.seen.get('daily_target'):
-            emit('health', f"🏁 Daily target reached: {goal.get('hit_total', 0):.2f} of {goal.get('target', 0):g} {goal.get('currency') or ''}\n"
-                           "All bot trades are being closed; no new entries until MT5 server midnight.")
+            head = (f"🛑 Daily loss limit reached: {goal.get('hit_total', 0):.2f} (limit -{goal.get('loss', 0):g} {goal.get('currency') or ''})"
+                    if goal.get('reason') == 'loss' else
+                    f"🏁 Daily target reached: {goal.get('hit_total', 0):.2f} of {goal.get('target', 0):g} {goal.get('currency') or ''}")
+            emit('health', head + "\nAll bot trades are being closed; no new entries until MT5 server midnight.")
         self.seen['daily_target'] = goal_sig
         self._save_seen()
         return sent
