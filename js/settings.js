@@ -35,6 +35,13 @@ function twHhmmToMin(t){const p=String(t||'00:00').split(':');return(((Number(p[
 function twMinToHhmm(m){m=((m%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}
 const twServerToLocal=t=>twMinToHhmm(twHhmmToMin(t)+twDelta());
 const twLocalToServer=t=>twMinToHhmm(twHhmmToMin(t)-twDelta());
+// Hint beside every hours box: the box holds MT5 server time; the hint shows that time on the viewer's PC clock (MYT here).
+function twPcHint(t){const m=((twHhmmToMin(t)-(data?.meta?.tick_offset||0)*60-new Date().getTimezoneOffset())%1440+1440)%1440,h=Math.floor(m/60);
+ return `${h%12||12}:${String(m%60).padStart(2,'0')} ${h<12?'AM':'PM'} ${-new Date().getTimezoneOffset()===480?'MYT':'your time'}`;}
+function mytHints(root=document){for(const el of root.querySelectorAll('input[type=time]')){let s=el.nextElementSibling;
+ if(!s?.classList.contains('myt-hint')){s=document.createElement('small');s.className='myt-hint muted';s.style.marginLeft='.3em';el.after(s);}
+ const t=el.value?'= '+twPcHint(el.value):'';if(s.textContent!==t)s.textContent=t;}}
+document.addEventListener('input',e=>{if(e.target.matches?.('input[type=time]'))mytHints(e.target.parentElement);});
 function twZoneLabel(){const bh=data?.meta?.tick_offset||0;return `, UTC${bh>=0?'+':''}${bh}`;}
 function renderTradeWindows(c){
  const target=$('trade-windows');if(!target)return;
@@ -42,6 +49,7 @@ function renderTradeWindows(c){
  const note=$('tw-zone-note');if(note)note.textContent=twZoneLabel();
  target.innerHTML=WINDOW_STRATEGIES.map(s=>{const x=w[s]||{enabled:false,start:'00:00',end:'00:00'};
   return `<div class="trade-window-row"><label class="tw-strategy"><input type="checkbox" data-tw-enabled="${s}" ${x.enabled?'checked':''} ${demo?'disabled':''}> <b>${s}</b></label><label>From<input type="time" data-tw-start="${s}" value="${esc(twServerToLocal(x.start||'00:00'))}" ${demo?'disabled':''}></label><label>To<input type="time" data-tw-end="${s}" value="${esc(twServerToLocal(x.end||'00:00'))}" ${demo?'disabled':''}></label></div>`;}).join('');
+ mytHints(target);
  if(typeof lockFollowAdmin==='function')lockFollowAdmin();
 }
 function readTradeWindows(){
@@ -92,6 +100,7 @@ function renderPairScores(s,st){
   const hoursCell=`<td class="pair-hours" style="white-space:nowrap"><label><input type="checkbox" data-ph-on="${esc(p)}" ${h?'checked':''} ${dis} aria-label="${esc(p)} own Confluence hours"> own</label> <input type="time" data-ph-start="${esc(p)}" value="${esc(twServerToLocal(h?.start||'10:00'))}" ${dis} style="width:7.5em" aria-label="${esc(p)} hours from"> – <input type="time" data-ph-end="${esc(p)}" value="${esc(twServerToLocal(h?.end||'19:00'))}" ${dis} style="width:7.5em" aria-label="${esc(p)} hours to"></td>`;
   return `<tr class="${v?'own':''}"><td><b>${esc(p)}</b></td><td><select data-pair-score="${esc(p)}" aria-label="${esc(p)} Confluence minimum score" ${demo?'disabled':''}><option value="" ${v===''?'selected':''}>Default (${st.confluence.min_score}/5)</option>${[3,4,5].map(n=>`<option value="${n}" ${v===n?'selected':''}>${n}/5</option>`).join('')}</select></td>${cells}<td>${sug?`<span class="chip good">${sug}/5</span>${(v===''?st.confluence.min_score:v)===sug?' <span class="muted small">current</span>':` <button type="button" class="button use-btn" data-use-score="${esc(p)}" data-score="${sug}">Use</button>`}`:a?'<span class="chip">none positive</span>':'<span class="muted small">no data</span>'}</td>${hoursCell}</tr>`;}).join(''):'<tr><td colspan="7" class="small">Waiting for Confluence pairs.</td></tr>';
  const z=$('st-pair-hours-zone');if(z)z.textContent=twZoneLabel();
+ mytHints($('st-pair-scores'));
 }
 // A Confluence pair's own entry hours (shown in PC time, stored in MT5 server time); ticked = own hours.
 function readPairHours(){

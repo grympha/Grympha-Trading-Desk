@@ -137,6 +137,7 @@ function renderDialogPairs(keepInputs){
   const placeholder=l.kind==='default'?`default ${l.lot}`:'risk %';
   return `<tr><td><b>${esc(sym)}</b></td>${core?`<td><input type="checkbox" class="sd-toggle" data-sd-pair="${esc(sym)}" ${on?'checked':''} ${demo?'disabled':''} aria-label="${esc(sym)} on for ${esc(sdCurrent)}"></td>`:''}<td><input type="number" class="sd-lot" data-sd-lot="${esc(sym)}" min="0.00000001" max="100" step="any" value="${esc(val??'')}" placeholder="${esc(placeholder)}" ${demo?'disabled':''} aria-label="${esc(sym)} lot"></td><td>${advRec(fwd)}${note}</td><td>${qnt?advRec(qnt,false):'<span class="muted small">—</span>'}</td><td>${scoutCell(sym)}</td>${bh?bbmaHoursCell(sym,bhrs[sym],p?.hours):''}</tr>`;
  }).join('')||'<tr><td colspan="6" class="small">No configured pairs.</td></tr>';
+ mytHints($('sd-pair-rows'));
 }
 function renderAgentInfo(id){
  const a=(data.meta.agent_execution||{})[id]||{},adv=settingsAdvice?.agents?.[id]||{},cfg=adv.config||{};
@@ -161,6 +162,7 @@ function renderAgentHours(id){
  $('sd-hours-on').checked=!!w.enabled;$('sd-hours-start').value=twServerToLocal(w.start);$('sd-hours-end').value=twServerToLocal(w.end);
  for(const k of ['sd-hours-on','sd-hours-start','sd-hours-end'])$(k).disabled=demo;
  $('sd-hours-zone').textContent=twZoneLabel();
+ mytHints($('sd-hours-start').parentElement.parentElement);
 }
 function readAgentWindow(){
  const w={enabled:$('sd-hours-on').checked,start:twLocalToServer($('sd-hours-start').value||'00:00'),end:twLocalToServer($('sd-hours-end').value||'00:00')};
