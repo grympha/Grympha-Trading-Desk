@@ -1549,6 +1549,12 @@ def _build_agent(strategy_id, config):
             return LondonOrb(config)
         except Exception:
             return None
+    if strategy_id == 'VIP_SIGNALS':
+        try:
+            from live_test_vip import VipSignals
+            return VipSignals(config)
+        except Exception:
+            return None
     if strategy_id == 'ASIA_BREAK':
         try:
             from live_test_asia_break import AsiaBreak
@@ -1910,6 +1916,15 @@ def ensure_default_agents(engine, cfg=None):
     # London Asia-range break (16 Dec 2026, from the channel simulator's SCALP_LDN_ASIA_BREAK v1; 1-year tick
     # test +15.3R/136), XAUUSD-only paper agent.
     _reg(build_agent('ASIA_BREAK', cfg.get('asia_break') or {}), 'XAUUSD')
+    # VIP signal tracker (18 Dec 2026): replays the V.I.P TRADES posts read by vip_feed, four versions,
+    # paper only (Trade live refused). Registered paused like every agent; Start it in Live Test.
+    try:
+        from live_test_vip import VipSignals, MODES
+        VipSignals.store = engine.store
+        for mode in MODES:
+            _reg(build_agent('VIP_SIGNALS', {'mode': mode}), 'XAUUSD')
+    except Exception:
+        pass
     # OB Breakout H4/M30 limit (user spec v2, 4 Dec 2026, no leg-base fallback), XAUUSD-only.
     _reg(build_agent('OB_BREAKOUT_M30', cfg.get('ob_breakout') or {}), 'XAUUSD')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),

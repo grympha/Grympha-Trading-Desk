@@ -29,6 +29,7 @@ FRESH_SECONDS = 90
 NO_TP_R = 20.0
 # These already trade live as BBMA / Confluence / ORB; a second copy would double the position.
 EXCLUDED = ('LIVE_BBMA', 'LIVE_CONFLUENCE', 'LIVE_ORB')
+PAPER_ONLY = ('VIP_SIGNALS',)          # never trades live, not even when licensed
 
 
 def strategy_of(agent_id: str) -> str:
@@ -68,6 +69,8 @@ def set_enabled(store, agent_id, on) -> dict:
                 raise ValueError('Unknown Live Test agent')
             if agent['strategy_id'] in EXCLUDED:
                 raise ValueError('This agent copies a live strategy that already trades live')
+            if agent['strategy_id'] in PAPER_ONLY:
+                raise ValueError('This agent is paper only (it follows posts from a Telegram channel)')
             current[agent_id] = dict(label=_label(agent['strategy_id'], agent['config']), symbol=agent['symbol'],
                                      strategy_id=agent['strategy_id'], ledger=strategy_of(agent_id),
                                      enabled_epoch=time.time())
@@ -93,7 +96,7 @@ def sync_licence(store, agents, rules=None) -> dict:
         new = {}
         for aid in sorted(allowed & set(rows)):
             r = rows[aid]
-            if r['strategy_id'] in EXCLUDED:
+            if r['strategy_id'] in EXCLUDED or r['strategy_id'] in PAPER_ONLY:
                 continue
             new[aid] = current.get(aid) or dict(label=_label(r['strategy_id'], r['config']), symbol=r['symbol'],
                                                 strategy_id=r['strategy_id'], ledger=strategy_of(aid),

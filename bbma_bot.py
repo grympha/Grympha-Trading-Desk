@@ -452,6 +452,11 @@ def _run(args):
                 from agent_management import planner
                 live_engine=LiveTestEngine(store,rules_cfg=cfg,management=planner(store,cfg))
                 ensure_default_agents(live_engine,cfg)
+                if not (access and access['role']=='user'):   # Admin PC only: VIP channel posts -> VIP_SIGNALS paper agent
+                    try:
+                        import vip_feed;vip_feed.start(store,cfg)
+                    except Exception as exc:
+                        logging.warning('VIP feed not started: %s', exc)
             except Exception as exc:
                 logging.warning('Live Test engine unavailable: %s', exc)
             if access and access['role']=='user':   # the licence decides which agents trade live, with Admin's exit rules

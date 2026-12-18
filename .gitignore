@@ -64,3 +64,7 @@ licence_remember.bin*
 
 # Built locally by build_exe.cmd (starter for launcher.py)
 Grympha.exe
+
+# Telegram user login for the VIP signal feed (a full account login: never commit)
+*.session
+*.session-journal
