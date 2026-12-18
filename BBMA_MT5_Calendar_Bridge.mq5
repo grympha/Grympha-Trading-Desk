@@ -1,10 +1,10 @@
-// BBMA MT5 Calendar Bridge 1.01 - READ ONLY, no trading or DLL functions.
+// BBMA MT5 Calendar Bridge 1.02 - READ ONLY, no trading or DLL functions.
 // Install: File > Open Data Folder > MQL5 > Experts; compile in MetaEditor.
 // Attach ONE instance to one chart. Output: MQL5/Files/bbma_mt5_calendar.json.
 // Exports schema bbma.mt5.calendar.v1, consumed by BBMA Python v1.8.
 // Run configure_v1_8.py and keep this EA attached to one chart.
 #property strict
-#property version "1.01"
+#property version "1.02"
 #property description "Read-only MT5 economic calendar exporter. Does not trade."
 
 input string InpCurrencies="USD,GBP,JPY,EUR,AUD,CAD,CHF,NZD";
@@ -14,6 +14,9 @@ input int InpCacheMaxAgeSeconds=900;
 input int InpDaysAhead=5;
 input bool InpUseVerifiedManualOffset=false;
 input int InpVerifiedServerUTCOffsetMinutes=120;
+// 1.02: calendar rows whose event/country details the broker never sent are skipped and counted in the
+// export; if more than this share of all rows is broken the whole snapshot is still blocked.
+input double InpMaxSkippedPercent=5.0;
 
 const string OUTPUT="bbma_mt5_calendar.json";
 int g_lock=INVALID_HANDLE;
@@ -22,6 +25,7 @@ string g_status="STARTING";
 datetime g_last_fetch=0,g_from=0,g_to=0,g_previous_quote=0;
 ulong g_last_attempt_ms=0,g_last_success_ms=0;
 long g_offset=0;
+int g_skipped=0;
 bool g_have_attempt=false,g_have_cache=false,g_clock_ok=false,g_quote_advanced=false;
 MqlCalendarEvent g_event_cache[];
 MqlCalendarCountry g_country_cache[];
@@ -119,17 +123,17 @@ bool FetchCalendar(const datetime server,const datetime utc)
    if(count==0){g_error="Calendar returned no records; readiness unverified";return false;}
    ArrayResize(g_event_cache,0);ArrayResize(g_country_cache,0);
    string events="[";
-   int exported=0;
+   int exported=0,skipped=0;
    for(int i=0;i<count;i++)
    {
       if(IsStopped()){g_error="Exporter stopped during calendar query";return false;}
       MqlCalendarEvent event;
       if(!EventByID(values[i].event_id,event))
-         {g_error="Event metadata missing; snapshot incomplete";return false;}
+         {skipped++;continue;}
       if(event.importance!=CALENDAR_IMPORTANCE_HIGH)continue;
       MqlCalendarCountry country;
       if(!CountryByID(event.country_id,country))
-         {g_error="Country/currency metadata missing; snapshot incomplete";return false;}
+         {skipped++;continue;}
       if(!Selected(country.currency))continue;
       if(values[i].time<=0){g_error="Event time missing; snapshot incomplete";return false;}
       if(exported++>0)events+=",";
@@ -143,8 +147,10 @@ bool FetchCalendar(const datetime server,const datetime utc)
          ",\"utc_epoch_projection\":"+N((long)values[i].time-g_offset)+"}";
    }
    events+="]";
+   if(skipped>count*InpMaxSkippedPercent/100.0)
+      {g_error="Details missing on "+N(skipped)+" of "+N(count)+" calendar rows; snapshot incomplete";return false;}
    // Commit only after ALL records and metadata have been checked.
-   g_events=events;g_from=from;g_to=to;g_last_fetch=utc;
+   g_events=events;g_from=from;g_to=to;g_last_fetch=utc;g_skipped=skipped;
    g_last_success_ms=GetTickCount64();g_have_cache=true;g_error="";
    return true;
 }
@@ -155,12 +161,13 @@ bool WriteSnapshot(const datetime utc,const datetime server,const bool ready)
    for(int i=0;i<ArraySize(g_currencies);i++)
       {if(i>0)currencies+=",";currencies+=J(g_currencies[i]);}
    currencies+="]";
-   string text="{\"schema\":\"bbma.mt5.calendar.v1\",\"bridge_version\":\"1.01\""+
+   string text="{\"schema\":\"bbma.mt5.calendar.v1\",\"bridge_version\":\"1.02\""+
       ",\"provider\":\"MT5 Economic Calendar\",\"status\":"+J(g_status)+
       ",\"ready\":"+B(ready)+",\"error\":"+J(g_error)+
       ",\"connected\":"+B((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+
       ",\"updated_epoch\":"+N((long)utc)+",\"server_now_epoch\":"+N((long)server)+
       ",\"fetched_epoch\":"+N((long)g_last_fetch)+
+      ",\"skipped_missing_metadata\":"+N(g_skipped)+
       ",\"server_utc_offset_seconds\":"+N(g_offset)+
       ",\"clock_verified\":"+B(g_clock_ok)+
       ",\"offset_mode\":"+J(InpUseVerifiedManualOffset?"USER_VERIFIED_MANUAL":"OBSERVED_ADVANCING_QUOTES")+
