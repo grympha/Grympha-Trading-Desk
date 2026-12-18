@@ -597,7 +597,7 @@ class CmsRegistration(unittest.TestCase):
                     not in ('ORB_BREAKOUT_RETEST', 'H4_LIQ_SWEEP_FVG', 'CRT_H1_M5',
                             'H4_SWING_SWEEP_FVG_ENGULF', 'NY_SWEEP_LONDON', 'INVERSE_FVG_RETEST',
                             'MOMENTUM_M5_M1', 'ADVOCATE_EMA_PULLBACK', 'AMD_PO3', 'TREND_PULLBACK_M5', 'OB_BREAKOUT_M30',
-                            'LIVE_BBMA', 'LIVE_CONFLUENCE', 'LIVE_ORB', 'TRAILFLIP', 'SNR_ZONES', 'EW_IMPULSE', 'CONFLUENCE_SCORE', 'CONFLUENCE_SKIP', 'CONFLUENCE_RSI', 'CONFLUENCE_SESSION', 'LONDON_ORB', 'BBMA_H4', 'ASIA_BREAK', 'VIP_SIGNALS',
+                            'LIVE_BBMA', 'LIVE_CONFLUENCE', 'LIVE_ORB', 'TRAILFLIP', 'SNR_ZONES', 'EW_IMPULSE', 'CONFLUENCE_SCORE', 'CONFLUENCE_SKIP', 'CONFLUENCE_RSI', 'CONFLUENCE_SESSION', 'LONDON_ORB', 'BBMA_H4', 'ASIA_BREAK', 'VIP_SIGNALS', 'VIP_CLONE',
                             'B6_GUIDE')}
             self.assertEqual(len(core), 6)
             per_pair = {la.agent.strategy_id for la in eng.agents.values()

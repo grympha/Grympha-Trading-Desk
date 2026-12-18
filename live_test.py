@@ -1549,6 +1549,12 @@ def _build_agent(strategy_id, config):
             return LondonOrb(config)
         except Exception:
             return None
+    if strategy_id == 'VIP_CLONE':
+        try:
+            from live_test_vip_clone import VipClone
+            return VipClone(config)
+        except Exception:
+            return None
     if strategy_id == 'VIP_SIGNALS':
         try:
             from live_test_vip import VipSignals
@@ -1925,6 +1931,9 @@ def ensure_default_agents(engine, cfg=None):
             _reg(build_agent('VIP_SIGNALS', {'mode': mode}), 'XAUUSD')
     except Exception:
         pass
+    # VIP momentum-push clone 15/15/30 (18 Dec 2026; 1-year tick replay -20.8R/864), XAUUSD paper agent the
+    # user asked to watch live.
+    _reg(build_agent('VIP_CLONE', cfg.get('vip_clone') or {}), 'XAUUSD')
     # OB Breakout H4/M30 limit (user spec v2, 4 Dec 2026, no leg-base fallback), XAUUSD-only.
     _reg(build_agent('OB_BREAKOUT_M30', cfg.get('ob_breakout') or {}), 'XAUUSD')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),

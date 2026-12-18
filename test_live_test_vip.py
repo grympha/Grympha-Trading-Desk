@@ -116,5 +116,9 @@ class VipAgentTest(unittest.TestCase):
         self.assertTrue(vip_feed.matches(styled, 'ELITE TRADING GROUP'))
         self.assertFalse(vip_feed.matches('Other channel', 'ELITE TRADING GROUP'))
 
+    def test_listener_only_for_the_bots_own_database(self):
+        self.assertIsNone(vip_feed.start(self.store, {}))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -85,6 +85,8 @@ def _notify(text):
 
 def start(store, cfg=None):
     """Start the listener thread when keys and a logged-in session exist; returns the thread or None."""
+    if Path(getattr(store, 'path', '')).resolve() != (ROOT / 'dashboard.sqlite3').resolve():
+        return None     # only the bot's own database: tests and tools never open a second login on the session
     keys = _keys()
     if not keys or not keys[1] or not SESSION.with_suffix('.session').exists():
         logging.info('VIP feed off: no TG_API_ID/TG_API_HASH or no vip_user.session (run vip_login.py)')
