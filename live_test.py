@@ -1549,6 +1549,12 @@ def _build_agent(strategy_id, config):
             return LondonOrb(config)
         except Exception:
             return None
+    if strategy_id == 'EMA_PULLBACK':
+        try:
+            from live_test_ema_pullback import EmaPullback
+            return EmaPullback(config)
+        except Exception:
+            return None
     if strategy_id == 'VIP_CLONE':
         try:
             from live_test_vip_clone import VipClone
@@ -1934,6 +1940,9 @@ def ensure_default_agents(engine, cfg=None):
     # VIP momentum-push clone 15/15/30 (18 Dec 2026; 1-year tick replay -20.8R/864), XAUUSD paper agent the
     # user asked to watch live.
     _reg(build_agent('VIP_CLONE', cfg.get('vip_clone') or {}), 'XAUUSD')
+    # EMA 9/34 buy-on-pullback, H4, 1.5R (21 Dec 2026, user's Trade Knowledge posts; XAUUSD 2021-2026 M1 replay
+    # +38.5R/114), XAUUSD paper agent.
+    _reg(build_agent('EMA_PULLBACK', cfg.get('ema_pullback') or {}), 'XAUUSD')
     # OB Breakout H4/M30 limit (user spec v2, 4 Dec 2026, no leg-base fallback), XAUUSD-only.
     _reg(build_agent('OB_BREAKOUT_M30', cfg.get('ob_breakout') or {}), 'XAUUSD')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),
