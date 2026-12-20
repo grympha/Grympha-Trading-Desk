@@ -1923,7 +1923,7 @@ def ensure_default_agents(engine, cfg=None):
     # test +15.3R/136), XAUUSD-only paper agent.
     _reg(build_agent('ASIA_BREAK', cfg.get('asia_break') or {}), 'XAUUSD')
     # VIP signal tracker (18 Dec 2026): replays the V.I.P TRADES posts read by vip_feed, four versions,
-    # paper only (Trade live refused). Registered paused like every agent; Start it in Live Test.
+    # Trade live allowed since 20 Dec 2026 (user's choice). Registered paused like every agent; Start it in Live Test.
     try:
         from live_test_vip import VipSignals, MODES
         VipSignals.store = engine.store

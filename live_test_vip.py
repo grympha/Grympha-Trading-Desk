@@ -8,7 +8,7 @@ Posts come from vip_feed (meta `vip_signals`). Four versions (config `mode`):
   market_be_cap2  market_be, but no new entry after 2 losing trades in the server day (from 22:00 UTC).
 Skipped when the price is already past TP1 or the stop. Time exit 24 h after entry.
 Why: a replay of 57 posts (Aug-Dec 2026) was positive only with early profit-taking; this tests them forward.
-READ-ONLY and paper only; the Trade live switch refuses this agent.
+READ-ONLY feed. Paper by default; since 20 Dec 2026 the user may switch Trade live on like any agent.
 """
 from __future__ import annotations
 import json

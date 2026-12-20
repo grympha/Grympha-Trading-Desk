@@ -97,7 +97,7 @@ class VipAgentTest(unittest.TestCase):
         self.assertIsNone(vip_feed.handle(self.store, 8, T0, 'TP3 hit', notify=sent.append))
         self.assertEqual(sent, ['VIP logged (paper): SELL 3700-3710, SL 3717, TP 3690/3685/3680'])
 
-    def test_registered_paused_and_never_trade_live(self):
+    def test_registered_paused_and_can_trade_live(self):
         import agent_execution
         from live_test import LiveTestEngine, ensure_default_agents
         eng = LiveTestEngine(self.store)
@@ -105,10 +105,10 @@ class VipAgentTest(unittest.TestCase):
         vip = [la for la in eng.agents.values() if la.agent.strategy_id == 'VIP_SIGNALS']
         self.assertEqual(sorted(la.agent.config['mode'] for la in vip), sorted(MODES))
         self.assertTrue(all(la.status == 'PAUSED' and la.symbol == 'XAUUSD' for la in vip))
-        with self.assertRaisesRegex(ValueError, 'paper only'):
-            agent_execution.set_enabled(self.store, vip[0].id, True)
-        self.assertEqual(agent_execution.sync_licence(self.store, [vip[0].id])['on'], [])
-        self.assertEqual(agent_execution.load(self.store), {})
+        # 20 Dec 2026: the user lifted the paper-only block; Trade live works like any other agent.
+        agent_execution.set_enabled(self.store, vip[0].id, True)
+        self.assertEqual(list(agent_execution.load(self.store)), [vip[0].id])
+        self.assertEqual(agent_execution.sync_licence(self.store, [vip[0].id])['on'], [vip[0].id])
 
 
     def test_channel_match_ignores_styled_letters(self):
