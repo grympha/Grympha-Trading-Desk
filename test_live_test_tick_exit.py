@@ -205,6 +205,14 @@ class EngineTicks(unittest.TestCase):
         self.assertEqual(gold.open_positions[0]['exit_check'], 'sample')
         self.assertEqual(eur.open_positions[0]['exit_check'], 'tick')
 
+    def test_sample_trade_never_fetches_ticks_again(self):
+        la = self.agent(open_pos=pos(last=T0, exit_check='sample'))
+        m = FakeMarket({'XAUUSD': [(T0 + 5, 98.0, 98.1)]})
+        m.quotes['XAUUSD'] = q(100.2, 100.3, T0 + 15)
+        self.engine.run(m, now=T0 + 15)
+        self.assertEqual(m.calls, [])
+        self.assertEqual(len(la.open_positions), 1)                   # the dip was never seen: quote decides
+
     def test_gap_over_cap_tags_sample(self):
         la = self.agent(open_pos=pos(last=T0 - 1200, exit_check='tick'))
         m = FakeMarket()

@@ -406,7 +406,7 @@ def run(jobs, start, end, cfg, mt5, extra_spread_points=0.0, log=print, manageme
         done += len(agents)
         try:
             bars, point, digits, tick = load_history(mt5, symbol, start, end,
-                                                     ('M1', 'M5', 'M15', 'M30', 'H1', 'H4'), cfg)
+                                                     ('M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'), cfg)
         except Exception as exc:
             log(f'{symbol}: skipped ({exc})')
             log(f'PROGRESS {done}/{total}')

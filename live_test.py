@@ -1136,7 +1136,13 @@ class LiveTestEngine:
     def _monitor_positions(self, la, market, symbol, q, now, max_gap):
         still_open = []
         tick_ok = market_has_ticks(market)
+        manage = getattr(la.agent, 'manage_position', None)   # optional: an agent's own trail / max hold
         for pos in la.open_positions:
+            if manage is not None:
+                try:
+                    manage(pos, market, symbol, now)
+                except Exception:
+                    pass                                    # a failed update keeps the last stop
             ticks = self._position_ticks(market, symbol, pos, now) if tick_ok else None
             updated, closed = Simulator.monitor(pos, q, now, max_gap, ticks=ticks)
             self._save_position(updated)
@@ -1150,6 +1156,8 @@ class LiveTestEngine:
         a 'tick' trade then becomes 'sample' for good."""
         # From the newest tick already walked (not the PC clock: a tick stamped before `now` may arrive
         # after it); the cap counts open-market time only, so a rollover or weekend does not exceed it.
+        if pos.get('exit_check') == 'sample':
+            return None                                   # 'sample' is for good: skip the ever-growing gap count
         since = pos.get('last_tick_epoch') or pos.get('last_sample_epoch', now)
         since = min(since, pos.get('last_sample_epoch', now))
         ticks = None
@@ -1549,6 +1557,30 @@ def _build_agent(strategy_id, config):
             return LondonOrb(config)
         except Exception:
             return None
+    if strategy_id == 'XAU_M5_IMPULSE_PB':
+        try:
+            from live_test_impulse_pb import ImpulsePullback
+            return ImpulsePullback(config)
+        except Exception:
+            return None
+    if strategy_id == 'XAU_WILLIAMS_VBO':
+        try:
+            from live_test_vbo import WilliamsVbo
+            return WilliamsVbo(config)
+        except Exception:
+            return None
+    if strategy_id == 'XAU_SARFLIP':
+        try:
+            from live_test_sarflip import SarFlip
+            return SarFlip(config)
+        except Exception:
+            return None
+    if strategy_id == 'XAU_D1PB_TRAIL':
+        try:
+            from live_test_d1pb import D1PullbackTrail
+            return D1PullbackTrail(config)
+        except Exception:
+            return None
     if strategy_id == 'EMA_PULLBACK':
         try:
             from live_test_ema_pullback import EmaPullback
@@ -1943,6 +1975,18 @@ def ensure_default_agents(engine, cfg=None):
     # EMA 9/34 buy-on-pullback, H4, 1.5R (21 Dec 2026, user's Trade Knowledge posts; XAUUSD 2021-2026 M1 replay
     # +38.5R/114), XAUUSD paper agent.
     _reg(build_agent('EMA_PULLBACK', cfg.get('ema_pullback') or {}), 'XAUUSD')
+    # User's SOP XAU_H4_D1PB_TRAIL_V1 (21 Dec 2026): D1 EMA50 trend, H4 EMA20 pullback, 2 ATR stop, 2.5 ATR
+    # chandelier, no TP; XAUUSD 2021-2026 M1 replay +15.6R/208, last-year ticks +10.1R/35. XAUUSD paper agent.
+    _reg(build_agent('XAU_D1PB_TRAIL', cfg.get('xau_d1pb') or {}), 'XAUUSD')
+    # User's SOP XAU_M15_SARFLIP_V1 (21 Dec 2026): M15 Parabolic SAR flip + SMA10/20 + EMA200 + chop filter, SAR
+    # trail, no TP; XAUUSD 2021-2026 M1 replay +53R/475 (2022 +32R), last-year ticks +9.4R/75. Paper agent.
+    _reg(build_agent('XAU_SARFLIP', cfg.get('xau_sarflip') or {}), 'XAUUSD')
+    # User's SOP XAU_WILLIAMS_VBO_V1 (21 Dec 2026): 01:00 server OCO at open +-0.5 x prior D1 range, 1R stop, flat
+    # 23:00; XAUUSD 2021-2026 M1 replay +31R/1157 (2023 -11.5R), last-year ticks +26R/194. Paper agent.
+    _reg(build_agent('XAU_WILLIAMS_VBO', cfg.get('xau_williams_vbo') or {}), 'XAUUSD')
+    # User's SOP XAU_M5_IMPULSE_PB_V1 (21 Dec 2026, SOP says paper/shadow only): London/NY open impulse pullback,
+    # H1 EMA50 gate, 2 ATR SL, 2R, 2 h max; 2021-2026 +26R/1845 but 2021-24 negative, last-year ticks +56R/364.
+    _reg(build_agent('XAU_M5_IMPULSE_PB', cfg.get('xau_m5_impulse_pb') or {}), 'XAUUSD')
     # OB Breakout H4/M30 limit (user spec v2, 4 Dec 2026, no leg-base fallback), XAUUSD-only.
     _reg(build_agent('OB_BREAKOUT_M30', cfg.get('ob_breakout') or {}), 'XAUUSD')
     # AMD / Power-of-Three (Market Cycle Guide model C1 + A1/B1 comparison triggers),
