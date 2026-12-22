@@ -31,4 +31,13 @@ class Calendar(unittest.TestCase):
     def test_partial_json_and_disabled(self):
         self.file.write_text('{');self.assertTrue(self.f.check('USDJPY')['blocked'])
         self.f.enabled=False;self.assertEqual(self.f.check('USDJPY')['status'],'DISABLED')
+    def test_bridge_103_partial_currencies_and_unknown_rows(self):
+        # EA 1.03: a currency whose MT5 calendar failed is left out (only its pairs blocked); a row MT5 sent no
+        # details for comes as a HIGH event of its currency (blocks that currency around that time only)
+        self.d['currencies'].remove('NZD');self.d['missing_currencies']='NZD';self.d['skipped_missing_metadata']=1
+        self.d['events']=[dict(currency='JPY',importance=3,title='Unknown event (MT5 sent no details) - treated as high impact',
+                               details_missing=True,estimated_time=False,server_epoch=self.now+7200+600)];self.save()
+        self.assertTrue(self.f.check('NZDUSD')['blocked'])
+        self.assertTrue(self.f.check('USDJPY')['blocked'])
+        self.assertFalse(self.f.check('EURUSD')['blocked'])
     def test_coverage_horizon(self):self.assertTrue(self.f.check('AUDUSD',until=self.now+86400*8)['blocked'])

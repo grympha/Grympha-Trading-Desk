@@ -1,10 +1,10 @@
-// BBMA MT5 Calendar Bridge 1.02 - READ ONLY, no trading or DLL functions.
+// BBMA MT5 Calendar Bridge 1.03 - READ ONLY, no trading or DLL functions.
 // Install: File > Open Data Folder > MQL5 > Experts; compile in MetaEditor.
 // Attach ONE instance to one chart. Output: MQL5/Files/bbma_mt5_calendar.json.
 // Exports schema bbma.mt5.calendar.v1, consumed by BBMA Python v1.8.
 // Run configure_v1_8.py and keep this EA attached to one chart.
 #property strict
-#property version "1.02"
+#property version "1.03"
 #property description "Read-only MT5 economic calendar exporter. Does not trade."
 
 input string InpCurrencies="USD,GBP,JPY,EUR,AUD,CAD,CHF,NZD";
@@ -14,13 +14,10 @@ input int InpCacheMaxAgeSeconds=900;
 input int InpDaysAhead=5;
 input bool InpUseVerifiedManualOffset=false;
 input int InpVerifiedServerUTCOffsetMinutes=120;
-// 1.02: calendar rows whose event/country details the broker never sent are skipped and counted in the
-// export; if more than this share of all rows is broken the whole snapshot is still blocked.
-input double InpMaxSkippedPercent=5.0;
 
 const string OUTPUT="bbma_mt5_calendar.json";
 int g_lock=INVALID_HANDLE;
-string g_currencies[],g_events="[]",g_error="Waiting for first complete calendar snapshot";
+string g_currencies[],g_ok="[]",g_missing="",g_events="[]",g_error="Waiting for first complete calendar snapshot";
 string g_status="STARTING";
 datetime g_last_fetch=0,g_from=0,g_to=0,g_previous_quote=0;
 ulong g_last_attempt_ms=0,g_last_success_ms=0;
@@ -103,71 +100,85 @@ bool CheckClock(const datetime utc,const datetime server,string &why)
    return true;
 }
 
+// 1.03: queried per currency. A row whose details MT5 never sends is exported as a HIGH event of that currency
+// (fail closed for that currency and time only), instead of blocking the whole calendar. A currency whose query
+// fails is left out of "currencies", so only its pairs are blocked by the bot.
+bool FetchCurrency(const string cur,const datetime from,const datetime to,string &events,int &exported,int &unknown)
+{
+   MqlCalendarEvent evs[];
+   ResetLastError();
+   int ne=CalendarEventByCurrency(cur,evs);
+   if(ne<=0 || ne!=ArraySize(evs))return false;
+   MqlCalendarValue values[];
+   ResetLastError();
+   int count=CalendarValueHistory(values,from,to,NULL,cur);
+   int err=GetLastError();
+   // no rows at all in a week for a major currency cannot prove the calendar is loaded
+   if(count<=0 || err!=0 || count>25000 || count!=ArraySize(values))return false;
+   string part="";int n=0,u=0;
+   for(int i=0;i<count;i++)
+   {
+      if(IsStopped())return false;
+      if(values[i].time<=0)return false;
+      MqlCalendarEvent event;bool known=false;
+      for(int k=0;k<ne && !known;k++)if(evs[k].id==values[i].event_id){event=evs[k];known=true;}
+      if(!known)known=EventByID(values[i].event_id,event);
+      if(known && event.importance!=CALENDAR_IMPORTANCE_HIGH)continue;
+      if(!known)u++;
+      string country="";
+      MqlCalendarCountry c;
+      if(known && CountryByID(event.country_id,c))country=c.name;
+      bool uncertain=known && event.time_mode!=CALENDAR_TIMEMODE_DATETIME;
+      if(n++>0)part+=",";
+      part+="{\"value_id\":"+J(StringFormat("%I64u",values[i].id))+
+         ",\"event_id\":"+J(StringFormat("%I64u",values[i].event_id))+
+         ",\"title\":"+J(known?event.name:"Unknown event (MT5 sent no details) - treated as high impact")+
+         ",\"currency\":"+J(cur)+",\"country\":"+J(country)+",\"importance\":3"+
+         ",\"details_missing\":"+B(!known)+
+         ",\"time_mode\":"+N(known?(long)event.time_mode:0)+",\"estimated_time\":"+B(uncertain)+
+         ",\"server_epoch\":"+N((long)values[i].time)+
+         ",\"utc_epoch_projection\":"+N((long)values[i].time-g_offset)+"}";
+   }
+   if(n>0){if(exported>0)events+=",";events+=part;exported+=n;}
+   unknown+=u;
+   return true;
+}
+
 bool FetchCalendar(const datetime server,const datetime utc)
 {
    MqlDateTime day;
    TimeToStruct(server,day);day.hour=0;day.min=0;day.sec=0;
    datetime from=StructToTime(day)-86400;
    datetime to=StructToTime(day)+(InpDaysAhead+1)*86400;
-   MqlCalendarValue values[];
-   ResetLastError();
-   int count=CalendarValueHistory(values,from,to);
-   int err=GetLastError();
-   if(count<0 || err!=0 || count>25000 || count!=ArraySize(values))
-   {
-      g_error="Calendar query incomplete/failed; error="+N(err)+", rows="+N(count);
-      return false;
-   }
-   // A globally empty response cannot demonstrate that the calendar is loaded.
-   // A complete nonempty response containing zero relevant HIGH events is valid.
-   if(count==0){g_error="Calendar returned no records; readiness unverified";return false;}
    ArrayResize(g_event_cache,0);ArrayResize(g_country_cache,0);
-   string events="[";
-   int exported=0,skipped=0;
-   for(int i=0;i<count;i++)
+   string events="[",ok="",missing="";
+   int exported=0,unknown=0,good=0;
+   for(int i=0;i<ArraySize(g_currencies);i++)
    {
       if(IsStopped()){g_error="Exporter stopped during calendar query";return false;}
-      MqlCalendarEvent event;
-      if(!EventByID(values[i].event_id,event))
-         {skipped++;continue;}
-      if(event.importance!=CALENDAR_IMPORTANCE_HIGH)continue;
-      MqlCalendarCountry country;
-      if(!CountryByID(event.country_id,country))
-         {skipped++;continue;}
-      if(!Selected(country.currency))continue;
-      if(values[i].time<=0){g_error="Event time missing; snapshot incomplete";return false;}
-      if(exported++>0)events+=",";
-      bool uncertain=(event.time_mode!=CALENDAR_TIMEMODE_DATETIME);
-      events+="{\"value_id\":"+J(StringFormat("%I64u",values[i].id))+
-         ",\"event_id\":"+J(StringFormat("%I64u",event.id))+
-         ",\"title\":"+J(event.name)+",\"currency\":"+J(country.currency)+
-         ",\"country\":"+J(country.name)+",\"importance\":3"+
-         ",\"time_mode\":"+N((long)event.time_mode)+",\"estimated_time\":"+B(uncertain)+
-         ",\"server_epoch\":"+N((long)values[i].time)+
-         ",\"utc_epoch_projection\":"+N((long)values[i].time-g_offset)+"}";
+      if(FetchCurrency(g_currencies[i],from,to,events,exported,unknown))
+         {if(good++>0)ok+=",";ok+=J(g_currencies[i]);}
+      else missing+=(missing==""?"":",")+g_currencies[i];
    }
    events+="]";
-   if(skipped>count*InpMaxSkippedPercent/100.0)
-      {g_error="Details missing on "+N(skipped)+" of "+N(count)+" calendar rows; snapshot incomplete";return false;}
-   // Commit only after ALL records and metadata have been checked.
-   g_events=events;g_from=from;g_to=to;g_last_fetch=utc;g_skipped=skipped;
+   if(good==0){g_error="Calendar query failed for every currency; snapshot incomplete";return false;}
+   // Commit only after every currency was checked.
+   g_events=events;g_ok="["+ok+"]";g_missing=missing;g_from=from;g_to=to;g_last_fetch=utc;g_skipped=unknown;
    g_last_success_ms=GetTickCount64();g_have_cache=true;g_error="";
    return true;
 }
 
 bool WriteSnapshot(const datetime utc,const datetime server,const bool ready)
 {
-   string currencies="[";
-   for(int i=0;i<ArraySize(g_currencies);i++)
-      {if(i>0)currencies+=",";currencies+=J(g_currencies[i]);}
-   currencies+="]";
-   string text="{\"schema\":\"bbma.mt5.calendar.v1\",\"bridge_version\":\"1.02\""+
+   string currencies=ready?g_ok:"[]";   // only currencies whose calendar loaded; the bot blocks pairs of the rest
+   string text="{\"schema\":\"bbma.mt5.calendar.v1\",\"bridge_version\":\"1.03\""+
       ",\"provider\":\"MT5 Economic Calendar\",\"status\":"+J(g_status)+
       ",\"ready\":"+B(ready)+",\"error\":"+J(g_error)+
       ",\"connected\":"+B((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+
       ",\"updated_epoch\":"+N((long)utc)+",\"server_now_epoch\":"+N((long)server)+
       ",\"fetched_epoch\":"+N((long)g_last_fetch)+
       ",\"skipped_missing_metadata\":"+N(g_skipped)+
+      ",\"missing_currencies\":"+J(g_missing)+
       ",\"server_utc_offset_seconds\":"+N(g_offset)+
       ",\"clock_verified\":"+B(g_clock_ok)+
       ",\"offset_mode\":"+J(InpUseVerifiedManualOffset?"USER_VERIFIED_MANUAL":"OBSERVED_ADVANCING_QUOTES")+
