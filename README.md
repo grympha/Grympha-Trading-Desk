@@ -1,130 +1,84 @@
-Strategy rules: read **STRATEGIES.md** for the index of all three engines (BBMA, Confluence, ORB) and how they share the journal, executor, monitor, news filter and pair controls.
+# Grympha Trading Desk
 
-Current release: **v1.9 with Today History**. Read **DAILY_HISTORY.md** for date filters, P/L/count definitions and upgrade steps. Windows launcher and all four tabs are included.
+**A trading desk for MetaTrader 5 that runs on your own Windows PC.** It watches the markets, runs a set of
+trading strategies, tests new ideas on paper before they touch real money, and shows all of it in one browser
+dashboard.
 
-Windows click-to-run launcher included: double-click **START_APP.cmd**. Read **LAUNCHER_GUIDE.md** for first-PC setup and missing-requirement guidance. Bot/backend remains v1.8.
+You stay in control. The desk starts in **analysis only** mode and sends no orders. Placing trades is switched
+on step by step: per account (DEMO or REAL), per strategy, per pair and per agent. It never asks for or stores
+your broker password. It connects to an MT5 terminal you have already logged in to.
 
-For the current complete upgrade, read **UPGRADE_v1_8.md** first. It includes the MT5 Calendar adapter and four-tab dashboard; no Trading Economics key is needed for the MT5 provider.
+> Trading carries real risk of loss. Grympha is a tool, not financial advice. Past and simulated results do
+> not promise future results. Try everything on a DEMO account first.
 
-# BBMA + Confluence Signal Desk v1.8
+## What it does
 
-For v1.7 broker-only dashboard, risk sizing, news-filter credentials, management controls and upgrade commands, read **DASHBOARD_SETUP.md** first. The BBMA rules below describe its independent engine; the uploaded five-factor strategy is documented separately there.
+| Area | What you get |
+|---|---|
+| **Live strategies** | Three independent engines (BBMA, five-factor Confluence and an opening-range breakout) scan every 15 seconds across up to 20 pairs, metals and crypto. |
+| **Live Test** | Paper "agents" trade new strategy ideas in a full simulation, checked against every price tick like a real broker. They build a forward record before any real money is involved. |
+| **Trade live, one agent at a time** | When an agent has earned it, you switch on **Trade live** for that agent and pair. The real trade then copies the simulation's entry, stop moves and exit. |
+| **Quant Agent** | Replays MT5 history through the same engine to backtest a strategy over months or years before you build or trust it. |
+| **Signal Agent** | Grades each new setup A, B, C or X from its backtest and forward record. |
+| **Market Scout** | An hourly read of each market: trend, volatility, spread cost and upcoming news. |
+| **Trade Review** | Every closed trade is reviewed, and each losing trade gets a plain-language reason (wrong direction, choppy market, stop too tight and so on). |
+| **Safety checks** | MT5 calendar news filter, weekend close, risk-based lot sizing, daily targets and loss limits, portfolio limits, a pair-record validator, and a duplicate-bot guard. |
+| **System health** | An external watchdog, MT5 reconnects, automatic database backups and Telegram alerts when something needs your attention. |
+| **Dashboard** | Overview, positions, execution ledger, trading history, Live Test, backtests, settings and a 3D home view. You can also view it from your phone over a private Tailscale link. |
+| **Admin and Users** | The Admin desk issues signed licences that set what each User desk can see and trade. User desks send back encrypted result reports. |
 
-A standalone Python 3.11+ signal bot for Windows MT5. It reads market data and optionally sends Telegram alerts. Default mode sends no orders. Optional DEMO execution is described in DEMO_EXECUTION.md. Example symbols: XAUUSD, GBPJPY, USDJPY, EURUSD, GBPUSD, AUDUSD. Use exact Market Watch names if your broker adds suffixes.
+## How it fits together
 
-## Start on your Windows PC
-
-1. Extract the ZIP into a new folder. This is a separate bot, not a replacement for your existing multi-pair bot.
-2. Open MT5 and log in normally. Load H1, M15 and M5 history for each symbol. No broker password is stored by this bot.
-3. Open PowerShell in the extracted `bbma_bot` folder:
-
-```powershell
-py -3.11 -m pip install -r requirements.txt
-Copy-Item config.example.json config.json
-Copy-Item .env.example .env
-notepad .env
+```
+MetaTrader 5 (your logged-in terminal)
+        |  prices, history, calendar
+        v
+  Bot loop (every 15 s) --> live strategies --> checks (news, risk, limits) --> executor --> MT5 orders
+        |                                                               ^
+        +--> Live Test paper agents ---- Trade live (opt-in) -----------+
+        |
+        v
+  Database --> dashboard (browser), Telegram alerts, Trade Review, Quant / Signal Agent, Market Scout
 ```
 
-Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`. Keep them private. Leave both blank for console-only mode. The bot loads `.env` beside the script, independent of the current folder.
+Only the executor can send orders. Research parts (Live Test, Quant Agent, Market Scout and the AI scoring)
+are read-only and have no order authority.
 
-4. Edit `config.json` for broker symbol names. If you have multiple MT5 terminals, set `terminal_path` to the intended terminal executable, using escaped backslashes in JSON, e.g. `"C:\\Program Files\\RoboForex MT5 Terminal\\terminal64.exe"`.
-5. Run:
+## Getting started
 
-```powershell
-py -3.11 bbma_bot.py --test-telegram
-py -3.11 bbma_bot.py --once
-py -3.11 bbma_bot.py
-```
+1. Install **Python 3.11 (64-bit)** and your broker's **MetaTrader 5**, then log in to your account in MT5.
+2. Put this folder somewhere writable (not Program Files) and double-click **`START_APP.cmd`**.
+3. In the launcher: **Setup / Install requirements**, **Choose MT5 terminal**, **Configure pairs**, install
+   the **Calendar EA** and **Check requirements**.
+4. Keep **Analysis only** selected and press **Start bot**. The dashboard opens in your browser.
+5. Move to DEMO execution only when you are ready. Then consider REAL.
 
-Ctrl+C stops it. Run one instance per extracted folder. If PowerShell starts elsewhere, use `cd` to this folder first. Internet access is required for Telegram. MT5 must remain open and connected; the bot blocks analysis while disconnected and resumes after terminal reconnection. If initialization fails, correct the path/login and restart the script.
+The full walk-through, including every launcher button, is in **[LAUNCHER_GUIDE.md](LAUNCHER_GUIDE.md)**.
 
-## Exact decision sequence
+## Guides
 
-### 1. Identify market condition: closed H1 bars
+| Guide | Covers |
+|---|---|
+| [STRATEGIES.md](STRATEGIES.md) | Index of all strategies, Live Test, Quant Agent, Signal Agent and Market Scout |
+| [BBMA_RULES_AND_SCANNER.md](BBMA_RULES_AND_SCANNER.md), [CONFLUENCE_RULES_AND_SCANNER.md](CONFLUENCE_RULES_AND_SCANNER.md), [ORB_RULES_AND_SCANNER.md](ORB_RULES_AND_SCANNER.md) | Rules of the three live engines |
+| [SNR_RULES.md](SNR_RULES.md), [ELLIOTT_RULES.md](ELLIOTT_RULES.md) | Rules of two Live Test agents |
+| [DASHBOARD_SETUP.md](DASHBOARD_SETUP.md) | Dashboard, risk sizing and trade management |
+| [DEMO_EXECUTION.md](DEMO_EXECUTION.md) | How orders are placed and checked |
+| [PORTFOLIO_EXECUTION_HEALTH.md](PORTFOLIO_EXECUTION_HEALTH.md) | Portfolio limits, execution audit and health |
+| [TRADE_REVIEW.md](TRADE_REVIEW.md), [DAILY_HISTORY.md](DAILY_HISTORY.md) | Trade Review and daily history |
+| [AI_SHADOW.md](AI_SHADOW.md) | AI entry scoring (shadow only, no order authority) |
+| [SYNC.md](SYNC.md) | Keeping the desk in step across PCs |
+| [INSTALL.txt](INSTALL.txt), [INSTALL_PC_BARU_TANPA_LAUNCHER.txt](INSTALL_PC_BARU_TANPA_LAUNCHER.txt) | Manual install without the launcher |
 
-BUY bias requires H1 close > EMA50, Mid BB > EMA50, and EMA50 higher than three closed bars earlier. SELL requires the mirrored conditions. Bollinger width must be at least 2 simple ATR(14). Otherwise classify as RANGE_OR_SQUEEZE or TRANSITION and provide no setup or entry.
-
-These trend, width and slope filters are engineering choices, not exact instructions from the PDF. This bot does not trade ranges. H1 context must agree both now and at the time the M15 setup became known, using only H1 candles already closed at that time.
-
-### 2. Recognise setup: closed M15 bars
-
-Default: CSA Re-entry or Momentum Re-entry.
-
-BUY: one of the previous 12 M15 candles established strong direction by closing above MA5 High, MA10 High and Mid BB. The setup candle overlaps the MA5/MA10 Low zone (0.10 ATR touch tolerance), closes above both low MAs and Mid BB, and closes bullish.
-
-SELL: mirror the rules using a rebound into MA5/MA10 High, followed by a bearish close below those averages and Mid BB.
-
-If a qualifying prior direction candle also closed outside the appropriate outer BB, classify as MOMENTUM_REENTRY; otherwise CSA_REENTRY. A CSA or Momentum candle alone does not qualify without a pullback/rejection setup. Only a recently completed setup within the confirmation window can be considered. Newer setups take priority.
-
-### 3. Provide entry point: closed M5 confirmation
-
-Only M5 candles that OPEN at or after the M15 setup CLOSE are eligible. Within the next four M5 bars, the first bullish M5 close above the setup high confirms BUY; the first bearish M5 close below the setup low confirms SELL. The confirmation must be the most recently closed M5 candle. No earlier confirmation is republished on later candles.
-
-After confirmation, the bot proposes a pending stop-entry idea:
-
-- BUY entry: confirmation high + current spread + buffer, rounded upward to the symbol tick size.
-- SELL entry: confirmation low - buffer, rounded downward to the symbol tick size.
-- Buffer: greater of two symbol points or 0.05 M5 ATR.
-- BUY SL: setup low - buffer. SELL SL: setup high + current spread + buffer.
-- TP1 = 1R and TP2 = 2R, where R is entry-to-stop price distance.
-- Expiry: 10 minutes after the confirmation candle closes. Invalidate manually if the setup or H1 condition fails sooner.
-
-Spread must be <=0.15 M5 ATR and stop distance <=5 M5 ATR. An entry already crossed by the current quote is rejected. These SL/TP, expiry and buffer rules are explicit engineering additions; they are not PDF claims. Targets exclude commissions, slippage and subsequent spread changes. Analysis does not size positions; the optional DEMO adapter defaults to a fixed 0.01 lot.
-
-A signal alone is not a broker order or fill. v1.7 shows broker orders, positions and verified exits, with condition/setup context, actual fills and chart levels. Optional risk sizing, news filtering and independent partial/SL management are documented in DASHBOARD_SETUP.md.
-
-## Optional MHV reversal approximation
-
-Set `enable_mhv` to `true` to enable this experimental setup alongside Re-entry; the same H1 condition and M5 confirmation gates still apply.
-
-Within 30 M15 bars, MA5 must have extended outside the relevant band without a close showing opposing Momentum. There must then be at least two intervening bars: a reaction and a retest near the Extreme high/low, with the retest close inside the band. The latest reversal candle must close beyond the retest low/high. The setup boundary spans the Extreme and subsequent reaction/retest. This is a deliberately strict interpretation of the slides, not a complete encoding of all MHV shapes. It is disabled by default.
-
-Raw Extreme signals are never standalone entries. The countertrend Extreme/TP Wajib scalp is not implemented. The PDF's 'Zero Loss' label is not used as a promise or a separate entry strategy. Higher-timeframe alignment is used instead of the custom scalper indicator (whose source was not supplied).
-
-## Indicators and data
-
-BB(20,2), population standard deviation, Close, shift zero. MA5 and MA10 use linear weights increasing toward the newest bar, separately applied to High and Low. EMA50 uses an initial SMA50 seed. ATR is the simple 14-bar average of true range, explicitly not Wilder ATR. Fetch 400 CLOSED bars per timeframe; MT5 bar zero is excluded. Broker sessions and gaps affect bar counts. Timestamps and alert expiry are UTC.
-
-Quotes older than 60 seconds are rejected. Most recently closed bars must have an age between one and two bar durations plus a 120-second grace period. Missing history, invalid quotes/OHLC and data failures block that symbol. Decisions are appended to `decisions.jsonl` as compact lines (candle arrays are not copied; `chart_last_bar` records which closed candle was used). At 20 MB the log moves to `logs/` and is gzip-compressed automatically; nothing is deleted. To archive an existing log by hand: `py -3.11 decision_log.py --archive decisions.jsonl`.
-
-## Alerts and state
-
-Every entry alert follows CONDITION -> SETUP -> ENTRY IDEA, then SL/TP and expiry. Waiting/block reasons appear in the console and JSON log, without Telegram spam. Delivered IDs persist in `state.json`, including across restarts. Failed Telegram deliveries retry while the confirmation remains current. Telegram network ambiguity can still cause duplicates (e.g. Telegram accepts a message but the response times out); exactly-once delivery is not guaranteed. State writes are atomic. Do not run two copies in the same folder. Keep `state.json` to retain deduplication.
-
-## Verification and limits
-
-Run engine tests with:
+## Running tests
 
 ```powershell
-py -3.11 -m unittest discover -v
+.venv\Scripts\python.exe -m unittest discover -p "test_*.py"
 ```
 
-Ten synthetic tests cover indicator calculations, condition filtering, no setup on an unpulled-back CSA, prior direction requirement, optional MHV sequencing, no premature M5 entry, BUY/SELL price geometry, and rejection of wide spreads, chased entries, expired windows and old confirmations.
+The tests use scripted prices and temporary databases. They need no MT5 connection and send no orders.
 
-The engine was syntax-checked and these tests passed in the build environment. A live Windows MT5 connection and your Telegram account were not available there; integration remains to be checked on your PC. No profitability backtest, broker-specific calibration, walk-forward study or forward-test results are included. Begin with signal observation/demo validation before considering manual execution.
-
-Sources: supplied BBMA Oma Ali PDF, especially pages 1, 9-20, 26 and 30-36. Official MT5 integration references:
-https://www.mql5.com/en/docs/python_metatrader5/mt5copyratesfrompos_py
-https://www.mql5.com/en/docs/python_metatrader5/mt5symbolinfotick_py
-
-
-## v1.1 time diagnostics
-
-If all symbols show stale quotes, first run:
-
-```powershell
-py -3.11 bbma_bot.py --diagnose-time
-```
-
-This prints PC UTC/local time, terminal connection/path, broker server (no account number or credentials), three quote samples per symbol, raw/adjusted quote ages, whether timestamps advanced, and last closed bar times. It sends no alerts. A negative raw age means the quote timestamp is ahead of the PC. A positive age over 60 seconds means it appears old. Either can result from incorrect clock/feed timestamp assumptions; this alone does not prove the market is closed.
-
-Check Windows Settings > Time & language > Date & time > Sync now. Verify MT5 is logged into the intended server and Market Watch quotes are updating. Do not increase the stale threshold to hours or disable it. Official MT5 Python docs describe timestamps as UTC; therefore the default correction remains zero. Your local timezone requires no correction.
-
-If diagnostics and independent broker/time verification establish that a feed actually encodes UTC+2, add `"tick_timestamp_offset_hours": 2` to config.json. The normalization subtracts two hours from the raw timestamp. A matching bar correction must be independently verified and set with `"bar_timestamp_offset_hours": 2`; tick and bar corrections are separate, and both default to zero when omitted. A UTC-2 feed uses -2. Do not set these merely because MT5's chart clock differs from your local clock. Fixed offsets need review if the broker changes its clock seasonally. Strategy rules are unchanged. Eleven synthetic tests now pass; live integration still requires the user's terminal.
-
-## v1.2 JSON logging fix
-
-Momentum comparison now returns a native Python bool rather than numpy.bool_. This fixes JSON decision logging in directional conditions. The trading rules and timestamp configuration are unchanged. Twelve tests pass, including bullish/bearish momentum true/false serialization. When upgrading, replace bbma_bot.py and optionally test_bbma.py; retain your .env, config.json and state.json, including verified +2 tick/bar timestamp offsets.
+## Operating notes
 
 ## ORB agent (third strategy, v1.26)
 
