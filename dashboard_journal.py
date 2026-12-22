@@ -12,12 +12,6 @@ class DashboardJournal:
         self.submission_errors={}
         self.runner,self.board,self.quote_age=runner,board,quote_age
         self.executor=None
-        self.lab=None
-        if store is not None:
-            try:
-                from replay_worker import ResearchLab
-                self.lab=ResearchLab(store,cfg,mt5,getattr(args,'config',Path(__file__).with_name('config.json')))
-            except Exception:logging.warning('Replay lab unavailable; no execution changes')
         self.health=None
         if store is not None:
             try:
@@ -63,14 +57,10 @@ class DashboardJournal:
                         result['review_capture']=capture(result,cfg,controls(store,cfg))
                     except Exception:
                         logging.warning('Pre-entry research capture unavailable')
-                new_candidate=None
                 if self.shadow:
-                    try:new_candidate=self.shadow.capture(result)
+                    try:self.shadow.capture(result)
                     except Exception:
                         logging.warning('AI shadow capture unavailable; no trading decision changed')
-                if self.lab and new_candidate:
-                    try:self.lab.enrol(new_candidate)
-                    except Exception:logging.warning('Forward replay enrolment unavailable')
                 store.record(result)
             except Exception as exc:
                 logging.warning('Dashboard update failed: %s', exc)
@@ -186,12 +176,6 @@ class DashboardJournal:
                     logging.warning('AI shadow refresh unavailable; order rules unchanged')
                     research_errors.append('AI shadow unavailable')
 
-            if self.lab:
-                try:self.lab.refresh()
-                except Exception:
-                    research_errors.append('Replay lab unavailable')
-                    logging.warning('Replay lab refresh unavailable; no execution changes')
-
             self.health_event('Dashboard + Journal','DEGRADED' if journal_errors else 'HEALTHY','; '.join(journal_errors) or 'Journal refresh completed')
             self.health_event('Research','DEGRADED' if research_errors else 'OBSERVING' if self.shadow or self.reviewer else 'DISABLED','; '.join(research_errors) or 'Research has no order authority')
 
@@ -199,7 +183,4 @@ class DashboardJournal:
         try:
             if self.shadow:self.shadow.close()
         finally:
-            try:
-                if self.lab:self.lab.close()
-            finally:
-                if self.health:self.health.close(error=error)
+            if self.health:self.health.close(error=error)

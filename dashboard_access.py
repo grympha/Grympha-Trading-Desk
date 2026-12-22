@@ -24,7 +24,7 @@ TAB_GETS = {
     'livetest': ('/api/live-test', '/api/live-test.csv', '/api/live-test-signals.csv', '/api/signal-agent',
                  '/api/signal-calibration'),
     'quant': ('/api/quant-agent', '/api/quant-run'),
-    'lab': ('/api/replay', '/api/ai-shadow'),
+    'review': ('/api/ai-shadow',),   # AI shadow scoring shows on Trade Review
     'scout': ('/api/market-scout',),
     'home': ('/home', '/api/home'),
     'botdesk': ('/api/bot-desk',),

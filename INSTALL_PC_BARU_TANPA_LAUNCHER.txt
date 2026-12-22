@@ -217,11 +217,6 @@ amaran ke health_watchdog.json / health_alerts.jsonl; tiada amaran remote.
 Jangan jalankan dua salinan execution pada akaun sama. Rujuk
 PORTFOLIO_EXECUTION_HEALTH.md untuk pengiraan, scope dan batas ciri.
 
-RESEARCH LAB v1.13
-Counterfactual Replay dan Version Comparison berada di tab Research Lab.
-Jalankan replay_worker.py --diagnose untuk semak domain masa HISTORY secara
-read-only. Jangan salin quote/bar offset secara automatik. Sahkan raw history
-offset dan query offset (biasanya 0 UTC) secara berasingan, masukkan kos/slippage
-andaian dan Save. Tunggu horizon matang sebelum replay. Semua hasil SIMULATED,
-bukan broker P/L; tiada perubahan order live atau label latihan AI.
-Rujuk COUNTERFACTUAL_REPLAY_AND_VERSIONS.md untuk panduan lengkap dan CSV/retry.
+RESEARCH LAB (dibuang 22 Dis 2026)
+Tab Research Lab telah dibuang. Ujian strategi dengan data tick MT5 kini dibuat
+oleh Quant Agent (tab Quant Agent).

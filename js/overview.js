@@ -20,7 +20,6 @@ function render(){
  if(page==='settings'){renderControls(s);renderNews(s);renderStrategySettings(s);renderStrategyList(s);renderTelegram(s);}
  if(page==='review'){renderReview();renderAI();}
  if(page==='monitor'){renderPlatform();renderBackup(s);}
- if(page==='lab')renderLab();
  if(page==='trades')renderDaily();
  renderComparison(s);renderStatusBar(s);renderDuplicate(s);renderTradeSwitch(s);
  $('idea-label').textContent='ACTIVE MT5 TRADES';

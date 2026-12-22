@@ -29,8 +29,8 @@ $('chart').addEventListener('mousemove',chartHover);
 $('chart').addEventListener('mouseleave',()=>{$('chart-cross')?.setAttribute('visibility','hidden');$('chart-tip')?.classList.add('hidden');});
 for(const id of ['filter-strategy','filter-symbol','filter-status'])$(id).onchange=()=>{const s=snapshot();if(s)renderHistory(s);};
 $('ledger-filter').onchange=()=>{const s=snapshot();if(s)renderDemo(s);};
-document.addEventListener('click',e=>{const pageBtn=e.target.closest('[data-page-prev],[data-page-next]');if(pageBtn){const pager=pageBtn.closest('[data-pager]');if(pager){pagerGo(pager.dataset.pager,pageBtn.hasAttribute('data-page-next')?1:-1);}return;}const replay=e.target.closest('[data-lab]');if(replay){labDetails(replay.dataset.lab);return;}const audit=e.target.closest('[data-audit]');if(audit){auditDetails(audit.dataset.audit);return;}const review=e.target.closest('[data-review]');if(review){reviewDetails(review.dataset.review);return;}const r=e.target.closest('[data-trade]');if(r)tradeDetails(r.dataset.trade);});
-document.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const replay=e.target.closest('tr[data-lab]');if(replay){e.preventDefault();labDetails(replay.dataset.lab);return;}const audit=e.target.closest('tr[data-audit]');if(audit){e.preventDefault();auditDetails(audit.dataset.audit);return;}const review=e.target.closest('tr[data-review]');if(review){e.preventDefault();reviewDetails(review.dataset.review);return;}const r=e.target.closest('tr[data-trade]');if(r){e.preventDefault();tradeDetails(r.dataset.trade);}}});
+document.addEventListener('click',e=>{const pageBtn=e.target.closest('[data-page-prev],[data-page-next]');if(pageBtn){const pager=pageBtn.closest('[data-pager]');if(pager){pagerGo(pager.dataset.pager,pageBtn.hasAttribute('data-page-next')?1:-1);}return;}const audit=e.target.closest('[data-audit]');if(audit){auditDetails(audit.dataset.audit);return;}const review=e.target.closest('[data-review]');if(review){reviewDetails(review.dataset.review);return;}const r=e.target.closest('[data-trade]');if(r)tradeDetails(r.dataset.trade);});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){const audit=e.target.closest('tr[data-audit]');if(audit){e.preventDefault();auditDetails(audit.dataset.audit);return;}const review=e.target.closest('tr[data-review]');if(review){e.preventDefault();reviewDetails(review.dataset.review);return;}const r=e.target.closest('tr[data-trade]');if(r){e.preventDefault();tradeDetails(r.dataset.trade);}}});
 $('close-dialog').onclick=()=>$('details').close();
 $('export').onclick=()=>{const fields=['strategy','symbol','side','status','actual_entry','reference','volume','sl','tp1','tp2','profit','realised','currency','close_reason'];const q=v=>'"'+String(v??'').replaceAll('"','""')+'"';const rows=(data?.demo_orders||[]).filter(d=>$('filter-strategy').value==='ALL'||d.strategy===($('filter-strategy').value==='CURRENT'?view:$('filter-strategy').value));const csv=[fields.join(','),...rows.map(d=>fields.map(k=>q(String(d[k]??'').replace(/^([=+@-])/,"'$1"))).join(','))].join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download='mt5_trades.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 
@@ -51,7 +51,6 @@ function refreshPageData(page,now=false){
  if(page==='monitor'||page==='overview'&&!pageAllowed('monitor')){if(now||due('validator',30000))refreshValidator();}
  if(page==='overview')refreshEquity(now);
  if(page==='review'){refreshReview();refreshAI();}
- if(page==='lab')refreshLab();
  if(page==='livetest'&&(now||due('livetest',15000)))refreshLiveTest();   // 3-4 s server report; paper trades change once per 15 s bot cycle
  if(page==='botdesk')refreshBotDesk();
  if(page==='scout'&&(now||due('scout',60000)))refreshScout();
@@ -61,7 +60,7 @@ function refreshPageData(page,now=false){
 refresh();
 
 // Page tabs preserve filters, current strategy and background polling.
-const pageNames=['overview','positions','ledger','trades','history','review','lab','livetest','botdesk','scout','quant','monitor','settings','users'];
+const pageNames=['overview','positions','ledger','trades','history','review','livetest','botdesk','scout','quant','monitor','settings','users'];
 function showPage(){
  const requested=location.hash.slice(1),page=pageNames.includes(requested)&&pageAllowed(requested)?requested:'overview';
  for(const name of pageNames){const active=name===page,tab=$('tab-'+name);$('panel-'+name).hidden=!active;tab.classList.toggle('selected',active);tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
@@ -89,7 +88,7 @@ let labelQueued=false;
 new MutationObserver(()=>{if(labelQueued)return;labelQueued=true;requestAnimationFrame(()=>{labelQueued=false;labelTableCells();});}).observe($('dashboard'),{childList:true,subtree:true});
 labelTableCells();
 
-// v1.57 sub-tabs inside a page (Trade Review, Research Lab) and the Settings help toggle
+// v1.57 sub-tabs inside a page (Trade Review) and the Settings help toggle
 document.addEventListener('click',e=>{
  const b=e.target.closest('.subtabs [data-pane]');if(!b)return;
  const bar=b.parentElement;

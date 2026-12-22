@@ -1,5 +1,5 @@
 // Grympha Trading Desk dashboard · js/research.js
-// AI shadow scoring, System Health / portfolio guard, Research Lab replay.
+// AI shadow scoring, System Health / portfolio guard.
 // Load order (dashboard.html): core → overview → charts → settings → history → research → alerts → equity → app. All files share one global scope.
 'use strict';
 let aiData=null,aiLoading=false;
@@ -71,49 +71,3 @@ $('portfolio-form').onsubmit=async e=>{
   portfolioDirty=false;$('portfolio-message').textContent='Saved. Applies to new entry checks only. Existing positions/orders unchanged.';await refreshPlatform();
  }catch(err){$('portfolio-message').textContent='Not saved: '+err.message;}
 };
-
-let labData=null,labRequest=0,labDirty=false;
-function renderLab(){
- if(!$('lab-status'))return;
- const r=labData,a=r?.settings||{};
- $('lab-status').textContent=r?.error?'UNAVAILABLE · '+r.error:(r?.status||'WAITING')+' · '+(r?.candidate_count||0)+' candidates / '+(r?.replayed||0)+' datasets evaluated (incl. inconclusive) · '+(r?.health?.status||'Waiting for worker')+(r?.health?.last_error?' · '+r.health.last_error:'')
-  +(!r?.error&&a.cost_r==null?' · Fill in Cost (R) under Frozen replay assumptions (Replays tab) to start.':'')
-  +(!r?.error&&!a.timestamp_verified?' · Verify the tick offset there too.':'');
- $('lab-note').textContent=r?.note||'SIMULATED only. No results are inferred from missing ticks.';
- const symbols=[...new Set([...Object.values(data?.meta?.strategies||{}).flatMap(x=>x.symbols||[]),...(r?.recent||[]).map(x=>x.symbol)])];setOptions($('lab-symbol'),symbols,true);
- if(!labDirty){$('lab-enabled').checked=a.enabled??true;$('lab-verified').checked=!!a.timestamp_verified;$('lab-offset').value=a.tick_offset_hours??'';$('lab-query-offset').value=a.query_offset_hours??0;$('lab-cost').value=a.cost_r??'';$('lab-slip').value=a.slippage_r??0;$('lab-latency').value=a.latency_ms??200;$('lab-horizon').value=a.horizon_minutes??120;$('lab-gap').value=a.max_gap_seconds??10;}
- $('lab-versions').innerHTML=(r?.versions||[]).map(v=>`<article class="health-card"><b>${esc(v.name)}</b><small>${esc(v.id)} · ${v.baseline?'BASELINE':'CANDIDATE'} · frozen ${mt5Time(v.created)} ${tzTag()}</small><p>Exit ${esc(v.policy.exit_target)} · SL ×${v.policy.sl_multiplier} · TP ×${v.policy.tp_multiplier}<br>Max spread ${v.policy.max_spread_r}R · Model filter ${v.policy.min_model_r??'off'}</p></article>`).join('')||'<p class="muted">Start the updated bot to register the baseline and first candidate version.</p>';
- function metric(x){return x==null?'—':fmt(x,3)+'R';}
- $('lab-comparisons').innerHTML=(r?.comparisons||[]).map(v=>{const f=v.forward,e=v.all;return `<article class="review-pattern"><b>${esc(v.name)}</b> ${chip(f.status)}<p>Exploratory + forward: ${e.matched} matched / ${e.inconclusive} inconclusive · Baseline sum ${metric(e.baseline.sum_r)} / Candidate ${metric(e.candidate.sum_r)} · Delta per candidate ${metric(e.delta_mean_r)}</p><p><b>Enrolled forward only:</b> ${f.matched} candidates / ${f.days} UTC days · Baseline ${metric(f.baseline.sum_r)} / Candidate ${metric(f.candidate.sum_r)} · Delta ${metric(f.delta_mean_r)}</p><p>Forward paired day-block 95% interval: ${f.paired_day_block_ci95?f.paired_day_block_ci95.map(metric).join(' to '):'Not enough days'} · Avoided losses ${f.avoided_losses} / missed winners ${f.missed_winners}</p></article>`;}).join('')+((r?.comparisons||[])[0]?.forward?.note?`<p class="small muted">${esc(r.comparisons[0].forward.note)}</p>`:'')||'<p class="muted">No paired version results yet.</p>';
- paginate('lab-rows','lab-pager',(r?.recent||[]),(x,i)=>`<tr data-lab="${i}" role="button" tabindex="0"><td class="nowrap">${mt5Time(x.observed)}</td><td><b>${esc(x.symbol)}</b><small>${esc(x.strategy)}</small></td><td>${esc(x.actual_status)}</td><td>${esc(x.baseline?.status||'WAITING')}<small>${esc(x.baseline?.reason||'No baseline evaluation')}</small></td><td>${metric(x.baseline?.net_r)}</td><td>${esc(x.source)}<small>${esc(x.tick_hash.slice(0,12))}</small></td></tr>`,{pageSize:10,colspan:6,empty:'Waiting for a complete future tick window and verified assumptions.'});
-}
-function labDetails(index){
- const row=labData?.recent?.[Number(index)];if(!row)return;
- $('detail-content').innerHTML=`<div class="eyebrow">SIMULATED REPLAY · ${esc(row.symbol)} · ${esc(row.strategy)}</div><h2>Frozen dataset &amp; policy outcomes</h2><p class="small muted">Actual decision ${esc(row.actual_status)}. These hypothetical outcomes are not broker fills or live instructions.</p><pre class="review-json">${esc(JSON.stringify({assumptions_id:labData.assumptions_id,assumptions:labData.settings,...row},null,2))}</pre>`;$('details').showModal();
-}
-async function refreshLab(){
- const request=++labRequest;
- try{
-  if(demo){labData={status:'SAMPLE / NO ACTUAL REPLAY',versions:[],comparisons:[],recent:[]};renderLab();return;}
-  const query=new URLSearchParams({strategy:$('lab-strategy').value,symbol:$('lab-symbol').value});
-  const response=await fetch('api/replay?'+query,{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status+' · install complete v1.13 update');
-  const result=await response.json();if(request!==labRequest)return;labData=result;renderLab();
- }catch(e){if(request!==labRequest)return;labData={error:e.message};renderLab();}
-}
-async function labPost(path,body){
- const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Request':'controls'},body:JSON.stringify(body)});
- if(!res.ok)throw Error('HTTP '+res.status+' · verify field ranges / version limit');return res.json();
-}
-$('lab-settings-form').oninput=()=>{labDirty=true;};
-$('lab-settings-form').onsubmit=async e=>{
- e.preventDefault();if(demo){$('lab-message').textContent='Sample view: not saved.';return;}
- const body={enabled:$('lab-enabled').checked,timestamp_verified:$('lab-verified').checked,tick_offset_hours:$('lab-offset').value===''?null:Number($('lab-offset').value),query_offset_hours:Number($('lab-query-offset').value),cost_r:$('lab-cost').value===''?null:Number($('lab-cost').value),slippage_r:Number($('lab-slip').value),latency_ms:Number($('lab-latency').value),horizon_minutes:Number($('lab-horizon').value),max_gap_seconds:Number($('lab-gap').value)};
- try{await labPost('api/replay-settings',body);labDirty=false;$('lab-message').textContent='Frozen assumption profile saved. Applies to research only; changed profiles start a separate comparison.';await refreshLab();}catch(err){$('lab-message').textContent='Not saved: '+err.message;}
-};
-$('lab-version-form').onsubmit=async e=>{
- e.preventDefault();if(demo){$('lab-version-message').textContent='Sample view: not saved.';return;}
- const body={name:$('lab-version-name').value,policy:{exit_target:$('lab-target').value,sl_multiplier:Number($('lab-sl-mult').value),tp_multiplier:Number($('lab-tp-mult').value),max_spread_r:Number($('lab-spread').value),min_model_r:$('lab-model-min').value===''?null:Number($('lab-model-min').value)}};
- try{await labPost('api/replay-version',body);$('lab-version-message').textContent='Immutable research version registered. No live settings changed. Older candidates remain exploratory.';await refreshLab();}catch(err){$('lab-version-message').textContent='Not saved: '+err.message;}
-};
-for(const id of ['lab-strategy','lab-symbol'])$(id).onchange=()=>{labData=null;refreshLab();};
-

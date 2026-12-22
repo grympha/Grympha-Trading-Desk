@@ -98,7 +98,7 @@ class Store:
                               'CONFLUENCE':dict(label='Five-factor Confluence',symbols=c['symbols'],check_seconds=c['check_seconds'],
                                                 freshness_seconds=c['check_seconds']+60,enabled=c['enabled']),
                               'ORB':orb_meta(cfg)})
-        meta.update(replay_scope=None,replay_health=None,portfolio_scope=None,portfolio_snapshot=None,portfolio_last_check=None,health_watchdog=None,ai_scope=None,ai_health=dict(status='WAITING' if cfg.get('ai_shadow',{}).get('enabled',True) else 'DISABLED',mode='SHADOW',updated_epoch=now,orders_affected=False))
+        meta.update(portfolio_scope=None,portfolio_snapshot=None,portfolio_last_check=None,health_watchdog=None,ai_scope=None,ai_health=dict(status='WAITING' if cfg.get('ai_shadow',{}).get('enabled',True) else 'DISABLED',mode='SHADOW',updated_epoch=now,orders_affected=False))
         with self.connect() as db:
             from trade_controls import validate,DEFAULTS
             initial={**DEFAULTS,**cfg.get('trade_controls',{})}

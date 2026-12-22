@@ -101,6 +101,12 @@ class Licences(Base):
             L.verify(lic, now=NOW + 86400 + 1, root=self.user)
         self.assertIn('expired', str(e.exception))
 
+    def test_retired_research_lab_tab_is_dropped_not_refused(self):
+        lic = self.issue(tabs=['overview', 'lab', 'review'])          # an older licence's tab list
+        self.assertEqual(L.verify(lic, now=NOW, root=self.user)['tabs'], ['overview', 'review'])
+        with self.assertRaises(L.LicenceError):
+            self.issue(tabs=['lab'])                                  # nothing left: still refused
+
     def test_bad_inputs(self):
         for kw in (dict(acct='12a'), dict(name=''), dict(password='short1'), dict(password='lettersonly'),
                    dict(tabs=['nope']), dict(tabs=[]), dict(days=0), dict(days=400)):

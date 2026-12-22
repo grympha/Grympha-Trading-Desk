@@ -109,24 +109,13 @@ def build_server(store, port=8765, remote=(), access=None):
             host=self.headers.get('Host','')
             if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}') or origin!='http://'+host or self.headers.get('X-Dashboard-Request')!='controls' or self.headers.get('Content-Type')!='application/json':
                 return self.send(b'Forbidden','text/plain',403)
-            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/replay-settings','/api/replay-version','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots','/api/users-issue','/api/record-gate'):return self.send(b'Not found','text/plain',404)
+            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots','/api/users-issue','/api/record-gate'):return self.send(b'Not found','text/plain',404)
             if not post_allowed(acc(),self.path):return self.send(b'Admin only: this change is not available on a User licence','text/plain',403)
             if self.path in ('/api/strategy-settings','/api/pair-controls') and follows_admin(acc()):
                 return self.send(b"Your licence follows Admin's settings: only lots and risk sizing can change",'text/plain',403)
             try:
                 size=int(self.headers.get('Content-Length','0'))
                 if not 0<size<=4096:raise ValueError('Invalid length')
-                if self.path in ('/api/replay-settings','/api/replay-version'):
-                    from replay_lab import initialise,register_settings,add_version
-                    initialise(store)
-                    values=json.loads(self.rfile.read(size))
-                    with store.connect() as db:
-                        if self.path=='/api/replay-settings':key=register_settings(db,values)
-                        else:
-                            if not isinstance(values,dict) or set(values)!=set(('name','policy')):raise ValueError('Invalid version request')
-                            if db.execute('SELECT count(*) FROM strategy_versions').fetchone()[0]>=30:raise ValueError('Version limit reached')
-                            key=add_version(db,values['name'],values['policy'])
-                    return self.send(json.dumps({'ok':True,'id':key,'research_only':True}).encode(),'application/json')
                 if self.path in ('/api/trading-switch','/api/close-all'):   # this account (Overview)
                     import trading_switch
                     body=json.loads(self.rfile.read(size))
@@ -386,12 +375,6 @@ def build_server(store, port=8765, remote=(), access=None):
                 f=licence.ROOT/'admin'/'licences'/f'grympha_licence_{acct}.json'
                 if not f.is_file():return self.send(b'Licence not found','text/plain',404)
                 return self.send(f.read_bytes(),'application/json',attachment=f.name)
-            if path=='/api/replay':
-                from replay_lab import summary
-                query=parse_qs(urlsplit(self.path).query)
-                try:report=summary(store,query.get('strategy',['ALL'])[0],query.get('symbol',['ALL'])[0])
-                except ValueError:return self.send(b'Invalid research filters','text/plain',400)
-                return self.send(json.dumps(report,allow_nan=False).encode(),'application/json')
             if path=='/api/platform':
                 from platform_monitor import summary
                 return self.send(json.dumps(summary(store),allow_nan=False).encode(),'application/json')

@@ -44,13 +44,14 @@ PUBLIC_FILE = ROOT / 'licence_public_key.txt'
 LOCAL_FILE = ROOT / 'licence_local.json'
 LICENCE_GLOB = 'grympha_licence*.json'
 
-ALL_TABS = ('overview', 'positions', 'ledger', 'trades', 'history', 'review', 'lab', 'livetest',
+ALL_TABS = ('overview', 'positions', 'ledger', 'trades', 'history', 'review', 'livetest',
             'scout', 'quant', 'botdesk', 'monitor', 'settings', 'home')
 TAB_NAMES = {'overview': 'Overview', 'positions': 'Positions', 'ledger': 'Execution Ledger',
              'trades': 'Trading History', 'history': 'Signal Journal', 'review': 'Trade Review',
-             'lab': 'Research Lab', 'livetest': 'Live Test', 'scout': 'Market Scout', 'quant': 'Quant Agent',
+             'livetest': 'Live Test', 'scout': 'Market Scout', 'quant': 'Quant Agent',
              'botdesk': 'Bot Desk', 'monitor': 'System Health', 'settings': 'Settings',
              'home': 'Home (command center)'}
+RETIRED_TABS = ('lab',)   # Research Lab removed 22 Dec 2026: older licences may still list it
 DEFAULT_TABS = ('overview', 'positions', 'ledger', 'trades', 'review', 'scout', 'monitor', 'settings')
 DEFAULT_DAYS = 30
 LIVE_STRATEGIES = ('BBMA', 'CONFLUENCE', 'ORB')
@@ -193,7 +194,7 @@ def issue(acct, name, password, tabs=None, agents=None, agent_rules=None, days=D
     reset = old is None or bool(password)                 # keep + a password = Reset password (same sync key)
     if reset:
         validate_password(password)
-    tabs = list(DEFAULT_TABS if tabs is None else tabs)
+    tabs = [t for t in (DEFAULT_TABS if tabs is None else tabs) if t not in RETIRED_TABS]
     if not tabs or any(t not in ALL_TABS for t in tabs):
         raise LicenceError('Unknown tab in the tab list')
     agents = sorted(set(agents or []))

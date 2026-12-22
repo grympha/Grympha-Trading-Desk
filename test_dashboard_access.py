@@ -24,7 +24,7 @@ class Rules(unittest.TestCase):
     def test_gets(self):
         self.assertTrue(da.get_allowed(USER, '/api/market-scout'))
         self.assertTrue(da.get_allowed(USER, '/api/status'))
-        for path in ('/api/live-test', '/api/quant-agent', '/api/replay', '/home', '/api/home', '/api/settings-advice', '/api/users'):
+        for path in ('/api/live-test', '/api/quant-agent', '/home', '/api/home', '/api/settings-advice', '/api/users'):
             self.assertFalse(da.get_allowed(USER, path), path)
         self.assertTrue(all(da.get_allowed(ADMIN, p) for p in ('/api/live-test', '/api/users', '/home')))
 

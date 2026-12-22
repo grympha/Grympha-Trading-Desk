@@ -230,4 +230,4 @@ same-origin scripts only. `?still` skips the intro; `?scene=table` opens a given
 - **README.md** — install, run modes, decision sequence overview.
 - **PROJECT_PROMPTS.md** — rebuild / continue-dev / assistant / strategy-only prompt pack.
 - **DASHBOARD_SETUP.md**, **DEMO_EXECUTION.md**, **PORTFOLIO_EXECUTION_HEALTH.md**,
-  **TRADE_REVIEW.md**, **COUNTERFACTUAL_REPLAY_AND_VERSIONS.md** — subsystem guides.
+  **TRADE_REVIEW.md** — subsystem guides.
