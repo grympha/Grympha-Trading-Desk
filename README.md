@@ -22,6 +22,24 @@ calendar in the launcher's **Check requirements** before trading, and start on D
 If you would like to support this project and use the same broker as me, please register with this link
 (it is my referral link): **[https://my.roboforex.com/en/?a=uvdd](https://my.roboforex.com/en/?a=uvdd)**
 
+## Getting a licence
+
+Grympha runs only with a **licence**. Each licence is made for one MT5 account number and comes with a
+temporary password.
+
+1. Send me a licence request by Telegram (**[@Grympha](https://t.me/Grympha)**) or email (**[grympha@gmail.com](mailto:grympha@gmail.com)**) with your name and
+   your **MT5 account number** (never your MT5 password: I never need it).
+2. I send you a licence file (`grympha_licence_<account>.json`) and a temporary password.
+3. Put the licence file in the Grympha folder and start the launcher (`START_APP.cmd`).
+4. Log in with your account number and the temporary password, then choose your own new password.
+5. Open MT5 logged in to that same account. The bot starts only when the account matches the licence.
+
+<img src="assets/telegram_qr.png" alt="Telegram QR code for @Grympha" width="160">
+
+Your licence says which strategies, agents and dashboard tabs you get and until when. Renewals and changes
+reach your launcher by themselves; you do not need a new file. Please do not post your account number in a
+public GitHub issue.
+
 ## What it does
 
 | Area | What you get |
@@ -58,7 +76,9 @@ are read-only and have no order authority.
 ## Getting started
 
 1. Install **Python 3.11 (64-bit)** and your broker's **MetaTrader 5**, then log in to your account in MT5.
-2. Put this folder somewhere writable (not Program Files) and double-click **`START_APP.cmd`**.
+2. Put this folder somewhere writable (not Program Files), add your licence file (see
+   [Getting a licence](#getting-a-licence)) and double-click **`START_APP.cmd`**. Log in with your account
+   number and password.
 3. In the launcher: **Setup / Install requirements**, **Choose MT5 terminal**, **Configure pairs**, install
    the **Calendar EA** and **Check requirements**.
 4. Keep **Analysis only** selected and press **Start bot**. The dashboard opens in your browser.
