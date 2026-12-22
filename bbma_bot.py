@@ -339,6 +339,12 @@ def run(args):
     with RuntimeLock(ROOT/'bot.runtime.lock'):return _run(args)
 
 
+def next_wake(now, poll, offset=2):
+    """Next fixed clock slot `offset` s after a multiple of `poll` (15 s -> :02 :17 :32 :47), so the cycle keeps a
+    steady rhythm and sees each M1/M5 candle 2 s after it closes. A long cycle skips to the next free slot."""
+    return (math.floor((now-offset)/poll)+1)*poll+offset
+
+
 def _run(args):
     try:
         from dotenv import load_dotenv
@@ -581,6 +587,8 @@ def _run(args):
                     # executor (all the usual live checks); exits mirror the simulation in refresh().
                     try:
                         import agent_execution
+                        if agent_execution.mirror_due(store):   # copy a fresh agent exit / stop move now, not one cycle later
+                            executor.refresh()
                         n=agent_execution.step(executor)
                         if n:print(f'Live Test agents trading live: {n} new entr{"y" if n==1 else "ies"} handed to the executor',flush=True)
                     except Exception as exc:
@@ -687,9 +695,9 @@ def _run(args):
             if store:
                 try:store.beat()   # alive even when no scanner recorded this cycle (all pairs off)
                 except Exception as exc:logging.warning('Heartbeat not written: %s', exc)
-            wake=time.time()+cfg['poll_seconds'];fast=0
+            wake=next_wake(time.time(),cfg['poll_seconds']);fast=0
             while time.time()<wake:   # Close all (Overview / Admin) is sent within ~5 s, not at the next cycle
-                time.sleep(1)
+                time.sleep(max(.05,min(1,wake-time.time())))   # land on the slot, not up to 1 s after it
                 if executor and store and time.time()-fast>=3:
                     try:
                         import trading_switch

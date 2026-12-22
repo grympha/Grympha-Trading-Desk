@@ -988,14 +988,24 @@ class LiveTestEngine:
             with self.store.connect() as db:
                 yield db
 
+    AGENT_REFRESH_SECONDS = 60
+
     def _save_agent(self, la):
+        # ~850 agents x every cycle: skip a row whose only change is the latest price time (shown on the page,
+        # refreshed once a minute). Any state, status, signal or feed change is written at once.
+        config = json.dumps(la.agent.config)
+        state = json.dumps(dict(state=la.state, last_signal=la.last_signal, feed=la.feed_status), default=str)
+        sig, now = (config, la.status, state), time.time()
+        if getattr(la, '_saved', None) == sig and now - getattr(la, '_saved_at', 0) < self.AGENT_REFRESH_SECONDS:
+            return
         with self._db() as db:
             db.execute('INSERT OR REPLACE INTO live_test_agents VALUES (?,?,?,?,?,?,?,?)',
                        (la.id, la.agent.strategy_id, la.base_symbol, la.agent.config_id,
-                        json.dumps(la.agent.config), la.status,
+                        config, la.status,
                         json.dumps(dict(state=la.state, last_tick=la.last_tick_epoch,
                                         last_signal=la.last_signal, feed=la.feed_status)),
-                        time.time()))
+                        now))
+        la._saved, la._saved_at = sig, now
 
     def _save_position(self, pos):
         with self._db() as db:

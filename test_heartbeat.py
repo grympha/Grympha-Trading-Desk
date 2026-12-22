@@ -19,7 +19,7 @@ class Heartbeat(unittest.TestCase):
 
     def test_bot_loop_beats_every_cycle(self):
         src = (Path(__file__).parent / 'bbma_bot.py').read_text(encoding='utf-8')
-        loop_end = src.index("wake=time.time()+cfg['poll_seconds']")   # the wait between cycles
+        loop_end = src.index("wake=next_wake(time.time(),cfg['poll_seconds'])")   # the wait between cycles
         self.assertIn('store.beat()', src[loop_end - 300:loop_end])
 
 

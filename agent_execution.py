@@ -199,6 +199,26 @@ def _sim(store, trade_id):
     return ('CLOSED', json.loads(row['payload'])) if row else (None, None)
 
 
+def mirror_due(store) -> bool:
+    """True when a live agent position has something new to copy from its simulated trade (an exit, a partial,
+    a stop move). The bot then syncs with the broker right after the Live Test cycle instead of one cycle later."""
+    with store.connect() as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='demo_orders'").fetchone():
+            return False                                   # no live trade ever placed on this desk
+        rows = db.execute("SELECT payload FROM demo_orders WHERE strategy LIKE 'AGENT:%' AND status IN ('OPEN','OPEN_PARTIAL')").fetchall()
+    for r in rows:
+        p = json.loads(r['payload'])
+        if not p.get('trade_id'):
+            continue
+        state, sim = _sim(store, p['trade_id'])
+        if state == 'CLOSED' and not p.get('mirror_close_order'):
+            return True
+        if state == 'OPEN' and (sim.get('partial_done') and not p.get('mirror_partial_order')
+                                or sim.get('stop') is not None and sim.get('stop') != (p.get('mirror') or {}).get('sim_stop')):
+            return True
+    return False
+
+
 def mirror(ex, row, p, pos):
     """Copy the simulated trade's exit, partial close and stop moves onto the live position.
     One broker action per refresh; each action is sent once and never automatically resent."""

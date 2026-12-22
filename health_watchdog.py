@@ -54,6 +54,9 @@ def notify(meta,text,send=None):
         (send or telegram_config.send)(*creds,tag_message(text));return True
     except Exception:return False
 
+POLL=5   # seconds; the stale alert needs 90 s of silence, so 5 s is plenty and keeps the bot's database quieter
+KEYS=('health_session','health_shutdown','running','heartbeat','telegram_prefs')   # only what inspect()/notify() read
+
 def run(db_path,pid,session,timeout,send=None):
     root=Path(db_path).parent;last=None;meta={}
     # only the desk's own database (beside .env) may alert: a test copy in a temp folder never messages the phone
@@ -62,7 +65,7 @@ def run(db_path,pid,session,timeout,send=None):
         now=time.time()
         try:
             with sqlite3.connect(db_path,timeout=2) as db:
-                meta={k:json.loads(v) for k,v in db.execute('SELECT key,value FROM meta')}
+                meta={k:json.loads(v) for k,v in db.execute('SELECT key,value FROM meta WHERE key IN (%s)'%','.join('?'*len(KEYS)),KEYS)}
             status=inspect(meta,alive(pid),session,timeout,now)
         except Exception:status='BOT EXITED' if alive(pid) is False else 'DATABASE UNAVAILABLE'
         if status=='SUPERSEDED':return
@@ -74,12 +77,12 @@ def run(db_path,pid,session,timeout,send=None):
             with (root/'health_alerts.jsonl').open('a') as stream:stream.write(json.dumps(report)+'\n')
         try:
             with sqlite3.connect(db_path,timeout=2) as db:
-                db.execute('PRAGMA synchronous=NORMAL')  # do not force a disk flush every 2 s
+                db.execute('PRAGMA synchronous=NORMAL')  # do not force a disk flush every few seconds
                 current=db.execute("SELECT value FROM meta WHERE key='health_session'").fetchone()
                 if current and json.loads(current[0])==session:db.execute("INSERT OR REPLACE INTO meta VALUES ('health_watchdog',?)",(json.dumps(report),))
         except Exception:pass
         if status in ('STOPPED','BOT EXITED','BOT ERROR'):return
-        last=status;time.sleep(2)
+        last=status;time.sleep(POLL)
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--db',required=True);p.add_argument('--pid',required=True,type=int);p.add_argument('--session',required=True);p.add_argument('--timeout',type=float,default=90)
     a=p.parse_args();run(a.db,a.pid,a.session,max(10,a.timeout))

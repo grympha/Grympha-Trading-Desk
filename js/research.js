@@ -41,7 +41,7 @@ function renderPlatform(){
  const agents=['BBMA Scanner','BBMA Executor','BBMA Trade Monitor','CONFLUENCE Scanner','CONFLUENCE Executor','CONFLUENCE Trade Monitor','ORB Scanner','ORB Executor','ORB Trade Monitor','Risk Check','Dashboard + Journal','Research'];
  $('health-components').innerHTML=agents.map(name=>[name,health[name]||{status:'WAITING',note:'Waiting for first heartbeat'}]).map(([name,h])=>`<div class="health-card"><b>${esc(name)}</b><strong>${esc(!h.updated_epoch?'WAITING':!p?.bot_online||!apiOnline||paused?'LAST REPORTED':h.status!=='DISABLED'&&now()-h.updated_epoch>(h.freshness_seconds||p?.freshness_seconds||90)?'STALE':h.status)}</strong><small>${esc(h.note)} · ${h.updated_epoch?mt5Time(h.updated_epoch)+' '+tzTag():'—'}</small></div>`).join('')||'<p class="muted">Waiting for module heartbeats.</p>';
  const w=p?.watchdog;
- $('watchdog-state').textContent=w?'External watchdog: '+(now()-w.updated_epoch>10?'LAST REPORTED / STALE · ':'')+w.status+' · '+mt5Time(w.updated_epoch)+' '+tzTag():'External watchdog: unavailable, disabled or not yet sampled';
+ $('watchdog-state').textContent=w?'External watchdog: '+(now()-w.updated_epoch>20?'LAST REPORTED / STALE · ':'')+w.status+' · '+mt5Time(w.updated_epoch)+' '+tzTag():'External watchdog: unavailable, disabled or not yet sampled';
  const recent=(p?.alerts||[]).filter(a=>now()-a.updated_epoch<7*86400);
  $('health-alerts').innerHTML=recent.slice().reverse().map(a=>`<p>${mt5Time(a.updated_epoch)} ${tzTag()} · ${esc(ltCode(a.status))}</p>`).join('')||'<p class="muted">No watchdog alerts in the last 7 days.</p>';
  $('platform-updated').textContent=p?.error||'Broker risk snapshot '+mt5Time(r?.updated_epoch)+' '+tzTag()+(stale?' · STALE':'');

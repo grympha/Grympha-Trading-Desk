@@ -216,6 +216,23 @@ class Mirror(Base):
         self.assertEqual(self.rows()[0]['status'], 'CLOSED')
         self.assertEqual(sum(1 for r in self.mt5.sent if 'mirror close' in r.get('comment', '')), 1)
 
+    def test_mirror_due_only_when_the_simulation_has_news(self):
+        self.assertFalse(ae.mirror_due(self.store))                    # no live agent trade
+        ex, pos = self.opened(lot=.02)
+        self.assertFalse(ae.mirror_due(self.store))                    # copied, nothing new
+        self.sim(stop=1.0995)
+        self.assertTrue(ae.mirror_due(self.store))                     # trail / break-even moved
+        ex.refresh()
+        self.assertFalse(ae.mirror_due(self.store))
+        self.sim(stop=1.0995, partial_done=True, partial_fraction=.5)
+        self.assertTrue(ae.mirror_due(self.store))
+        ex.refresh()
+        self.assertFalse(ae.mirror_due(self.store))
+        self.close_sim(pos)
+        self.assertTrue(ae.mirror_due(self.store))                     # Live Test exit
+        ex.refresh()
+        self.assertFalse(ae.mirror_due(self.store))                    # close sent once: not due again
+
     def test_switching_off_keeps_mirroring_the_open_trade(self):
         ex, pos = self.opened()
         ae.set_enabled(self.store, self.agent_id, False)
