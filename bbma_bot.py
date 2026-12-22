@@ -479,6 +479,10 @@ def _run(args):
                 notifier.lifecycle(f"▶ Grympha bot started · {notifier.mode} · {len(cfg['symbols'])} pairs · strategies BBMA, Confluence"+(', ORB' if orb_runner else ''))
             except Exception as exc:
                 logging.warning('Telegram alerts unavailable: %s', exc)
+        link=None
+        if not args.once:
+            from mt5_link import Link
+            link=Link(mt5,kw,alert=notifier.lifecycle if notifier else None)   # reconnect + down/back alerts, never trades
         if live_engine:
             try:
                 from signal_agent import SignalAgent, telegram_text
@@ -506,6 +510,9 @@ def _run(args):
         licence_checked=time.time()
         report_sent=report_read=0;follow_job=None
         while True:
+            if link:
+                try:link.check()
+                except Exception as exc:logging.warning('MT5 link check failed: %s', exc)
             journal.refresh_sources(executor.news if executor else calendar)
             journal.submission_errors.clear()
             disabled=disabled_pairs(store)

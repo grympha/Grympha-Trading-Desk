@@ -122,6 +122,36 @@ class Alerts(unittest.TestCase):
         self.drain(n)
         self.assertIn('early exit', self.sent[-1])
 
+    def test_needs_attention_alerts_once_per_problem(self):
+        agent = dict(ROW, key='a1', strategy='LT · B6', status='OPEN', actual_sl=3870.0)
+        frames = [snap(), snap([agent]),
+                  snap([dict(agent, actual_sl=0.0)]),                                          # stop removed at the broker
+                  snap([dict(agent, actual_sl=0.0)]),                                          # same problem: no repeat
+                  snap([dict(agent, mirror={'sim_status': 'MISSING'},
+                             mirror_close_order={'status': 'REJECTED', 'epoch': 1, 'note': 'Market closed'})]),
+                  snap([dict(agent, mirror_close_order={'status': 'REJECTED', 'epoch': 99})]),   # retry a minute later
+                  snap([dict(agent, mirror_sl={'1': {'status': 'REJECTED'}, '2': {'status': 'REJECTED'},
+                                               '3': {'status': 'REJECTED'}})]),
+                  snap([dict(agent, status='CLOSED', actual_sl=0.0, close_reason=4, realised=-1.0)])]
+        n = self.notifier(frames)
+        got = [[e for e in n.check() if e == 'attention'] for _ in frames]
+        self.drain(n)
+        self.assertEqual([len(g) for g in got], [0, 0, 1, 0, 2, 0, 1, 0])
+        texts = [t for t in self.sent if 'Needs attention' in t]
+        self.assertIn('NO stop-loss', texts[0])
+        self.assertIn('was not found', texts[1]); self.assertIn('refused the live-agent close', texts[2])
+        self.assertIn('refused 3 stop moves', texts[3])
+
+    def test_saving_from_an_older_page_keeps_the_hidden_switches(self):
+        tn.save_prefs(self.store, {**tn.defaults(), 'record_gate': False})
+        page = {k: v for k, v in tn.defaults().items() if k not in ('record_gate', 'attention')}
+        saved = tn.save_prefs(self.store, {**page, 'filled': False})
+        self.assertEqual((saved['record_gate'], saved['attention'], saved['filled']), (False, True, False))
+        with self.assertRaises(ValueError):
+            tn.save_prefs(self.store, {'entry_signal': 'yes'})
+        with self.assertRaises(ValueError):
+            tn.save_prefs(self.store, {'not_an_event': True})
+
     def test_new_setup_alert_marks_analysis_only(self):
         sig = dict(key='ORB|XAUUSD:x', strategy='ORB', symbol='XAUUSD', side='BUY', setup='ORB_RETEST', signal_kind='REFERENCE',
                    lifecycle='REFERENCE', reference_current=True, entry=3000.0, stop_loss=2990.0, tp1=3010.0, tp2=3020.0, created=time.time())

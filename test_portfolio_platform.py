@@ -160,6 +160,30 @@ class Health(unittest.TestCase):
         self.assertEqual(inspect(meta,False,'s',60,120),'STOPPED')
         meta['health_shutdown']['error']='RuntimeError'
         self.assertEqual(inspect(meta,False,'s',60,120),'BOT ERROR')
+    def test_watchdog_alerts_once_on_death_or_stall_and_on_recovery(self):
+        from health_watchdog import alert_text,notify
+        self.assertIn('stopped unexpectedly',alert_text('BOT EXITED','WATCHING',90))
+        self.assertIn('no heartbeat for over 90 s',alert_text('HEARTBEAT STALE','WATCHING',90))
+        self.assertIsNone(alert_text('HEARTBEAT STALE','HEARTBEAT STALE',90))         # once, not every 2 s
+        self.assertIn('responding again',alert_text('WATCHING','HEARTBEAT STALE',90))
+        for quiet in ('STOPPED','BOT ERROR','WATCHING','SUPERSEDED'):                  # clean stops: the bot says it itself
+            self.assertIsNone(alert_text(quiet,'WATCHING',90))
+        sent=[]
+        with patch('telegram_config.active',return_value=('t','c')):
+            self.assertTrue(notify({},'x',lambda t,c,m:sent.append(m)))
+            self.assertFalse(notify({'telegram_prefs':{'health':False}},'y',lambda t,c,m:sent.append(m)))
+        with patch('telegram_config.active',return_value=None):
+            self.assertFalse(notify({},'z',lambda t,c,m:sent.append(m)))
+        self.assertEqual(len(sent),1)
+    def test_watchdog_in_a_temp_folder_never_messages(self):
+        import health_watchdog
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td, patch('health_watchdog.notify') as n:
+            store=Store(Path(td)/'db.sqlite3');store.start(dict(symbols=['AUDUSD'],poll_seconds=15))
+            from runtime_health import HealthMonitor
+            h=HealthMonitor(store,{})
+            health_watchdog.run(str(store.path),2147483647,h.session,90)
+            store.stop()
+            n.assert_not_called()
     def test_same_folder_lock_refuses_second_owner_then_releases(self):
         with tempfile.TemporaryDirectory() as td:
             file=Path(td)/'bot.runtime.lock'

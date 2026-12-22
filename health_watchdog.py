@@ -1,4 +1,7 @@
-"""External local-only observer. Never restarts bots, sends messages or touches MT5."""
+"""External observer. Never restarts bots or touches MT5. When the bot dies without a clean stop, or stops
+answering, it sends ONE Telegram alert (and one when a stalled bot answers again), because the bot's own
+"stopped" message only goes out on a clean exit. Uses the launcher's Telegram settings and the dashboard's
+'health' alert switch; never prints the token."""
 import argparse,json,os,sqlite3,time
 from pathlib import Path
 
@@ -27,8 +30,34 @@ def inspect(meta,pid_is_alive,session,timeout,now):
     if now-meta.get('heartbeat',0)>timeout:return 'HEARTBEAT STALE'
     return 'WATCHING' if pid_is_alive else 'PROCESS STATE UNKNOWN'
 
-def run(db_path,pid,session,timeout):
-    root=Path(db_path).parent;last=None
+ALERTS={'BOT EXITED':'\U0001F6D1 Grympha bot stopped unexpectedly (the process ended without a clean stop).\n'
+                     'Trailing stops, live-agent copies and the Friday close are paused; broker SL/TP still protect open trades.\n'
+                     'Start it again from the launcher.',
+        'HEARTBEAT STALE':'\u26A0 Grympha bot is not responding (no heartbeat for over {t:.0f} s).\n'
+                          'Trailing stops, live-agent copies and the Friday close are paused; broker SL/TP still protect open trades.\n'
+                          'Check the bot window or restart it from the launcher.'}
+
+def alert_text(status,last,timeout):
+    """Telegram text for a status change, or None."""
+    if status in ALERTS and status!=last:return ALERTS[status].format(t=timeout)
+    if last=='HEARTBEAT STALE' and status=='WATCHING':return '\u2705 Grympha bot is responding again.'
+    return None
+
+def notify(meta,text,send=None):
+    """Send one alert unless the dashboard's 'health' switch is off or Telegram is not set up. Never raises."""
+    try:
+        if (meta.get('telegram_prefs') or {}).get('health') is False:return False
+        import telegram_config
+        from desk_identity import tag_message
+        creds=telegram_config.active()
+        if not creds:return False
+        (send or telegram_config.send)(*creds,tag_message(text));return True
+    except Exception:return False
+
+def run(db_path,pid,session,timeout,send=None):
+    root=Path(db_path).parent;last=None;meta={}
+    # only the desk's own database (beside .env) may alert: a test copy in a temp folder never messages the phone
+    alerts=send is not None or root.resolve()==Path(__file__).resolve().parent
     while True:
         now=time.time()
         try:
@@ -37,6 +66,8 @@ def run(db_path,pid,session,timeout):
             status=inspect(meta,alive(pid),session,timeout,now)
         except Exception:status='BOT EXITED' if alive(pid) is False else 'DATABASE UNAVAILABLE'
         if status=='SUPERSEDED':return
+        text=alert_text(status,last,timeout)
+        if text and alerts:notify(meta,text,send)
         report=dict(status=status,updated_epoch=now,session=session,parent_pid=pid,local_only=True)
         temporary=root/'health_watchdog.json.tmp';temporary.write_text(json.dumps(report));temporary.replace(root/'health_watchdog.json')
         if status!=last and status not in ('WATCHING','STOPPED'):

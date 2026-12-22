@@ -26,7 +26,8 @@ EVENTS = {  # key: (label, default)
     'sl_hit': ('Closed at stop-loss', True),
     'closed_other': ('Closed early (bot early exit / manual / stop-out)', True),
     'order_rejected': ('Order rejected / cancelled', True),
-    'health': ('Bot started/stopped, another bot on the account', True),
+    'health': ('Bot started/stopped/down, MT5 disconnected, another bot on the account', True),
+    'attention': ('Live trade needs attention: no stop-loss, Live Test twin lost, broker refused a copy', True),
     'setup_board': ('Live setup board (one message per setup, edited as it progresses)', False),
     'signal_agent': ('Signal Agent: grade-A Live Test setup (simulated, never traded)', False),
     'record_gate': ('Validator: new block/unblock proposals and blocked entries', True),
@@ -60,7 +61,10 @@ def load_prefs(store) -> dict:
 
 
 def save_prefs(store, prefs) -> dict:
-    clean = validate(prefs)
+    """Save the switches sent; a switch the page does not show (older page) keeps its saved value."""
+    if not isinstance(prefs, dict):
+        raise ValueError('Telegram preferences must be an object')
+    clean = validate({**load_prefs(store), **prefs})
     with store.connect() as db:
         db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (PREFS_KEY, json.dumps(clean)))
     return clean
@@ -123,6 +127,34 @@ def signal_message(sig, mode, trading):
             f"Entry {_px(sig.get('entry'))} · SL {_px(sig.get('stop_loss'))} · TP1 {_px(sig.get('tp1'))} · TP2 {_px(sig.get('tp2'))}{note}")
 
 
+REFUSED = ('CHECK_REJECTED', 'NO_FILLING_POLICY', 'REJECTED')
+
+
+def attention(orders, mode):
+    """(key, text) for each open live trade that needs a human look; each key is announced once."""
+    out = []
+    for o in orders:
+        if o.get('status') not in OPEN:
+            continue
+        head = f"{o.get('symbol')} {o.get('side')} {o.get('volume') or ''} lots · {_name(o)} · {mode}".replace('  ', ' ')
+        key = o['key']
+        if o.get('actual_sl') is not None and not o.get('actual_sl'):
+            out.append((f'{key}:nosl', f"\u26A0 Needs attention: open trade has NO stop-loss at the broker\n{head}\nSet a stop in MT5 or close it."))
+        if (o.get('mirror') or {}).get('sim_status') == 'MISSING':
+            out.append((f'{key}:missing', f"\u26A0 Needs attention: the Live Test trade behind this live position was not found\n{head}\n"
+                                          "Its exit and trailing will not be copied; broker SL/TP still protect it. Manage it in MT5."))
+        for k, what in (('mirror_close_order', 'close'), ('mirror_partial_order', 'partial close')):
+            s = o.get(k) or {}
+            if s.get('status') in REFUSED:
+                out.append((f"{key}:{k}", f"\u26A0 Needs attention: the broker refused the live-agent {what}\n{head}\n"
+                                                        f"{(s.get('note') or s.get('status'))}"[:300] + "\nThe bot retries after a minute; check MT5 if it keeps failing."))
+        refused = sum(1 for v in (o.get('mirror_sl') or {}).values() if isinstance(v, dict) and v.get('status') == 'REJECTED')
+        if refused >= 3:
+            out.append((f'{key}:slrefused', f"\u26A0 Needs attention: the broker refused {refused} stop moves copied from Live Test\n{head}\n"
+                                            "The live stop may be looser than the Live Test stop. Check it in MT5."))
+    return out
+
+
 # ---------------------------------------------------------------- notifier
 class Notifier:
     def __init__(self, store, cfg, mode='ANALYSIS', send=None):
@@ -145,7 +177,8 @@ class Notifier:
 
     def _save_seen(self):
         rows = dict(list(self.seen['rows'].items())[-400:]); sigs = self.seen['signals'][-400:]
-        self.seen = dict(rows=rows, signals=sigs, duplicates=self.seen.get('duplicates', ''), daily_target=self.seen.get('daily_target', ''))
+        self.seen = dict(rows=rows, signals=sigs, duplicates=self.seen.get('duplicates', ''), daily_target=self.seen.get('daily_target', ''),
+                         attention=self.seen.get('attention', [])[-400:])
         with self.store.connect() as db:
             db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (SEEN_KEY, json.dumps(self.seen)))
 
@@ -253,6 +286,12 @@ class Notifier:
                     if resumes(goal) else "\nAll bot trades are being closed; no new entries until MT5 server midnight.")
             emit('health', head + tail)
         self.seen['daily_target'] = goal_sig
+        notes = self.seen.setdefault('attention', [])
+        for key, text in attention(orders, self.mode):
+            if key not in notes:
+                emit('attention', text)
+                notes.append(key)
+        del notes[:-400]
         self._save_seen()
         return sent
 
