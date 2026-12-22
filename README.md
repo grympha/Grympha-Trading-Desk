@@ -8,8 +8,19 @@ You stay in control. The desk starts in **analysis only** mode and sends no orde
 on step by step: per account (DEMO or REAL), per strategy, per pair and per agent. It never asks for or stores
 your broker password. It connects to an MT5 terminal you have already logged in to.
 
-> Trading carries real risk of loss. Grympha is a tool, not financial advice. Past and simulated results do
-> not promise future results. Try everything on a DEMO account first.
+> **Risk warning.** Trading forex, gold, indices and crypto on margin is high risk and is not suitable for
+> everyone. Leverage makes losses grow as fast as gains, and you can lose some or all of the money in your
+> account. Only trade money you can afford to lose. Grympha is a tool, not financial advice. Past and
+> simulated results do not promise future results. Try everything on a DEMO account first.
+
+## Broker
+
+Grympha has been built and tested **only with RoboForex** (MetaTrader 5). Other MT5 brokers can work too, but
+they are **not tested**: check the symbol names (suffixes), the server clock offset, spreads and the MT5 news
+calendar in the launcher's **Check requirements** before trading, and start on DEMO.
+
+If you would like to support this project and use the same broker as me, please register with this link
+(it is my referral link): **[https://my.roboforex.com/en/?a=uvdd](https://my.roboforex.com/en/?a=uvdd)**
 
 ## What it does
 
