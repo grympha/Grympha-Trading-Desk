@@ -72,7 +72,7 @@ function usersTrading(acct,c,r){   // v1.74: Admin's switch and Close all for th
    got+=mine&&rc.close_done?` <span class="chip good">closed${rc.close_left?' · '+rc.close_left+' left':''}</span>`
     :mine?` <span class="chip warn">closing</span>`:(Date.now()/1000-want.at<3600?` <span class="chip warn">Close all waiting for their bot</span>`:'');}
  }else if(off||want)got=`<span class="small muted">No report from their bot yet</span>`;
- return `<div class="ur-trading"><span>Trading</span><span class="chip ${off?'bad':'good'}">${off?'OFF':'ON'}</span>${got}
+ return `<div class="ur-trading"><span class="chip ${off?'bad':'good'}">Trading ${off?'OFF':'ON'}</span>${got}
   <button type="button" class="button small" data-user-off="${esc(acct)}" data-off="${off?'0':'1'}">${off?'Switch on':'Switch off'}</button>
   <button type="button" class="button small ur-close" data-user-close="${esc(acct)}">Close all</button></div>`;
 }
@@ -85,23 +85,25 @@ function renderUsers(){
  $('users-summary').textContent=rows.length?`${rows.length} user${rows.length===1?'':'s'}, ${fresh} reporting`:'';
  $('users-list').innerHTML=rows.length?rows.map(([acct,x])=>{const d=left(x.expires);
   const tabs=(x.tabs||[]).map(t=>u.tabs[t]||t).join(', ');
-  return `<article class="user-row"><div class="ur-who"><b class="ur-name">${esc(x.name)}</b><span class="ur-acct">${esc(acct)}</span>
-   <span class="ur-mode">${x.follow_admin===false?'Own pairs and hours':'Follows your settings'}</span></div>
-   <div class="ur-licence"><span>${(x.strategies||[]).map(k=>USER_STRATEGY_NAMES[k]||esc(k)).join(', ')||'No strategy'}, ${(x.agents||[]).length} agents</span>
-   <span title="${esc(tabs)}">${(x.tabs||[]).length} tabs</span>
-   <span>Ends ${new Date(x.expires*1000).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span></span>
-   <span>${usersOnline(x)}</span></div>
+  const meta=[(x.strategies||[]).map(k=>USER_STRATEGY_NAMES[k]||esc(k)).join(', ')||'No strategy',`${(x.agents||[]).length} agents`,
+   `<span title="${esc(tabs)}">${(x.tabs||[]).length} tabs</span>`,
+   `ends ${new Date(x.expires*1000).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span>`,usersOnline(x)];
+  return `<article class="user-row"><div class="ur-head"><div class="ur-who"><b class="ur-name">${esc(x.name)}</b>
+   <span class="ur-acct">${esc(acct)} <span class="ur-mode">${x.follow_admin===false?'own pairs and hours':'follows your settings'}</span></span></div>
+   <div class="ur-side">${usersTrading(acct,(u.controls||{})[acct]||{},u.reports&&u.reports[acct])}
+   <div class="ur-actions"><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button><a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></div></div></div>
    ${usersResult(u.reports&&u.reports[acct],u.report_on)}
    ${usersCompare((u.compare||{})[acct],u.reports&&u.reports[acct])}
-   ${usersTrading(acct,(u.controls||{})[acct]||{},u.reports&&u.reports[acct])}
-   <div class="ur-actions"><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button><a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></div></article>`;}).join('')
+   <div class="ur-meta">${meta.join('<span class="ur-dot" aria-hidden="true"></span>')}</div></article>`;}).join('')
   :'<p class="user-empty small">No users yet. Fill in the form below to create the first licence.</p>';
 }
 $('users-form').addEventListener('input',()=>{usersFormDirty=true;});
 $('user-follow-admin').addEventListener('change',followLock);
 $('user-new-password').onclick=()=>{$('user-password').value=usersTempPassword();};
-$('user-edit-cancel').onclick=()=>setUsersEditing(null);
-$('user-new').onclick=()=>{setUsersEditing(null);$('users-form').scrollIntoView({block:'start'});$('user-acct').focus({preventScroll:true});};
+const usersFormShow=on=>{$('users-edit-panel').hidden=!on;};
+$('user-edit-cancel').onclick=()=>{setUsersEditing(null);usersFormShow(false);};
+$('users-form-close').onclick=()=>{setUsersEditing(null);usersFormShow(false);};
+$('user-new').onclick=()=>{setUsersEditing(null);usersFormShow(true);$('users-form').scrollIntoView({block:'start'});$('user-acct').focus({preventScroll:true});};
 for(const b of document.querySelectorAll('[data-user-mode]'))b.addEventListener('click',()=>{usersMode=b.dataset.userMode;});
 async function usersTradingPost(body,what){
  if(demo){$('users-message').textContent='Sample view: nothing sent.';return;}
@@ -124,7 +126,7 @@ $('users-list').addEventListener('click',e=>{
  }
  const b=e.target.closest('[data-user-edit]');if(!b||!usersData)return;
  const acct=b.dataset.userEdit,x=usersData.issued[acct];if(!x)return;
- renderUsersForm();setUsersEditing(acct);usersFormDirty=true;
+ renderUsersForm();setUsersEditing(acct);usersFormDirty=true;usersFormShow(true);
  $('user-acct').value=acct;$('user-name').value=x.name;$('user-password').value='';
  for(const el of document.querySelectorAll('[data-user-tab]'))el.checked=(x.tabs||[]).includes(el.dataset.userTab);
  const shown=new Set([...document.querySelectorAll('[data-user-agent]')].map(el=>el.dataset.userAgent));
