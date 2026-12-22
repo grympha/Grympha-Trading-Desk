@@ -2,8 +2,11 @@
 // refresh() loop, global click/key handlers, timers, page tabs. LOADED LAST: it starts the dashboard.
 // Load order (dashboard.html): core → overview → charts → settings → history → research → alerts → equity → app. All files share one global scope.
 'use strict';
+// chartAsked: the pair whose candles the last request asked for (the server sends candles for that pair only)
+let chartAsked=null;
 async function refresh(){if(fetching||paused)return;fetching=true;try{
- const res=await fetch(demo?'demo.json':'api/status',{cache:'no-store'});if(!res.ok)throw Error(`HTTP ${res.status}`);
+ chartAsked=selected;
+ const res=await fetch(demo?'demo.json':'api/status?chart='+encodeURIComponent(selected),{cache:'no-store'});if(!res.ok)throw Error(`HTTP ${res.status}`);
  const obj=await res.json();if(!Array.isArray(obj.symbols)||!Array.isArray(obj.signals))throw Error('Invalid response');
  $('build-version').textContent='UI v1.29 · Backend v'+(obj.version||'unknown');data=demo?rebaseDemo(obj):obj;serverDelta=data.server_epoch-Date.now()/1000;apiOnline=true;$('error-banner').classList.add('hidden');lastStatusFetch=Date.now();showDeskName(((data.meta||{}).desk_name)||'');
  if(document.hidden){checkAlerts();return;} // hidden tab: keep alerts, skip drawing (redrawn on return)
@@ -49,7 +52,7 @@ function refreshPageData(page,now=false){
  if(page==='overview')refreshEquity(now);
  if(page==='review'){refreshReview();refreshAI();}
  if(page==='lab')refreshLab();
- if(page==='livetest')refreshLiveTest();
+ if(page==='livetest'&&(now||due('livetest',15000)))refreshLiveTest();   // 3-4 s server report; paper trades change once per 15 s bot cycle
  if(page==='botdesk')refreshBotDesk();
  if(page==='scout'&&(now||due('scout',60000)))refreshScout();
  if(page==='quant'&&(now||due('quant',60000)))refreshQuant();

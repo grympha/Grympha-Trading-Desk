@@ -25,6 +25,7 @@ function chart(){
  const s=snapshot();if(!s)return;
  const agent=typeof chartAgentInfo==='function'?chartAgentInfo(s):null,tfKey=agent?'AGENT':view;
  const x=agent?agentSymbolData(s,selected):s.symbols.find(x=>x.symbol===selected);
+ if(x?.charts_omitted&&chartAsked!==selected)setTimeout(refresh,0);   // pair just changed: fetch its candles now
  const levels=agent?(agentTrade(s,agent).active||{}):overviewLevels(s,selected,view);
  const frames=chartFrames(x),tfs=Object.keys(frames),fallback=frames[x?.chart_timeframe]?x.chart_timeframe:tfs.at(-1);
  const tf=frames[chartTf[tfKey]]?chartTf[tfKey]:fallback;

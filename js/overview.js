@@ -96,7 +96,7 @@ function renderDesk(s){
  const riskTone=!riskKnown||!limit?.total_percent?'':r.total_percent>=limit.total_percent?'sell':r.total_percent>=limit.total_percent*0.75?'warn-text':'';
  const floatSum=active.reduce((v,x)=>v+(Number.isFinite(x.profit)?x.profit:0),0),pnlTone=pnl&&!pnl.includes(' / ')?(floatSum>=0?'buy':'sell'):'';
  const metrics=[
-  ['Today net P/L',today?(net>=0?'+':'')+fmt(net,2)+' '+(d.currency||''):'—',today?`${closed} closed position${closed===1?'':'s'} · after costs`:'Waiting for broker history',today?(net>=0?'buy':'sell'):'',true],
+  ['Today net P/L',today?(net>=0?'+':'')+fmt(net,2)+' '+(d.currency||''):'—',today?`${closed} closed position${closed===1?'':'s'} · after costs · MT5 day from ${clockTime(mt5DayStart(),false).slice(0,5)} ${tzTag()}`:'Waiting for broker history',today?(net>=0?'buy':'sell'):'',true],
   ['Bot floating P/L',pnl||'—',active.length?'Open bot positions':'No open bot positions',pnlTone,false],
   ['Open risk',riskKnown?fmt(r.total_percent,2)+'%':r?'UNKNOWN':'—',riskKnown?`of equity · limit ${fmt(limit?.total_percent,1)}% · ${limit?.enabled?'enforced':'monitor only'}`:r?(String(r.unknown?.[0]||'Exposure could not be read').split(';')[0]):'Portfolio guard data unavailable',riskTone,true],
   ['Bot positions',active.length,'Running now','',false],
@@ -150,7 +150,10 @@ function factors(x,digits){
 // is open and whose data is fresh count, so at the weekend only the crypto pairs (BTCUSD, ETHUSD) compete.
 let autoPair=true,autoPick={hour:null,view:null,symbol:null,ratio:null};
 try{autoPair=localStorage.getItem('gtd.autoPair')!=='0';}catch{}
+// The broker day (what 'Today net P/L' counts) starts at MT5 server midnight, e.g. 06:00 Malaysia time in winter.
+function mt5DayStart(){const off=(data?.meta?.tick_offset??2)*3600,t=now()+off;return t-t%86400-off;}
 function pairActivity(x){
+ if(x?.charts_omitted)return x.activity??null;   // server sends the ratio for pairs not on screen
  const b=(chartFrames(x).H1||[]).filter(v=>Number.isFinite(v.high)&&Number.isFinite(v.low));
  if(b.length<20)return null;
  const rng=v=>v.high-v.low,base=b.slice(0,-2).reduce((a,v)=>a+rng(v),0)/(b.length-2);

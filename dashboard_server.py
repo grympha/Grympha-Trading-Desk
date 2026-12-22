@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import csv
+import gzip
 import io
 import json
 import re
@@ -20,7 +21,18 @@ ROOT=Path(__file__).resolve().parent
 HEAVY_TRADE_CONTEXT=('chart','review')
 
 
-def light_snapshot(snap):
+def pair_activity(charts):
+    """Last two H1 ranges vs the usual H1 range (the page's 'most active pair' pick), or None."""
+    b=[v for v in (charts or {}).get('H1') or [] if isinstance(v,dict) and isinstance(v.get('high'),(int,float)) and isinstance(v.get('low'),(int,float))]
+    if len(b)<20:return None
+    rng=lambda v:v['high']-v['low']
+    base=sum(rng(v) for v in b[:-2])/(len(b)-2)
+    return (rng(b[-1])+rng(b[-2]))/2/base if base>0 else None
+
+
+def light_snapshot(snap,chart_pair=None):
+    """chart_pair: the page asks for candles of the pair on screen only (others get just their activity ratio);
+    None = an older page, which gets every chart."""
     for o in snap.get('demo_orders') or []:
         ctx=o.get('context')
         if isinstance(ctx,dict) and any(k in ctx for k in HEAVY_TRADE_CONTEXT):
@@ -29,6 +41,8 @@ def light_snapshot(snap):
     for x in snap.get('symbols') or []:
         if isinstance(x.get('charts'),dict) and x['charts']:x.pop('chart',None)  # multi-timeframe charts supersede the single chart
         x.pop('review_market',None)  # research capture for Trade Review; never read by the page
+        if chart_pair is not None and x.get('symbol')!=chart_pair:
+            x['activity']=pair_activity(x.get('charts'));x.pop('charts',None);x.pop('chart',None);x['charts_omitted']=True
     try:
         from telegram_notify import status_view
         snap.setdefault('meta',{})['telegram']=status_view()  # on/off + configured only; never the token
@@ -74,8 +88,12 @@ def build_server(store, port=8765, remote=(), access=None):
         def log_message(self, *args): pass
 
         def send(self, body, mime, code=200, attachment=None):
+            zipped=len(body)>512 and 'gzip' in self.headers.get('Accept-Encoding','') and mime.split(';')[0] in ('application/json','text/html','text/css','application/javascript','text/javascript')
+            if zipped:body=gzip.compress(body,5)   # /api/status is ~2-3 MB of JSON every 5 s; gzip cuts it ~10x
             self.send_response(code)
             self.send_header('Content-Type',mime)
+            if zipped:self.send_header('Content-Encoding','gzip')
+            self.send_header('Vary','Accept-Encoding')
             self.send_header('Content-Length',str(len(body)))
             self.send_header('Cache-Control','no-store')
             self.send_header('X-Content-Type-Options','nosniff')
@@ -475,7 +493,8 @@ def build_server(store, port=8765, remote=(), access=None):
                     return self.send(json.dumps(store.daily(selected),allow_nan=False).encode(),'application/json')
                 except (ValueError,TypeError):return self.send(b'Invalid date; use YYYY-MM-DD through today','text/plain',400)
             if path=='/api/status':
-                snap=light_snapshot(store.snapshot())
+                pair=parse_qs(urlsplit(self.path).query).get('chart')
+                snap=light_snapshot(store.snapshot(),chart_pair=pair[0][:40] if pair else (None if 'chart=' not in self.path else ''))
                 snap.setdefault('meta',{})['access']=public_view(acc())
                 return self.send(json.dumps(snap,allow_nan=False).encode(),'application/json')
             if path=='/api/trade':
