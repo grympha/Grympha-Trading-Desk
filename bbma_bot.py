@@ -685,6 +685,9 @@ def _run(args):
                         if access['role']=='admin' and time.time()-report_read>user_report.READ_EVERY:
                             report_read=time.time()
                             threading.Thread(target=user_report.collect,daemon=True).start()
+                            sym=(cfg.get('symbols') or ['XAUUSD'])[0]   # Admin's own trades, for the Users tab compare
+                            server_now=executor.server_epoch(sym) if executor else int(time.time()+float(cfg.get('tick_timestamp_offset_hours',0))*3600)
+                            user_report.save_own(user_report.build(mt5,server_now,cfg))
                     except Exception as exc:logging.warning('Results report skipped: %s', exc)
                 try:   # read-only daily data pack for the user's outside AI agents (reports/daily_pack, after 06:00 MYT)
                     import daily_pack

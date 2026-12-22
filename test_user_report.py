@@ -15,9 +15,11 @@ SERVER_NOW = 1_800_000_000 // DAY * DAY + 12 * 3600          # noon, server cloc
 SYNC = 'ab' * 32
 
 
-def deal(t, profit, typ=0, entry=1, ticket=None, commission=0.0):
+def deal(t, profit, typ=0, entry=1, ticket=None, commission=0.0, pos=0, symbol='XAUUSD', volume=0.1, magic=816002,
+         comment=''):
     return NS(ticket=ticket or t, time=t, time_msc=0, type=typ, entry=entry, profit=profit,
-              commission=commission, swap=0.0, fee=0.0)
+              commission=commission, swap=0.0, fee=0.0, position_id=pos, symbol=symbol, volume=volume, magic=magic,
+              comment=comment)
 
 
 class FakeMT5:
@@ -51,6 +53,21 @@ class Build(unittest.TestCase):
         self.assertEqual(r['trades_week'], 2)
         self.assertEqual((r['open_positions'], r['floating']), (1, 12.5))
         self.assertEqual((r['agents_on'], r['sent']), (4, 1234))
+
+    def test_trade_list_one_row_per_closed_position(self):
+        mt5 = FakeMT5([
+            deal(SERVER_NOW - 7200, 0.0, typ=1, entry=0, pos=7, symbol='BTCUSD', volume=0.2, magic=816004,
+                 comment='LT CRT #a1', commission=-0.5),                                   # SELL entry
+            deal(SERVER_NOW - 3600, 12.0, typ=0, entry=1, pos=7, symbol='BTCUSD', volume=0.2, magic=816004,
+                 commission=-0.5),                                                         # its close
+            deal(SERVER_NOW - 600, 0.0, entry=0, pos=8),                                   # still open: no row
+            deal(SERVER_NOW - 10 * DAY, 5.0, pos=9),                                       # older than 7 days
+            deal(SERVER_NOW - 300, 1000.0, typ=2, entry=0),                                # deposit
+        ])
+        rows = R.build(mt5, SERVER_NOW)['trades']
+        self.assertEqual(rows, [dict(symbol='BTCUSD', side='SELL', lots=0.2, open=SERVER_NOW - 7200,
+                                     close=SERVER_NOW - 3600, pl=11.0, magic=816004, comment='LT CRT #a1')])
+        self.assertEqual(R.build(mt5, SERVER_NOW)['server_now'], SERVER_NOW)
 
     def test_missing_mt5_data_raises(self):
         mt5 = FakeMT5(None)
@@ -109,3 +126,38 @@ class LicenceCarriesTarget(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def row(t, side='BUY', symbol='XAUUSD', magic=816002, lots=0.1, pl=10.0, comment=''):
+    return dict(symbol=symbol, side=side, lots=lots, open=t, close=t + 600, pl=pl, magic=magic, comment=comment)
+
+
+class Compare(unittest.TestCase):
+    def test_matches_same_trade_within_five_minutes(self):
+        mine = [row(1000), row(5000, side='SELL'), row(9000, symbol='BTCUSD'), row(20000)]
+        theirs = [row(1040, lots=0.3, pl=30.0), row(5000, side='BUY'), row(9500, symbol='BTCUSD')]
+        c = R.compare(dict(trades=mine, server_now=30000), dict(trades=theirs, server_now=30000))
+        self.assertEqual((c['same'], c['mine_only'], c['theirs_only']), (1, 3, 2))
+        same = [x for x in c['rows'] if x['status'] == 'same'][0]
+        self.assertEqual((same['delay'], same['mine']['lots'], same['theirs']['lots']), (40, 0.1, 0.3))
+        self.assertEqual(c['lots_ratio'], 3.0)
+        self.assertEqual([x['status'] for x in c['rows']][:1], ['mine_only'])         # newest first
+
+    def test_trades_after_the_older_report_are_left_out(self):
+        c = R.compare(dict(trades=[row(1000), row(9000)], server_now=10000), dict(trades=[row(1000)], server_now=9200))
+        self.assertEqual((c['same'], c['mine_only'], c['theirs_only']), (1, 0, 0))   # 9000 is after their report
+
+    def test_old_report_without_trade_list(self):
+        self.assertIsNone(R.compare(dict(trades=[row(1000)], server_now=5000), dict(today=1.0)))
+
+
+class AdminFiles(unittest.TestCase):
+    def test_comparisons_read_own_and_user_reports(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d); (root / 'admin').mkdir()
+            R.save_own(dict(trades=[row(1000)], server_now=5000), root)
+            (root / 'admin' / 'reports.json').write_text(json.dumps({'1': dict(trades=[row(1010)], server_now=5000),
+                                                                      '2': dict(today=0.0)}), encoding='utf-8')
+            c = R.comparisons(root)
+            self.assertEqual(c['1']['same'], 1)
+            self.assertIsNone(c['2'])

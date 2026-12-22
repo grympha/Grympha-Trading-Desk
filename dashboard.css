@@ -494,6 +494,7 @@ small.why,.why{color:var(--amber)}
 .users-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:start}
 #panel-users .panel-head h2{font-size:15px}
 #users-list td:nth-child(4),#panel-users thead th:nth-child(4){display:none}
+#users-list .ur-compare td,#panel-users .ur-compare thead th{display:table-cell}
 #panel-users table{min-width:0}#panel-users td,#panel-users th{padding-left:12px;padding-right:12px}
 .users-body{padding:0 20px 18px;display:grid;gap:6px}
 .users-body h3{font-size:13px;font-weight:600;margin:14px 0 6px}
@@ -595,4 +596,6 @@ small.why,.why{color:var(--amber)}
 .ts-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .trade-switch.is-off{border-color:var(--red)}
 .ts-close,.ur-close{color:var(--red);border-color:var(--red)}
+.ur-compare{grid-column:1/-1;font-size:12px}.ur-compare summary{cursor:pointer;color:var(--muted)}.ur-compare summary b{color:var(--text)}
+.ur-compare table{margin-top:8px;font-size:12px}.ur-compare b.up{color:var(--teal)}.ur-compare b.dn{color:var(--red)}
 .ur-trading{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px}

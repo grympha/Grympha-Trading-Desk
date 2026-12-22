@@ -51,6 +51,18 @@ function usersResult(r,on){
   +`<div class="ur-pl"><span class="ur-label">Open</span><b class="${r.floating>0?'up':r.floating<0?'dn':''}">${r.open_positions?usersMoney(r.floating,true):'0'}</b><span class="ur-sub">${r.open_positions} position${r.open_positions===1?'':'s'}, ${r.agents_on} agents live</span></div>`
   +`<span class="ur-age ${mins>30?'late':''}">Report ${ago}</span></div>`;
 }
+const UR_BOT={816001:'BBMA',816002:'Confluence',816003:'ORB',816004:'Agent'};
+function usersCompare(c,r){   // their 7-day trades against yours (user_report.compare), MT5 server clock
+ if(!r)return '';
+ if(!c)return `<div class="ur-compare small muted">Trade compare starts once their bot runs the latest Grympha.</div>`;
+ const t=e=>new Date(e*1000).toISOString().slice(5,16).replace('T',' ');
+ const who=x=>x.magic===816004&&x.comment?esc(x.comment.replace(/^LT /,'').replace(/ #\w+$/,'')):(UR_BOT[x.magic]||'Manual');
+ const side=x=>x?`${x.lots} lot · <b class="${x.pl>0?'up':x.pl<0?'dn':''}">${usersMoney(x.pl,true)}</b>`:'<span class="muted">—</span>';
+ const note={same:x=>x.delay?`${x.delay>0?'+':''}${x.delay}s`:'same time',mine_only:()=>'<span class="chip warn">you only</span>',theirs_only:()=>'<span class="chip warn">them only</span>'};
+ const rows=c.rows.map(x=>{const o=x.mine||x.theirs;return `<tr><td class="nowrap">${t(x.open)}</td><td>${esc(o.symbol)} ${o.side}</td><td>${who(o)}</td><td>${side(x.mine)}</td><td>${side(x.theirs)}</td><td>${note[x.status](x)}</td></tr>`;}).join('');
+ return `<details class="ur-compare"><summary>Trades vs yours, 7 days: <b>${c.same}</b> same, <b>${c.mine_only}</b> you only, <b>${c.theirs_only}</b> them only${c.lots_ratio?`, their lots ≈ ${c.lots_ratio}× yours`:''} · you ${usersMoney(c.mine_pl,true)}, them ${usersMoney(c.theirs_pl,true)}</summary>
+  <div class="table-wrap"><table><thead><tr><th>Opened (MT5)</th><th>Trade</th><th>Bot</th><th>Yours</th><th>Theirs</th><th>Note</th></tr></thead><tbody>${rows||'<tr><td colspan="6" class="muted">No closed trades to compare yet.</td></tr>'}</tbody></table></div></details>`;
+}
 function usersTrading(acct,c,r){   // v1.74: Admin's switch and Close all for this User (trading_switch.py)
  const off=!!c.off,rc=r&&r.control||null,want=c.close_all;
  let got='';
@@ -80,6 +92,7 @@ function renderUsers(){
    <span>Ends ${new Date(x.expires*1000).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})} <span class="chip ${d<=0?'bad':d<=5?'warn':'good'}">${d<=0?'expired':d+' d left'}</span></span>
    <span>${usersOnline(x)}</span></div>
    ${usersResult(u.reports&&u.reports[acct],u.report_on)}
+   ${usersCompare((u.compare||{})[acct],u.reports&&u.reports[acct])}
    ${usersTrading(acct,(u.controls||{})[acct]||{},u.reports&&u.reports[acct])}
    <div class="ur-actions"><button type="button" class="button small" data-user-edit="${esc(acct)}">Edit</button><a class="button small" href="api/users-licence?acct=${encodeURIComponent(acct)}">Download</a></div></article>`;}).join('')
   :'<p class="user-empty small">No users yet. Fill in the form below to create the first licence.</p>';
