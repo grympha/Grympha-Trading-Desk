@@ -1632,6 +1632,12 @@ def _build_agent(strategy_id, config):
             return AsiaBreak(config)
         except Exception:
             return None
+    if strategy_id == 'FRVP_VA_REJECT':
+        try:
+            from live_test_va_reject import VaReject
+            return VaReject(config)
+        except Exception:
+            return None
     if strategy_id == 'TREND_PULLBACK_M5':
         try:
             from live_test_trend_pullback import TrendPullbackM5
@@ -1987,6 +1993,9 @@ def ensure_default_agents(engine, cfg=None):
     # London Asia-range break (16 Dec 2026, from the channel simulator's SCALP_LDN_ASIA_BREAK v1; 1-year tick
     # test +15.3R/136), XAUUSD-only paper agent.
     _reg(build_agent('ASIA_BREAK', cfg.get('asia_break') or {}), 'XAUUSD')
+    # FRVP Value Area Rejection v1.0 (user's SOP, 22 Dec 2026): London 08:00-08:30 tick profile, M5 sweep back
+    # inside VA, TP1 POC / TP2 opposite edge. Tick test 2023-26 -47.3R/302 (SOP window +5.9R); paper only.
+    _reg(build_agent('FRVP_VA_REJECT', cfg.get('va_reject') or {}), 'XAUUSD')
     # VIP signal tracker (18 Dec 2026): replays the V.I.P TRADES posts read by vip_feed, four versions,
     # Trade live allowed since 20 Dec 2026 (user's choice). Registered paused like every agent; Start it in Live Test.
     try:

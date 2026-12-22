@@ -175,6 +175,7 @@ class ReplayEngine(LiveTestEngine):
         self.agents = {la.id: la for la in las}
         parts, chunk, i, last = iter(tick_parts), [], 0, None
         market.tick_feed, market.recent = True, []
+        lookback = max([getattr(a, 'tick_lookback_seconds', 0) for a in agents] or [0])
         t = start
         last_report = time.time()
         while t < end:
@@ -197,6 +198,7 @@ class ReplayEngine(LiveTestEngine):
                 # keep only the ticks an open position has not seen yet
                 seen = [p.get('last_sample_epoch', t) for la in las for p in la.open_positions]
                 keep = min(seen) if seen else t
+                keep = min(keep, t - lookback)           # agents that read a past tick window (profiles)
                 market.recent = [x for x in market.recent if x[0] > keep]
             t += step
             if progress and time.time() - last_report > 5:
