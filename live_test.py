@@ -1035,14 +1035,34 @@ class LiveTestEngine:
                            (la.id, rec.get('signal_id'), rec['epoch'], json.dumps(rec, allow_nan=False)))
 
     def signals(self, agent_id=None, limit=None):
+        where, args = ('WHERE agent_id=? ', [agent_id]) if agent_id else ('', [])
+        tail = ' LIMIT ?' if limit else ''      # newest N from the index, not all ~90k rows decoded then cut
         with self.store.connect() as db:
-            if agent_id:
-                rows = db.execute('SELECT payload FROM live_test_signals WHERE agent_id=? ORDER BY epoch DESC',
-                                  (agent_id,)).fetchall()
-            else:
-                rows = db.execute('SELECT payload FROM live_test_signals ORDER BY epoch DESC').fetchall()
-        out = [json.loads(r['payload']) for r in rows]
-        return out[:limit] if limit else out
+            rows = db.execute(f'SELECT payload FROM live_test_signals {where}ORDER BY epoch DESC{tail}',
+                              args + ([int(limit)] if limit else [])).fetchall()
+        return [json.loads(r['payload']) for r in rows]
+
+    # shortcut: pruning old signal rows would leave these totals high until the dashboard restarts; reset then
+    _SIGNAL_COUNTS = {}      # db path -> (last row id counted, {symbol: [signals, no_fills]})
+
+    def signal_counts(self):
+        """{symbol: (signals, no_fills)} counted by SQLite (base_symbol, else symbol for older rows). Signal rows are
+        insert-only, so a running total per database adds just the rows new since the last call."""
+        key = str(getattr(self.store, 'path', id(self.store)))
+        last, totals = self._SIGNAL_COUNTS.get(key, (0, {}))
+        with self.store.connect() as db:
+            top = db.execute('SELECT MAX(id) FROM live_test_signals').fetchone()[0] or 0
+            if top < last:                                   # table emptied / replaced: count from scratch
+                last, totals = 0, {}
+            rows = db.execute("SELECT COALESCE(json_extract(payload,'$.base_symbol'),json_extract(payload,'$.symbol')) s,"
+                              " COUNT(*), SUM(json_extract(payload,'$.event')='NO_FILL') FROM live_test_signals"
+                              " WHERE id>? AND id<=? GROUP BY s", (last, top)).fetchall()
+        totals = {k: list(v) for k, v in totals.items()}
+        for sym, n, no_fill in rows:
+            if sym:
+                t = totals.setdefault(sym, [0, 0]); t[0] += n; t[1] += no_fill or 0
+        self._SIGNAL_COUNTS[key] = (top, totals)
+        return {k: tuple(v) for k, v in totals.items()}
 
     def _load(self):
         with self.store.connect() as db:
@@ -1403,13 +1423,10 @@ class LiveTestEngine:
             st = stats[la.id] if stats is not None and la.id in stats else compute_stats(self.trades(la.id))
             d['closed'] += st['total_trades']; d['valid'] += st['valid_trades']
             d['wins'] += st['wins']; d['net_r'] += st['net_r']; d['data_gap'] += st['affected_by_data']
-        for s in self.signals():
-            d = acc.get(s.get('base_symbol') or s.get('symbol'))
-            if not d:
-                continue
-            d['signals'] += 1
-            if s.get('event') == 'NO_FILL':
-                d['no_fill'] += 1
+        for sym, (n, no_fill) in self.signal_counts().items():
+            d = acc.get(sym)
+            if d:
+                d['signals'] += n; d['no_fill'] += no_fill
         for d in acc.values():
             d['net_r'] = round(d['net_r'], 4)
             d['win_rate'] = (d['wins'] / d['valid']) if d['valid'] else None
