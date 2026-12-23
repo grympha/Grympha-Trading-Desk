@@ -1,8 +1,8 @@
 """Daily profit target and daily loss limit (Settings -> Trade management, `daily_target` / `daily_loss` in the
 account currency; 0 = off). Either one, when reached, stops the bot for the day the same way.
 
-Today's bot result = P/L of every deal booked today with a bot magic number (profit + commission + swap +
-fee) + the floating P/L (profit + swap) of the bot's positions opened today; trades still open from an
+Today's bot result = P/L of every deal booked today on a position the bot opened, also when it was closed by
+phone or web (those closing deals carry magic 0) (profit + commission + swap + fee) + the floating P/L (profit + swap) of the bot's positions opened today; trades still open from an
 earlier day count only once they close. No hit in the first 15 minutes after server midnight (wide spreads). The day follows the MT5 server clock
 and resets at server midnight, like the dashboard's daily history. When the result reaches the target:
 every open bot position is closed at market (B6 Guide agent trades run for days: they are neither counted
@@ -25,6 +25,7 @@ import time
 from datetime import datetime, timezone
 
 STATE_KEY = 'daily_target_state'
+LOOKBACK_DAYS = 60   # deal history read, to find the opening deal of a trade closed today
 ROLLOVER_SECONDS = 15 * 60   # first minutes after server midnight: spreads are wide, the target waits
 HOLDS_THROUGH = ('B6_GUIDE',)   # H4 agents whose trades run for days: the target close leaves them open
 
@@ -48,14 +49,18 @@ def day_result(mt5, cfg, server_epoch, magics=None, skip=()):
         magics = set(MAGIC.values())
     start, end = day_window(server_epoch)
     correction = float((cfg or {}).get('history_timestamp_offset_hours', 0) or 0)
-    deals = mt5.history_deals_get(datetime.fromtimestamp(start - 2 * 86400, timezone.utc),
+    deals = mt5.history_deals_get(datetime.fromtimestamp(start - LOOKBACK_DAYS * 86400, timezone.utc),
                                   datetime.fromtimestamp(end + 2 * 86400, timezone.utc))
     positions = mt5.positions_get()
     if deals is None or positions is None:
         raise RuntimeError('Broker deals/positions unavailable')
+    def pid(d):
+        return int(getattr(d, 'position_id', 0) or 0)
+    own = {pid(d) for d in deals if int(getattr(d, 'magic', 0)) in magics} - {0}
     realised, seen = 0.0, set()
     for d in deals:
-        if int(getattr(d, 'magic', 0)) not in magics or d.ticket in seen or int(getattr(d, 'position_id', 0) or 0) in skip:
+        ours = int(getattr(d, 'magic', 0)) in magics or pid(d) in own
+        if not ours or d.ticket in seen or pid(d) in skip:
             continue
         stamp = d.time_msc / 1000 if getattr(d, 'time_msc', 0) else getattr(d, 'time', None)
         if stamp is None or not start <= float(stamp) - correction * 3600 < end:

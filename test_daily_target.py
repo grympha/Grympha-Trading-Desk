@@ -62,6 +62,22 @@ class DayResult(unittest.TestCase):
                        N(magic=123, profit=500., swap=0.)]             # a manual position is ignored
         self.assertEqual(dt.day_result(m, {}, MON_10), (24.0, 49.5))
 
+    def test_bot_trade_closed_by_phone_is_counted(self):
+        def leg(ticket, pid, entry, profit, t, magic):
+            return N(**{**deal(ticket, profit, t, magic=magic).__dict__, 'position_id': pid, 'entry': entry})
+        m = demo_tests.FakeMT5()
+        m.deals = [leg(1, 50, 0, 0., MON_10 - 3600, MAGIC), leg(2, 50, 1, -30.4, MON_10, 0),       # phone close: magic 0
+                   leg(3, 51, 0, 0., MON_10 - 20 * 86400, MAGIC), leg(4, 51, 1, 9., MON_10, 0),    # opened weeks ago
+                   leg(5, 60, 0, 0., MON_10 - 3600, 0), leg(6, 60, 1, 500., MON_10, 0),            # the user's own trade
+                   leg(7, 77, 0, 0., MON_10 - 3600, 816004), leg(8, 77, 1, 80., MON_10, 0),        # B6, closed by phone
+                   leg(9, 0, 0, 0., MON_10 - 3600, MAGIC), leg(10, 0, 0, 1000., MON_10, 0)]        # deposit: no position
+        asked = []
+        real = m.history_deals_get
+        m.history_deals_get = lambda a, b, **k: asked.append((a, b)) or real(a, b, **k)
+        realised, _ = dt.day_result(m, {}, MON_10, skip={77})
+        self.assertAlmostEqual(realised, -21.4)
+        self.assertLessEqual(asked[0][0].timestamp(), MON_10 - 45 * 86400)       # far enough back to see the opening deal
+
     def test_b6_positions_are_left_out(self):
         m = demo_tests.FakeMT5()
         m.deals = [deal(1, 25., MON_10), N(**{**deal(2, 60., MON_10).__dict__, 'position_id': 77})]   # 77 = a B6 trade
