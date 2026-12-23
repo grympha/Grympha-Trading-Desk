@@ -1704,6 +1704,12 @@ def _build_agent(strategy_id, config):
             return ConfluenceSession(config)
         except Exception:
             return None
+    if strategy_id == 'CONFLUENCE_WIDE':
+        try:
+            from live_test_confluence import ConfluenceWide
+            return ConfluenceWide(config)
+        except Exception:
+            return None
     if strategy_id == 'CONFLUENCE_RSI':
         try:
             from live_test_confluence import ConfluenceRsi
@@ -2031,6 +2037,9 @@ def ensure_default_agents(engine, cfg=None):
     # 3EMA H1 (23 Dec 2026, user's "3EMA Expert" guide): EMA 8/21/125 trend, pullback + candle, 2R.
     # Tick test 2023-26 +76.9R/642 trades, mostly buys in gold's uptrend.
     _reg(build_agent('XAU_EMA3_H1', cfg.get('ema3') or {}), 'XAUUSD')
+    # Confluence with a 3 ATR stop and one 3R target, 09:00-03:00 MYT (24 Dec 2026, user's request).
+    # 4-year tick test +159.3R/785 trades vs live rules -81.2R; best of 7 versions, so expect less.
+    _reg(build_agent('CONFLUENCE_WIDE', cfg.get('confluence_wide') or {}), 'XAUUSD')
     # VIP signal tracker (18 Dec 2026): replays the V.I.P TRADES posts read by vip_feed, four versions,
     # Trade live allowed since 20 Dec 2026 (user's choice). Registered paused like every agent; Start it in Live Test.
     try:

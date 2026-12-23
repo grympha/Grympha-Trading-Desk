@@ -244,3 +244,23 @@ class ConfluenceSession(LiveConfluence):
                        signal_id=sig['extra']['signal_id'], setup=sig['extra']['setup'])
             return None
         return sig
+
+
+class ConfluenceWide(LiveConfluence):
+    """Live-Test-ONLY, XAUUSD: the live five-factor entry with a stop twice as wide (3 ATR of M15) and one fixed
+    3R target; no partial close, break-even or trailing; entries 01:00-19:00 UTC (09:00-03:00 MYT). The settings
+    are fixed here and do not follow the live dashboard. 4-year tick replay 2023-26 (24 Dec 2026): +159.3R over 785
+    trades, max drawdown 22R, every year positive; the live rules -81.2R over 3,697, 181R. Best of 7 versions, and
+    gold's 2025-26 uptrend carries most of it."""
+    strategy_id = 'CONFLUENCE_WIDE'
+    version = 'confluence_wide@1'
+    # skip_extended_r .75 of the wide stop = the same price distance as live's 1.5R.
+    DEFAULTS = dict(LiveConfluence.DEFAULTS, min_score=3, sl_atr=3.0, tp1_atr=9.0, tp2_atr=9.0, partial_fraction=0,
+                    be_offset_points=None, trail_activation_r=None, trail_distance_r=None, skip_extended_r=0.75,
+                    entry_hours_utc=[60, 1140], max_gap_seconds=1800)
+
+    def label(self):
+        c = self.config
+        myt = lambda m: f"{(m // 60 + 8) % 24:02d}"
+        return (f"Confluence test · wide stop {c['sl_atr']:g} ATR · {c['tp2_atr'] / c['sl_atr']:g}R"
+                f" · {myt(c['entry_hours_utc'][0])}-{myt(c['entry_hours_utc'][1])} MYT")

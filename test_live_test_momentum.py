@@ -164,7 +164,7 @@ class NyOnlyVariant(unittest.TestCase):
         eng = LiveTestEngine(store)
         eng.register(MomentumM5M1(), 'XAUUSD', 'RUNNING')              # the baseline is running
         ensure_default_agents(eng, {'symbols': ['XAUUSD']})
-        var = [la for la in eng.agents.values() if la.agent.config.get('entry_hours_utc')]
+        var = [la for la in eng.agents.values() if la.agent.strategy_id == 'MOMENTUM_M5_M1' and la.agent.config.get('entry_hours_utc')]
         self.assertEqual([(la.base_symbol, la.status) for la in var], [('XAUUSD', 'RUNNING')])
         with store.connect() as db:
             db.execute("UPDATE live_test_agents SET status='REMOVED' WHERE id=?", (var[0].id,))
@@ -206,7 +206,7 @@ class TrailChange(unittest.TestCase):
         eng = LiveTestEngine(store)
         eng.register(MomentumM5M1(), 'XAUUSD', 'RUNNING')
         ensure_default_agents(eng, {'symbols': ['XAUUSD']})
-        var = [la for la in eng.agents.values() if la.agent.config.get('entry_hours_utc')][0]
+        var = [la for la in eng.agents.values() if la.agent.strategy_id == 'MOMENTUM_M5_M1' and la.agent.config.get('entry_hours_utc')][0]
         with store.connect() as db:
             db.execute("UPDATE live_test_agents SET status='REMOVED' WHERE id=?", (var.id,))
         eng2 = LiveTestEngine(store)
