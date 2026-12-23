@@ -1632,6 +1632,12 @@ def _build_agent(strategy_id, config):
             return AsiaBreak(config)
         except Exception:
             return None
+    if strategy_id == 'XAU_SWING_VP_H4':
+        try:
+            from live_test_swing_vp import SwingVp
+            return SwingVp(config)
+        except Exception:
+            return None
     if strategy_id == 'ORB_FRVP_POC':
         try:
             from live_test_orb_frvp import OrbFrvp
@@ -2005,6 +2011,9 @@ def ensure_default_agents(engine, cfg=None):
     # ORB + FRVP POC pullback (23 Dec 2026, from the user's ORB Supply/Demand indicator v3): Asia 00-06 server tick
     # profile, M5 close beyond VAH/VAL, entry back at POC, 2R. Tick test 2023-26 +33.4R/195 (2025 carries it).
     _reg(build_agent('ORB_FRVP_POC', cfg.get('orb_frvp') or {}), 'XAUUSD')
+    # Swing VP H4 (23 Dec 2026, user's SOP): weekly VWAP side + swing-leg profile, pullback to POC, 2R.
+    # 2023-26 test +30.9R/108 trades (2024 -8R).
+    _reg(build_agent('XAU_SWING_VP_H4', cfg.get('swing_vp') or {}), 'XAUUSD')
     # VIP signal tracker (18 Dec 2026): replays the V.I.P TRADES posts read by vip_feed, four versions,
     # Trade live allowed since 20 Dec 2026 (user's choice). Registered paused like every agent; Start it in Live Test.
     try:
