@@ -1638,6 +1638,12 @@ def _build_agent(strategy_id, config):
             return Ema3Pullback(config)
         except Exception:
             return None
+    if strategy_id == 'XAU_SWING_VP_M15':
+        try:
+            from live_test_swing_vp import SwingVpM15
+            return SwingVpM15(config)
+        except Exception:
+            return None
     if strategy_id == 'XAU_SWING_VP_H4':
         try:
             from live_test_swing_vp import SwingVp
@@ -2020,6 +2026,8 @@ def ensure_default_agents(engine, cfg=None):
     # Swing VP H4 (23 Dec 2026, user's SOP): weekly VWAP side + swing-leg profile, pullback to POC, 2R.
     # 2023-26 test +30.9R/108 trades (2024 -8R).
     _reg(build_agent('XAU_SWING_VP_H4', cfg.get('swing_vp') or {}), 'XAUUSD')
+    # Same rules on M15 with a daily VWAP (user's request). Re-check: +14.4R/820 trades, no proven edge.
+    _reg(build_agent('XAU_SWING_VP_M15', cfg.get('swing_vp_m15') or {}), 'XAUUSD')
     # 3EMA H1 (23 Dec 2026, user's "3EMA Expert" guide): EMA 8/21/125 trend, pullback + candle, 2R.
     # Tick test 2023-26 +76.9R/642 trades, mostly buys in gold's uptrend.
     _reg(build_agent('XAU_EMA3_H1', cfg.get('ema3') or {}), 'XAUUSD')

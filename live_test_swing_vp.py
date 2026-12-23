@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from live_test import config_id
 
-H4 = 14400
+H4, M15 = 14400, 900
 
 
 def leg_profile(bars, rows=60, va_pct=0.70):
@@ -55,6 +55,9 @@ class SwingVp:
     strategy_id = 'XAU_SWING_VP_H4'
     version = 'swing_vp@1'
     needs_market = True
+    bar_seconds = H4
+    vwap_days = 7              # VWAP restarts every Monday
+    tag = 'SWVP'
 
     DEFAULTS = dict(entry_timeframe='H4', session_utc_offset_hours=2, pivot=3, atr_len=14, expire_bars=20,
                     sl_atr_buffer=0.1, target_r=2.0, min_risk_spreads=3, h4_bars=120, max_late_seconds=900,
@@ -80,9 +83,9 @@ class SwingVp:
             return m1[bisect.bisect_left(times, t0):bisect.bisect_left(times, t1)]
 
         def vwap(t_end):
-            srv = t_end - 1 + off
-            monday = (srv // 86400 - (srv // 86400 + 3) % 7) * 86400 - off
-            bars = m1_between(monday, t_end)
+            day = (t_end - 1 + off) // 86400
+            start = (day - (day + 3) % 7 if self.vwap_days == 7 else day) * 86400 - off
+            bars = m1_between(start, t_end)
             return sum((b.high + b.low + b.close) / 3 for b in bars) / len(bars) if bars else None
 
         sh = sl = setup = None
@@ -103,7 +106,7 @@ class SwingVp:
                 side, a, b, born, _ = setup
                 key = (h4[a[0]].time, h4[b[0]].time)
                 if key not in self._profiles:
-                    self._profiles[key] = leg_profile(m1_between(key[0], key[1] + H4))
+                    self._profiles[key] = leg_profile(m1_between(key[0], key[1] + self.bar_seconds))
                 prof = self._profiles[key]
                 setup = None if prof is None or abs(b[1] - a[1]) < atr else [side, a, b, born, prof]
                 continue
@@ -119,7 +122,7 @@ class SwingVp:
             touch = bar.low <= poc if d > 0 else bar.high >= poc
             if not (touch and d * (bar.close - bar.open) > 0 and d * (bar.close - poc) > 0):
                 continue
-            vw = vwap(bar.time + H4)
+            vw = vwap(bar.time + self.bar_seconds)
             if vw is None or d * (bar.close - vw) <= 0:
                 continue
             if i == last:
@@ -132,11 +135,11 @@ class SwingVp:
         symbol = symbol or quote.symbol
         if market is None:
             return None
-        h4 = market.candles(symbol, 'H4', c['h4_bars'], now=now)
+        h4 = market.candles(symbol, self.timeframe, c.get('setup_bars') or c['h4_bars'], now=now)
         if len(h4) < 2 * c['pivot'] + c['atr_len'] + 2 or state.get('last_h4') == h4[-1].time:
             return None
         state['last_h4'] = h4[-1].time
-        if now - (h4[-1].time + H4) > c['max_late_seconds']:
+        if now - (h4[-1].time + self.bar_seconds) > c['max_late_seconds']:
             return None
         m1 = market.candles(symbol, 'M1', int((now - h4[0].time) // 60) + 10, now=now)
         if len(self._profiles) > 200:
@@ -149,7 +152,7 @@ class SwingVp:
         entry = quote.ask if d > 0 else quote.bid
         sl = a[1] - d * c['sl_atr_buffer'] * atr
         risk = d * (entry - sl)
-        sid = f"{symbol}:SWVP:{h4[-1].time}"
+        sid = f"{symbol}:{self.tag}:{h4[-1].time}"
         if risk < c['min_risk_spreads'] * (quote.ask - quote.bid) or risk <= 0:
             state.setdefault('_emit', []).append(dict(event='NO_FILL', reason='RISK_TOO_SMALL', symbol=symbol,
                                                       side=side, epoch=now, signal_id=sid, setup='SWING_VP'))
@@ -163,3 +166,23 @@ class SwingVp:
                     extra=dict(signal_id=sid, setup='SWING_VP', fill_price=round(entry, dg),
                                ref_high=round(max(a[1], b[1]), dg), ref_low=round(min(a[1], b[1]), dg),
                                target_level=round(poc, dg)))
+
+
+class SwingVpM15(SwingVp):
+    """The same rules on M15 candles with a daily VWAP (h4 names in the base class = the setup candles).
+
+    Re-check 23 Dec 2026, one trade at a time, 2023-26 ticks: +14.4R / 820 trades with this equal-weight profile,
+    DD 31R; not clearly better than random same-side entries. Paper only.
+    """
+    strategy_id = 'XAU_SWING_VP_M15'
+    version = 'swing_vp_m15@1'
+    bar_seconds = M15
+    vwap_days = 1
+    tag = 'SWVP15'
+
+    # max_gap_seconds: a quiet stretch around the nightly break is not missing data
+    DEFAULTS = {**{k: v for k, v in SwingVp.DEFAULTS.items() if k != 'h4_bars'}, 'entry_timeframe': 'M15',
+                'setup_bars': 200, 'max_late_seconds': 300, 'max_gap_seconds': 1800}
+
+    def label(self):
+        return 'Swing VP M15: daily VWAP side, pullback to leg POC (%gR)' % self.config['target_r']
