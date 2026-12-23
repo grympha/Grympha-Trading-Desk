@@ -81,6 +81,20 @@ assert.ok($('lt-symbols').innerHTML.includes('50% win'), 'win rate in per-symbol
 assert.ok($('lt-signals').innerHTML.includes('No fill'), 'signal log renders NO_FILL as plain words');
 assert.ok($('lt-signals').innerHTML.includes('Target hit no retest'), 'signal log reason renders');
 
+// a licensed User: Start/Pause on paper agents only; live agents, Trade live and the bulk buttons are Admin's
+ctx.isAdminView = () => false;
+vm.runInContext(`fixture.agents[0].trade_live = true; liveTestData = fixture; renderLiveTest();`, ctx);
+{
+ const rows = $('lt-agents').innerHTML.split('<tr').slice(1), live = rows.find(r => r.includes('Previous Candle')), paper = rows.find(r => r.includes('CMS Support'));
+ assert.ok(paper.includes('data-lt-action="pause"') && !/data-lt-action="pause"[^>]*disabled/.test(paper), 'User can pause a paper agent');
+ assert.ok(/data-lt-action="pause"[^>]*disabled/.test(live) && live.includes('Set by Admin'), 'User cannot pause a live agent');
+ assert.ok(/data-lt-live="[^"]*"[^>]*disabled/.test(paper), 'User cannot switch Trade live');
+ assert.ok(html.includes('id="lt-bulk"') && $('lt-bulk').hidden, 'no bulk buttons for a User');
+}
+ctx.isAdminView = () => true;
+vm.runInContext('renderLiveTest();', ctx);
+assert.ok(!$('lt-agents').innerHTML.includes('disabled') && !$('lt-bulk').hidden, 'Admin keeps every button');
+
 // empty state
 vm.runInContext('liveTestData = {agents:[],recent_trades:[]}; renderLiveTest();', ctx);
 assert.ok($('lt-positions').innerHTML.includes('No open simulated positions'));

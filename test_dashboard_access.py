@@ -37,6 +37,10 @@ class Rules(unittest.TestCase):
             self.assertFalse(da.post_allowed(USER, path), path)
         self.assertFalse(da.post_allowed(dict(role='none'), '/api/controls'))
 
+    def test_live_test_post_needs_the_live_test_tab(self):
+        self.assertTrue(da.post_allowed(dict(USER, tabs=['overview', 'livetest']), '/api/live-test-control'))
+        self.assertFalse(da.post_allowed(dict(USER, tabs=['overview', 'livetest']), '/api/agent-execution'))
+
     def test_user_controls_keep_admin_management(self):
         cur = dict(partial_enabled=True, trailing_enabled=True, risk_enabled=False, max_positions=8, pair_lots={'XAUUSD': 0.04})
         out = da.user_controls(cur, dict(partial_enabled=False, trailing_enabled=False, max_positions=4,
@@ -123,6 +127,30 @@ class Server(unittest.TestCase):
         self.assertEqual(lots('AGENT:bbbb2222'), 403)                 # not theirs
         self.assertEqual(lots('BBMA'), 403)
         self.assertEqual(set(load_strategy_lots(self.store)), {'AGENT:aaaa1111', 'CONFLUENCE'})
+
+    def test_user_starts_and_pauses_paper_agents_only(self):
+        from live_test import LiveTestEngine, ensure_default_agents
+        url = self.serve(dict(USER, tabs=USER['tabs'] + ['livetest']))
+        engine = LiveTestEngine(self.store, None)
+        ensure_default_agents(engine, {})
+        paper, live, licensed = [i for i, la in engine.agents.items() if not la.agent.strategy_id.startswith('LIVE_')][:3]
+        with self.store.connect() as db:
+            db.execute("UPDATE live_test_agents SET status='PAUSED'")
+            db.execute("UPDATE live_test_agents SET status='RUNNING' WHERE id=?", (live,))
+            db.execute("INSERT OR REPLACE INTO meta VALUES ('agent_execution',?)", (json.dumps({live: {'symbol': 'XAUUSD'}}),))
+
+        def status(agent):
+            with self.store.connect() as db:
+                return db.execute('SELECT status FROM live_test_agents WHERE id=?', (agent,)).fetchone()['status']
+        send = lambda **body: self.code(lambda: self.post(url, '/api/live-test-control', body))
+        self.assertEqual((send(action='start', agent_id=paper), status(paper)), (200, 'RUNNING'))
+        self.assertEqual((send(action='pause', agent_id=paper), status(paper)), (200, 'PAUSED'))
+        self.assertEqual((send(action='pause', agent_id=live), status(live)), (403, 'RUNNING'))        # real money: Admin's
+        for body in (dict(action='start_all'), dict(action='pause_all'), dict(action='register', strategy_id='CMS_SR_FLIP'),
+                     dict(action='variant', agent_id=paper, variant={'breakeven_r': 1})):
+            self.assertEqual(send(**body), 403, body)
+        self.assertEqual((status(paper), status(licensed)), ('PAUSED', 'PAUSED'))
+        self.assertEqual(self.code(lambda: self.post(url, '/api/agent-execution', {'agent_id': paper, 'on': True})), 403)
 
     def test_admin_has_everything(self):
         url = self.serve(ADMIN)

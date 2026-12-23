@@ -31,7 +31,7 @@ function ltRange() {
 
 function ltControl(agentId, action) {
  fetch('api/live-test-control', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard-Request': 'controls' }, body: JSON.stringify({ action, agent_id: agentId }) })
-  .then(async res => { if (!res.ok) throw Error(res.status === 409 ? await res.text() : 'HTTP ' + res.status); return refreshLiveTest(true); })
+  .then(async res => { if (!res.ok) throw Error(res.status === 409 || res.status === 403 ? await res.text() : 'HTTP ' + res.status); return refreshLiveTest(true); })
   .catch(err => { const n = $('lt-note'); if (n) n.textContent = 'Control failed: ' + err.message; });
 }
 
@@ -80,8 +80,12 @@ function ltTickLines(s) {
   + `<li class="step-label"><span>Trail D · level</span><b>${px(s.trail)} · ${level}</b></li>`
   + `<li class="step-label"><span>Flips last hour · today</span><b>${s.flips_last_hour}/${s.max_flips ?? '—'} · ${s.today_r >= 0 ? '+' : ''}${s.today_r}R</b></li>`;
 }
+// A licensed User starts and pauses paper agents only (dashboard_access.live_test_refusal enforces it).
+const ltAdmin = () => typeof isAdminView !== 'function' || isAdminView();
 function renderLiveTest() {
  const r = liveTestData; if (!r) return;
+ const admin = ltAdmin();
+ $('lt-bulk').hidden = !admin;   // Start all / Pause all
  if ($('lt-note')) $('lt-note').textContent = r.error
   ? ('Live Test unavailable: ' + r.error)
   : 'Entries, exits and P/L here are simulated on live MT5 market data. Agents with Trade live ON also place real orders on MT5.';
@@ -124,7 +128,7 @@ function renderLiveTest() {
   const wr = s.win_rate == null ? '—' : (100 * s.win_rate).toFixed(1) + '%';
   const tick = a.tick_state ? `<small>${esc(LT_TICK_MODE[a.tick_state.mode] || a.tick_state.mode)}</small>` : '';
   const live = a.trade_live_allowed === false ? '<span class="muted small">Trades live as its strategy</span>'
-   : `<label class="lt-live${a.trade_live ? ' on' : ''}" title="Place this agent's new entries on MT5 too (real orders)"><input type="checkbox" data-lt-live="${esc(a.id)}" ${a.trade_live ? 'checked' : ''} ${demo ? 'disabled' : ''}> Trade live${a.trade_live ? ' · ON' : ''}</label>`;
+   : `<label class="lt-live${a.trade_live ? ' on' : ''}" title="${admin ? "Place this agent's new entries on MT5 too (real orders)" : 'Set by Admin'}"><input type="checkbox" data-lt-live="${esc(a.id)}" ${a.trade_live ? 'checked' : ''} ${demo || !admin ? 'disabled' : ''}> Trade live${a.trade_live ? ' · ON' : ''}</label>`;
   const state = old ? '<small>Old version · replaced by current settings</small>' : running ? '' : '<small class="warn-text">Paused</small>';
   const feed = !deadFeed && running && a.feed_status !== 'LIVE' ? `<small>Feed: ${esc(ltCode(a.feed_status))}</small>` : '';
   const st = a.stats_tick || {}, tn = Number(st.net_r || 0);
@@ -137,7 +141,7 @@ function renderLiveTest() {
   return `<tr class="${a.trade_live ? 'lt-row-live' : ''}${old ? ' lt-row-old' : ''}"><td class="lt-name"><b>${esc(a.label || a.strategy_id)}</b>${a.trade_live ? '<span class="lt-live-tag">Live</span>' : ''}${state}${feed}${tick}${tickRec}${sig}</td>`
    + `<td><b>${esc(a.symbol)}</b></td><td class="lt-rcell" title="${(s.affected_by_data ?? 0)} trade(s) affected by data gaps"><div class="lt-rbar">${bar}</div></td>`
    + `<td class="num">${wr}</td><td class="num">${s.valid_trades ?? 0}</td>`
-   + `<td class="lt-actions">${old ? '<span class="muted small">Trades kept · cannot start</span>' : `<button type="button" class="button" data-lt-agent="${esc(a.id)}" data-lt-action="${running ? 'pause' : 'start'}">${running ? 'Pause' : 'Start'}</button>${live}`}${ltCanVary(a) ? `<button type="button" class="button" data-lt-variant="${esc(a.id)}" title="Start a new paper agent with your own exit, stop or hours rules">Try a variant</button>` : ''}</td></tr>`;
+   + `<td class="lt-actions">${old ? '<span class="muted small">Trades kept · cannot start</span>' : `<button type="button" class="button" data-lt-agent="${esc(a.id)}" data-lt-action="${running ? 'pause' : 'start'}"${!admin && a.trade_live ? ' disabled title="Set by Admin"' : ''}>${running ? 'Pause' : 'Start'}</button>${live}`}${ltCanVary(a) ? `<button type="button" class="button" data-lt-variant="${esc(a.id)}" title="Start a new paper agent with your own exit, stop or hours rules">Try a variant</button>` : ''}</td></tr>`;
  }, { pageSize: 30, colspan: 6, empty: agents.length ? 'No agents match these filters.' : 'No Live Test agents registered yet. Start the bot to initialise the default agents.' });
 
  const positions = [];
@@ -209,7 +213,7 @@ $('lt-agents').addEventListener('click', e => {
 });
 
 // ---- Try a variant: a new paper agent = this agent + fixed break-even / trailing / stop / hours ----
-const ltCanVary = a => !String(a.strategy_id).startsWith('LIVE_') && !demo && (typeof isAdminView !== 'function' || isAdminView());
+const ltCanVary = a => !String(a.strategy_id).startsWith('LIVE_') && !demo && ltAdmin();
 let ltVariantBase = null;
 function ltVariantRules() {
  const num = id => $(id).value === '' ? NaN : Number($(id).value), v = {};
