@@ -1632,6 +1632,12 @@ def _build_agent(strategy_id, config):
             return AsiaBreak(config)
         except Exception:
             return None
+    if strategy_id == 'XAU_EMA3_H1':
+        try:
+            from live_test_ema3 import Ema3Pullback
+            return Ema3Pullback(config)
+        except Exception:
+            return None
     if strategy_id == 'XAU_SWING_VP_H4':
         try:
             from live_test_swing_vp import SwingVp
@@ -2014,6 +2020,9 @@ def ensure_default_agents(engine, cfg=None):
     # Swing VP H4 (23 Dec 2026, user's SOP): weekly VWAP side + swing-leg profile, pullback to POC, 2R.
     # 2023-26 test +30.9R/108 trades (2024 -8R).
     _reg(build_agent('XAU_SWING_VP_H4', cfg.get('swing_vp') or {}), 'XAUUSD')
+    # 3EMA H1 (23 Dec 2026, user's "3EMA Expert" guide): EMA 8/21/125 trend, pullback + candle, 2R.
+    # Tick test 2023-26 +76.9R/642 trades, mostly buys in gold's uptrend.
+    _reg(build_agent('XAU_EMA3_H1', cfg.get('ema3') or {}), 'XAUUSD')
     # VIP signal tracker (18 Dec 2026): replays the V.I.P TRADES posts read by vip_feed, four versions,
     # Trade live allowed since 20 Dec 2026 (user's choice). Registered paused like every agent; Start it in Live Test.
     try:
