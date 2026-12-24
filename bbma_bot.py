@@ -454,10 +454,11 @@ def _run(args):
         live_engine=None
         if store:
             try:
-                from live_test import LiveTestEngine, ensure_default_agents
+                from live_test import LiveTestEngine, apply_retired, ensure_default_agents
                 from agent_management import planner
                 live_engine=LiveTestEngine(store,rules_cfg=cfg,management=planner(store,cfg))
                 ensure_default_agents(live_engine,cfg)
+                import agent_execution;apply_retired(live_engine,agent_execution.load(store))   # user's removed agents stay gone
                 if not (access and access['role']=='user'):   # Admin PC only: VIP channel posts -> VIP_SIGNALS paper agent
                     try:
                         import vip_feed;vip_feed.start(store,cfg)

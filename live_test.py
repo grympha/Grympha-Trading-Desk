@@ -2108,6 +2108,33 @@ def ensure_default_agents(engine, cfg=None):
     sync_live_strategy_agents(engine, cfg)
 
 
+RETIRED_KEY = 'live_test_retired'
+
+
+def apply_retired(engine, live=()):
+    """Take the user's retired agents off the desk again after ensure_default_agents (REMOVED: never runs, its
+    trades stay). meta[RETIRED_KEY] is a JSON list of agent ids, or 'STRATEGY|PAIR' for every version of a slot.
+    One with an open simulated trade is only paused until that trade closes; `live` ids (they trade live) are never touched."""
+    with engine.store.connect() as db:
+        row = db.execute('SELECT value FROM meta WHERE key=?', (RETIRED_KEY,)).fetchone()
+        try:
+            retired = set(json.loads(row['value'])) if row else set()
+        except (ValueError, TypeError):
+            retired = set()
+        if not retired:
+            return 0
+        busy = {r['agent_id'] for r in db.execute('SELECT DISTINCT agent_id FROM live_test_positions')}
+    hit = [i for i in engine.agents if i not in live and (i in retired or i.rsplit('|', 1)[0] in retired)]
+    for i in [i for i in hit if i in busy]:
+        engine.set_status(i, 'PAUSED')
+    gone = [i for i in hit if i not in busy]
+    with engine.store.connect() as db:
+        db.executemany("UPDATE live_test_agents SET status='REMOVED' WHERE id=?", [(i,) for i in gone])
+    for i in gone:
+        engine.agents.pop(i, None)
+    return len(gone)
+
+
 LIVE_STRATEGY_IDS = ('LIVE_BBMA', 'LIVE_CONFLUENCE', 'LIVE_ORB')
 
 
