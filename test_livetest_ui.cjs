@@ -81,14 +81,20 @@ assert.ok($('lt-symbols').innerHTML.includes('50% win'), 'win rate in per-symbol
 assert.ok($('lt-signals').innerHTML.includes('No fill'), 'signal log renders NO_FILL as plain words');
 assert.ok($('lt-signals').innerHTML.includes('Target hit no retest'), 'signal log reason renders');
 
-// a licensed User: Start/Pause on paper agents only; live agents, Trade live and the bulk buttons are Admin's
+// a licensed User: Start/Pause and Trade live on every agent except the ones Admin's licence set; no bulk buttons
 ctx.isAdminView = () => false;
+ctx.accessInfo = () => ({ role: 'user', agents: ['PREV_CANDLE_BREAKOUT_H1|XAUUSD|abc'] });
 vm.runInContext(`fixture.agents[0].trade_live = true; liveTestData = fixture; renderLiveTest();`, ctx);
 {
  const rows = $('lt-agents').innerHTML.split('<tr').slice(1), live = rows.find(r => r.includes('Previous Candle')), paper = rows.find(r => r.includes('CMS Support'));
  assert.ok(paper.includes('data-lt-action="pause"') && !/data-lt-action="pause"[^>]*disabled/.test(paper), 'User can pause a paper agent');
- assert.ok(/data-lt-action="pause"[^>]*disabled/.test(live) && live.includes('Set by Admin'), 'User cannot pause a live agent');
- assert.ok(/data-lt-live="[^"]*"[^>]*disabled/.test(paper), 'User cannot switch Trade live');
+ assert.ok(/data-lt-action="pause"[^>]*disabled/.test(live) && live.includes('Set by Admin'), 'User cannot pause an agent Admin set live');
+ assert.ok(/data-lt-live="/.test(paper) && !/data-lt-live="[^"]*"[^>]*disabled/.test(paper), 'User can switch Trade live');
+ assert.ok(/data-lt-live="[^"]*"[^>]*disabled/.test(live), "User cannot switch off Admin's agent");
+ vm.runInContext('fixture.agents[1].trade_live = true; renderLiveTest();', ctx);
+ const own = $('lt-agents').innerHTML.split('<tr').find(r => r.includes('CMS Support'));
+ assert.ok(!/ disabled/.test(own), 'User keeps Pause and Trade live on an agent they promoted');
+ vm.runInContext('fixture.agents[1].trade_live = false;', ctx);
  assert.ok(html.includes('id="lt-bulk"') && $('lt-bulk').hidden, 'no bulk buttons for a User');
 }
 ctx.isAdminView = () => true;

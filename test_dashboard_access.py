@@ -39,7 +39,8 @@ class Rules(unittest.TestCase):
 
     def test_live_test_post_needs_the_live_test_tab(self):
         self.assertTrue(da.post_allowed(dict(USER, tabs=['overview', 'livetest']), '/api/live-test-control'))
-        self.assertFalse(da.post_allowed(dict(USER, tabs=['overview', 'livetest']), '/api/agent-execution'))
+        self.assertTrue(da.post_allowed(dict(USER, tabs=['overview', 'livetest']), '/api/agent-execution'))
+        self.assertFalse(da.post_allowed(dict(USER, tabs=['overview', 'livetest']), '/api/agent-management'))
 
     def test_user_controls_keep_admin_management(self):
         cur = dict(partial_enabled=True, trailing_enabled=True, risk_enabled=False, max_positions=8, pair_lots={'XAUUSD': 0.04})
@@ -128,12 +129,15 @@ class Server(unittest.TestCase):
         self.assertEqual(lots('BBMA'), 403)
         self.assertEqual(set(load_strategy_lots(self.store)), {'AGENT:aaaa1111', 'CONFLUENCE'})
 
-    def test_user_starts_and_pauses_paper_agents_only(self):
+    def test_user_starts_pauses_and_promotes_agents_but_not_admins(self):
         from live_test import LiveTestEngine, ensure_default_agents
-        url = self.serve(dict(USER, tabs=USER['tabs'] + ['livetest']))
+        access = dict(USER, tabs=USER['tabs'] + ['livetest'])
+        url = self.serve(access)
         engine = LiveTestEngine(self.store, None)
         ensure_default_agents(engine, {})
-        paper, live, licensed = [i for i, la in engine.agents.items() if not la.agent.strategy_id.startswith('LIVE_')][:3]
+        paper, live, other = [i for i, la in engine.agents.items() if not la.agent.strategy_id.startswith('LIVE_')][:3]
+        copy = next(i for i, la in engine.agents.items() if la.agent.strategy_id.startswith('LIVE_'))
+        access['agents'] = [live]
         with self.store.connect() as db:
             db.execute("UPDATE live_test_agents SET status='PAUSED'")
             db.execute("UPDATE live_test_agents SET status='RUNNING' WHERE id=?", (live,))
@@ -149,8 +153,22 @@ class Server(unittest.TestCase):
         for body in (dict(action='start_all'), dict(action='pause_all'), dict(action='register', strategy_id='CMS_SR_FLIP'),
                      dict(action='variant', agent_id=paper, variant={'breakeven_r': 1})):
             self.assertEqual(send(**body), 403, body)
-        self.assertEqual((status(paper), status(licensed)), ('PAUSED', 'PAUSED'))
-        self.assertEqual(self.code(lambda: self.post(url, '/api/agent-execution', {'agent_id': paper, 'on': True})), 403)
+        self.assertEqual((status(paper), status(other)), ('PAUSED', 'PAUSED'))
+
+        import agent_execution
+        promote = lambda agent, on: self.code(lambda: self.post(url, '/api/agent-execution', {'agent_id': agent, 'on': on}))
+        self.assertEqual(promote(paper, True), 200)
+        self.assertEqual(set(agent_execution.load(self.store)), {live, paper})
+        self.assertEqual((send(action='start', agent_id=paper), status(paper)), (200, 'RUNNING'))      # still theirs
+        self.assertEqual((send(action='pause', agent_id=paper), status(paper)), (200, 'PAUSED'))
+        self.assertEqual((promote(live, False), promote(live, True)), (403, 403))                      # Admin's agent
+        self.assertNotEqual(promote(copy, True), 200)                                                  # already trades as its strategy
+        self.assertEqual(set(agent_execution.load(self.store)), {live, paper})
+        agent_execution.sync_licence(self.store, [live], own=True)                                     # restart / licence update
+        self.assertEqual((set(agent_execution.load(self.store)), status(paper)), ({live, paper}, 'PAUSED'))
+        self.assertEqual(promote(paper, False), 200)
+        agent_execution.sync_licence(self.store, [live], own=True)
+        self.assertEqual(set(agent_execution.load(self.store)), {live})
 
     def test_admin_has_everything(self):
         url = self.serve(ADMIN)
@@ -225,6 +243,26 @@ class LicenceAgentSync(unittest.TestCase):
             self.assertEqual(db.execute('SELECT status FROM live_test_agents WHERE id=?', (a.id,)).fetchone()[0], 'RUNNING')
             rules = json.loads(db.execute("SELECT value FROM meta WHERE key='agent_management'").fetchone()[0])
         self.assertEqual(rules, {a.id: {'stop_points': 200.0}})
+
+
+    def test_user_agents_stop_when_admin_takes_the_live_test_tab_away(self):
+        import agent_execution
+        from live_test import LiveTestEngine, build_agent
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        store = Store(Path(tmp.name) / 'db.sqlite3')
+        a = LiveTestEngine(store).register(build_agent('SNR_ZONES', {}), 'BTCUSD', 'RUNNING')
+        agent_execution.set_enabled(store, a.id, True, own=True)
+        with store.connect() as db:                                 # another choice is kept
+            row = json.loads(db.execute('SELECT value FROM meta WHERE key=?', (da.CHOICES_KEY,)).fetchone()[0])
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (da.CHOICES_KEY, json.dumps(dict(row, pair_scores={'XAUUSD': 5}))))
+        out = agent_execution.sync_licence(store, ['GONE|XAUUSD|1'], own=True)
+        self.assertEqual((out['on'], out['missing']), ([a.id], ['GONE|XAUUSD|1']))
+        agent_execution.sync_licence(store, [])
+        self.assertEqual(agent_execution.load(store), {})
+        self.assertEqual(agent_execution.sync_licence(store, [], own=True)['on'], [])   # tab back: not live again by itself
+        with store.connect() as db:
+            self.assertEqual(json.loads(db.execute('SELECT value FROM meta WHERE key=?', (da.CHOICES_KEY,)).fetchone()[0])['pair_scores'], {'XAUUSD': 5})
 
 
 class LicenceDeskSettings(unittest.TestCase):

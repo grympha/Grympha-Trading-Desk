@@ -149,6 +149,9 @@ agents trading live**, where **Stop trading live** removes them; the section is 
 - Switching off stops new entries only; an open live trade keeps mirroring until it closes. A paused
   Live Test agent opens no trades. BBMA / Confluence / ORB live-copy agents cannot be switched on: they
   already trade live as their strategy.
+- A licensed User whose licence has the Live Test tab can switch Trade live on and off for any agent except the
+  ones Admin's licence set live. Their choice survives a restart and a licence update, and ends when Admin
+  takes the Live Test tab away.
 - Live Test modules never import the bridge (tested); only the executor sends orders.
 
 ## View the dashboard from your phone (Tailscale, view only)

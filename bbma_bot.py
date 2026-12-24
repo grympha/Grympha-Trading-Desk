@@ -468,7 +468,7 @@ def _run(args):
                 logging.warning('Live Test engine unavailable: %s', exc)
             if access and access['role']=='user':   # the licence decides which agents trade live, with Admin's exit rules
                 import agent_execution
-                synced=agent_execution.sync_licence(store,access['agents'],access.get('agent_rules') or {})
+                synced=agent_execution.sync_licence(store,access['agents'],access.get('agent_rules') or {},own='livetest' in (access.get('tabs') or ()))
                 import licence_apply                       # BBMA / Confluence / ORB follow Admin's settings
                 desk=licence_apply.apply(store,cfg,access.get('strategies') or [],access.get('desk') or {})
                 import trading_switch;trading_switch.apply_licence(store,access.get('desk'))   # Admin's trading off / Close all
@@ -662,7 +662,7 @@ def _run(args):
                     if now_access.get('issued')!=access.get('issued'):   # Admin saved changes (fetched by the launcher)
                         try:
                             import agent_execution,licence_apply
-                            synced=agent_execution.sync_licence(store,now_access['agents'],now_access.get('agent_rules') or {})
+                            synced=agent_execution.sync_licence(store,now_access['agents'],now_access.get('agent_rules') or {},own='livetest' in (now_access.get('tabs') or ()))
                             licence_apply.apply(store,cfg,now_access.get('strategies') or [],now_access.get('desk') or {})
                             import trading_switch;trading_switch.apply_licence(store,now_access.get('desk'))
                             if live_engine:live_engine._sync()

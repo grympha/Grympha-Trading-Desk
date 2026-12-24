@@ -80,7 +80,7 @@ function ltTickLines(s) {
   + `<li class="step-label"><span>Trail D · level</span><b>${px(s.trail)} · ${level}</b></li>`
   + `<li class="step-label"><span>Flips last hour · today</span><b>${s.flips_last_hour}/${s.max_flips ?? '—'} · ${s.today_r >= 0 ? '+' : ''}${s.today_r}R</b></li>`;
 }
-// A licensed User starts and pauses paper agents only (dashboard_access.live_test_refusal enforces it).
+// A licensed User starts, pauses and promotes agents, except those Admin's licence set live (dashboard_access.agent_refusal).
 const ltAdmin = () => typeof isAdminView !== 'function' || isAdminView();
 function renderLiveTest() {
  const r = liveTestData; if (!r) return;
@@ -124,11 +124,12 @@ function renderLiveTest() {
   && (ft === 'ALL' ? !oldv(a) : (ft === 'LIVE' ? a.trade_live : ft === 'OLD' ? (a.superseded && a.status !== 'RUNNING') : ft === 'PAUSED' ? (a.status === 'PAUSED' && !a.superseded) : a.status === ft)));
  $('lt-agent-count').textContent = `${shown.length} of ${current.length} current agents · ${current.filter(a => a.status === 'RUNNING').length} running · ${agents.length - current.length} old versions${ltRange() ? ' · results for the chosen dates only' : ''}`;
  paginate('lt-agents', 'lt-agents-pager', shown, a => {
+  const locked = !admin && (accessInfo()?.agents || []).includes(a.id);
   const running = a.status === 'RUNNING', old = a.superseded && !running, s = a.stats || {}, net = Number(s.net_r || 0);
   const wr = s.win_rate == null ? '—' : (100 * s.win_rate).toFixed(1) + '%';
   const tick = a.tick_state ? `<small>${esc(LT_TICK_MODE[a.tick_state.mode] || a.tick_state.mode)}</small>` : '';
   const live = a.trade_live_allowed === false ? '<span class="muted small">Trades live as its strategy</span>'
-   : `<label class="lt-live${a.trade_live ? ' on' : ''}" title="${admin ? "Place this agent's new entries on MT5 too (real orders)" : 'Set by Admin'}"><input type="checkbox" data-lt-live="${esc(a.id)}" ${a.trade_live ? 'checked' : ''} ${demo || !admin ? 'disabled' : ''}> Trade live${a.trade_live ? ' · ON' : ''}</label>`;
+   : `<label class="lt-live${a.trade_live ? ' on' : ''}" title="${locked ? 'Set by Admin' : "Place this agent's new entries on MT5 too (real orders)"}"><input type="checkbox" data-lt-live="${esc(a.id)}" ${a.trade_live ? 'checked' : ''} ${demo || locked ? 'disabled' : ''}> Trade live${a.trade_live ? ' · ON' : ''}</label>`;
   const state = old ? '<small>Old version · replaced by current settings</small>' : running ? '' : '<small class="warn-text">Paused</small>';
   const feed = !deadFeed && running && a.feed_status !== 'LIVE' ? `<small>Feed: ${esc(ltCode(a.feed_status))}</small>` : '';
   const st = a.stats_tick || {}, tn = Number(st.net_r || 0);
@@ -141,7 +142,7 @@ function renderLiveTest() {
   return `<tr class="${a.trade_live ? 'lt-row-live' : ''}${old ? ' lt-row-old' : ''}"><td class="lt-name"><b>${esc(a.label || a.strategy_id)}</b>${a.trade_live ? '<span class="lt-live-tag">Live</span>' : ''}${state}${feed}${tick}${tickRec}${sig}</td>`
    + `<td><b>${esc(a.symbol)}</b></td><td class="lt-rcell" title="${(s.affected_by_data ?? 0)} trade(s) affected by data gaps"><div class="lt-rbar">${bar}</div></td>`
    + `<td class="num">${wr}</td><td class="num">${s.valid_trades ?? 0}</td>`
-   + `<td class="lt-actions">${old ? '<span class="muted small">Trades kept · cannot start</span>' : `<button type="button" class="button" data-lt-agent="${esc(a.id)}" data-lt-action="${running ? 'pause' : 'start'}"${!admin && a.trade_live ? ' disabled title="Set by Admin"' : ''}>${running ? 'Pause' : 'Start'}</button>${live}`}${ltCanVary(a) ? `<button type="button" class="button" data-lt-variant="${esc(a.id)}" title="Start a new paper agent with your own exit, stop or hours rules">Try a variant</button>` : ''}</td></tr>`;
+   + `<td class="lt-actions">${old ? '<span class="muted small">Trades kept · cannot start</span>' : `<button type="button" class="button" data-lt-agent="${esc(a.id)}" data-lt-action="${running ? 'pause' : 'start'}"${locked ? ' disabled title="Set by Admin"' : ''}>${running ? 'Pause' : 'Start'}</button>${live}`}${ltCanVary(a) ? `<button type="button" class="button" data-lt-variant="${esc(a.id)}" title="Start a new paper agent with your own exit, stop or hours rules">Try a variant</button>` : ''}</td></tr>`;
  }, { pageSize: 30, colspan: 6, empty: agents.length ? 'No agents match these filters.' : 'No Live Test agents registered yet. Start the bot to initialise the default agents.' });
 
  const positions = [];

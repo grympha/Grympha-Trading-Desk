@@ -75,7 +75,7 @@ def build_server(store, port=8765, remote=(), access=None):
             import licence
             held['access']=licence.access();held['at']=time.time()
         return held['access']
-    from dashboard_access import get_allowed,post_allowed,live_test_refusal,user_controls,public_view,is_admin,follows_admin,CHOICES_KEY
+    from dashboard_access import get_allowed,post_allowed,agent_refusal,live_test_refusal,user_controls,public_view,is_admin,follows_admin,CHOICES_KEY
     def user_choices(update):
         """Remember a User's own strategy choices so applying the licence again keeps them."""
         with store.connect() as db:
@@ -255,7 +255,9 @@ def build_server(store, port=8765, remote=(), access=None):
                     import agent_execution
                     body=json.loads(self.rfile.read(size))
                     if not isinstance(body,dict) or set(body)!={'agent_id','on'}:raise ValueError('Expected agent_id and on')
-                    agent_execution.set_enabled(store,body['agent_id'],body['on'])
+                    refused=agent_refusal(acc(),body['agent_id'])
+                    if refused:return self.send(refused.encode(),'text/plain',403)
+                    agent_execution.set_enabled(store,body['agent_id'],body['on'],own=not is_admin(acc()))
                     return self.send(json.dumps({'ok':True,'agents':agent_execution.view(store)}).encode(),'application/json')
                 if self.path=='/api/agent-management':
                     from agent_management import save_override
@@ -272,8 +274,7 @@ def build_server(store, port=8765, remote=(), access=None):
                     from live_test import LiveTestEngine, build_agent
                     body=json.loads(self.rfile.read(size))
                     if not isinstance(body,dict):raise ValueError('Invalid Live Test control')
-                    import agent_execution
-                    refused=live_test_refusal(acc(),body,agent_execution.load(store))
+                    refused=live_test_refusal(acc(),body)
                     if refused:return self.send(refused.encode(),'text/plain',403)
                     eng=LiveTestEngine(store);action=body.get('action')
                     if action in ('start','pause'):

@@ -220,10 +220,10 @@ function lockStrategyDialogForUser(id){
   for(const el of $('strategy-dialog').querySelectorAll('[name=sd-mgmt],#sd-mgmt-be,#sd-mgmt-trail,#sd-stop-pts,#sd-hours-on,#sd-hours-start,#sd-hours-end')){el.disabled=true;el.title='Set by this variant';}
  if(isAdminView())return;
  const dlg=$('strategy-dialog');
- const agent=!CORE_STRATEGIES[id],follow=accessInfo()?.follow_admin===true,mine=follow||agent?'[data-sd-lot]':USER_STRATEGY_FIELDS;   // follow Admin or an agent: lot only
+ const agent=!CORE_STRATEGIES[id],ownAgent=agent&&!(accessInfo()?.agents||[]).includes(id),follow=accessInfo()?.follow_admin===true,mine=follow||agent?'[data-sd-lot]':USER_STRATEGY_FIELDS;   // follow Admin or an agent: lot only
  for(const el of dlg.querySelectorAll('input,select,textarea'))if(!el.matches(mine)){el.disabled=true;el.title='Set by Admin';}
- for(const b of dlg.querySelectorAll('[data-use-tip],[data-use-score],#sd-agent-off'))b.hidden=true;
- $('sd-message').textContent=agent?'This agent trades for you with the rules, exits and hours Admin set. You can set its lot (Lot tab); blank = your default lot for the pair.':follow?'Your settings follow Admin. You can set the lot per pair (Pairs & lot); everything else is set by Admin.':`Greyed settings are set by Admin. You can switch pairs on or off and set lots${id==='CONFLUENCE'?', and the score and own hours per pair (Score per pair)':id==='BBMA'?', and own hours per pair':''}; until you change them, Admin's choices apply.`;
+ for(const b of dlg.querySelectorAll('[data-use-tip],[data-use-score]'+(ownAgent?'':',#sd-agent-off')))b.hidden=true;
+ $('sd-message').textContent=ownAgent?'You switched this agent live. You can set its lot (Lot tab) or stop it (Agent tab).':agent?'This agent trades for you with the rules, exits and hours Admin set. You can set its lot (Lot tab); blank = your default lot for the pair.':follow?'Your settings follow Admin. You can set the lot per pair (Pairs & lot); everything else is set by Admin.':`Greyed settings are set by Admin. You can switch pairs on or off and set lots${id==='CONFLUENCE'?', and the score and own hours per pair (Score per pair)':id==='BBMA'?', and own hours per pair':''}; until you change them, Admin's choices apply.`;
 }
 function closeStrategy(){if($('strategy-dialog').open)$('strategy-dialog').close();}
 $('strategy-dialog').addEventListener('close',()=>{sdCurrent=null;strategyDirty=false;if(data)renderStrategySettings(data);});

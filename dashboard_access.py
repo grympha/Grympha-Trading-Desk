@@ -8,8 +8,9 @@ pairs on/off and Confluence score and own hours per pair (default = Admin's, kep
 licence_user_choices so a licence update does not undo them); Telegram alerts; plus the safety actions
 (acknowledge a duplicate bot, back up the database). Everything else that changes trading is Admin only:
 strategy setups, default score, skip filters, ORB rules, trade management, early exit, TP mode, agent
-rules, live agents, Quant runs and the Users tab. With the Live Test tab a User may Start and Pause single
-paper agents; agents that trade live, Trade live itself, variants and Start/Pause all stay Admin's.
+rules, Quant runs and the Users tab. With the Live Test tab a User may Start and Pause single agents and
+switch Trade live on or off for them (kept in licence_user_choices); the agents Admin's licence set live,
+variants and Start/Pause all stay Admin's.
 """
 from __future__ import annotations
 
@@ -50,19 +51,22 @@ def post_allowed(access, path) -> bool:
     if is_admin(access):
         return True
     a = access or {}
-    return a.get('role') == 'user' and (path in USER_POSTS or (path == '/api/live-test-control'
+    return a.get('role') == 'user' and (path in USER_POSTS or (path in ('/api/live-test-control', '/api/agent-execution')
                                                                and 'livetest' in (a.get('tabs') or ())))
 
 
-def live_test_refusal(access, body, live) -> str | None:
-    """Why this Live Test control is not a User's to send (None = allowed). `live` = agents trading live here."""
-    if is_admin(access):
-        return None
-    if body.get('action') not in ('start', 'pause'):
-        return 'Admin only: you can start and pause single paper agents'
-    if body.get('agent_id') in set(live or ()) | set((access or {}).get('agents') or ()):
+def agent_refusal(access, agent_id) -> str | None:
+    """Why a User may not change this Live Test agent (None = allowed): Admin's licence set it live."""
+    if not is_admin(access) and agent_id in ((access or {}).get('agents') or ()):
         return 'Set by Admin: this agent trades live'
     return None
+
+
+def live_test_refusal(access, body) -> str | None:
+    """Why this Live Test control is not a User's to send (None = allowed)."""
+    if not is_admin(access) and body.get('action') not in ('start', 'pause'):
+        return 'Admin only: you can start and pause single agents'
+    return agent_refusal(access, body.get('agent_id'))
 
 
 def follows_admin(access) -> bool:

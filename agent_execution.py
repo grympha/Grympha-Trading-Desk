@@ -24,6 +24,7 @@ import time
 from datetime import datetime, timezone
 
 KEY = 'agent_execution'
+CHOICES_KEY, CHOSEN = 'licence_user_choices', 'live_agents'   # a User's own promoted agents (dashboard_access.CHOICES_KEY)
 PREFIX = 'AGENT:'
 FRESH_SECONDS = 90
 NO_TP_R = 20.0
@@ -53,8 +54,14 @@ def load(store) -> dict:
         return {}
 
 
-def set_enabled(store, agent_id, on) -> dict:
-    """Switch one Live Test agent (agent x pair) on or off for live execution. Returns the new list."""
+def _choices(db) -> dict:
+    row = db.execute('SELECT value FROM meta WHERE key=?', (CHOICES_KEY,)).fetchone()
+    return json.loads(row['value']) if row else {}
+
+
+def set_enabled(store, agent_id, on, own=False) -> dict:
+    """Switch one Live Test agent (agent x pair) on or off for live execution. Returns the new list.
+    own: a licensed User's choice, remembered so applying the licence again keeps it (sync_licence)."""
     if not isinstance(agent_id, str) or not agent_id or len(agent_id) > 300 or not isinstance(on, bool):
         raise ValueError('Expected agent_id and on/off')
     from pair_controls import entry_lock
@@ -73,14 +80,21 @@ def set_enabled(store, agent_id, on) -> dict:
                                      enabled_epoch=time.time())
         else:
             current.pop(agent_id, None)
+        if own:
+            choices = _choices(db)
+            mine = set(choices.get(CHOSEN) or ())
+            choices[CHOSEN] = sorted(mine | {agent_id} if on else mine - {agent_id})
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (CHOICES_KEY, json.dumps(choices)))
         db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (KEY, json.dumps(current)))
     return current
 
 
-def sync_licence(store, agents, rules=None) -> dict:
-    """User PCs: the licence decides which agents trade live. Exactly the licensed agents that exist in
-    this copy's Live Test are switched on (and RUNNING, so their simulation feeds the live trades); every
-    other agent is switched off; each licensed agent gets the exit rules Admin set (agent_management).
+def sync_licence(store, agents, rules=None, own=False) -> dict:
+    """User PCs: which agents trade live. The licensed agents that exist in this copy's Live Test are
+    switched on (and RUNNING, so their simulation feeds the live trades), plus, with own=True (the licence
+    has the Live Test tab), the agents the User promoted, left RUNNING or PAUSED as they are. Every other
+    agent is switched off; own=False also forgets the User's agents, so they never go live again by
+    themselves. Each licensed agent gets the exit rules Admin set (agent_management).
     Returns dict(on=[...], missing=[...]) — missing = licensed agents this copy does not have (update
     the app or ask Admin)."""
     allowed = set(agents or [])
@@ -90,15 +104,18 @@ def sync_licence(store, agents, rules=None) -> dict:
             "SELECT id, strategy_id, symbol, config, status FROM live_test_agents WHERE status!='REMOVED'")}
         row = db.execute('SELECT value FROM meta WHERE key=?', (KEY,)).fetchone()
         current = json.loads(row['value']) if row else {}
+        choices = _choices(db)
+        if not own and choices.pop(CHOSEN, None) is not None:
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (CHOICES_KEY, json.dumps(choices)))
         new = {}
-        for aid in sorted(allowed & set(rows)):
+        for aid in sorted((allowed | set(choices.get(CHOSEN) or ())) & set(rows)):
             r = rows[aid]
             if r['strategy_id'] in EXCLUDED:
                 continue
             new[aid] = current.get(aid) or dict(label=_label(r['strategy_id'], r['config']), symbol=r['symbol'],
                                                 strategy_id=r['strategy_id'], ledger=strategy_of(aid),
                                                 enabled_epoch=time.time())
-            if r['status'] != 'RUNNING':
+            if aid in allowed and r['status'] != 'RUNNING':
                 db.execute("UPDATE live_test_agents SET status='RUNNING' WHERE id=?", (aid,))
         db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (KEY, json.dumps(new)))
         if rules is not None:
