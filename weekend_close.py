@@ -7,6 +7,9 @@ the broker's summer/winter time is followed automatically):
   * the bot's own pending entry orders on those pairs are cancelled,
   * no new entry is opened on those pairs until the market reopens.
 
+Before a broker holiday for metals (market_hours.METAL_HOLIDAYS) the same rule starts 30 minutes before
+trading stops and lasts until the market reopens.
+
 BTCUSD and ETHUSD (and broker variants such as BTCUSD.m) keep trading through the weekend.
 Strategies in `keep_open_strategies` (default: the B6 Live Test agent, an H4 strategy whose trades last
 up to 7 days, XAU_D1PB_TRAIL, whose chandelier-trailed trades run up to 120 H4 candles, and the XAU_SWING_VP_H4
@@ -27,8 +30,11 @@ import re
 import time
 from datetime import datetime, timezone
 
+from market_hours import metal_holiday
+
 DEFAULTS = dict(enabled=True, friday_time='20:00', keep_open=['BTCUSD', 'ETHUSD'], keep_open_strategies=['B6_GUIDE', 'XAU_D1PB_TRAIL', 'XAU_SWING_VP_H4'])
 FRIDAY = 4
+HOLIDAY_LEAD_MINUTES = 30
 
 
 def settings(cfg):
@@ -59,12 +65,15 @@ def strategy_exempt(strategy_id, cfg):
 
 
 def closing_time(symbol, server_epoch, cfg, strategy_id=None):
-    """True from Friday <friday_time> server time until the week ends, for a pair that must be flat.
+    """True from Friday <friday_time> server time until the week ends (metals: also around a broker
+    holiday), for a pair that must be flat.
     `strategy_id`: the Live Test strategy (or BBMA / CONFLUENCE / ORB); exempt strategies never close."""
     s = settings(cfg)
     if not s['enabled'] or keeps_running(symbol, cfg) or strategy_exempt(strategy_id, cfg):
         return False
     t = server_clock(server_epoch)
+    if metal_holiday(symbol, t, HOLIDAY_LEAD_MINUTES):
+        return True
     minute = t.hour * 60 + t.minute
     return (t.weekday() == FRIDAY and minute >= s['minute']) or t.weekday() >= 5
 
@@ -73,7 +82,8 @@ def describe(cfg):
     s = settings(cfg)
     keep = s['keep_open'] + [f'{x} agents' for x in s['keep_open_strategies']]
     return (f"Weekend rule: Friday {s['friday_time']} MT5 time, open trades are closed and no new entries until the "
-            f"market reopens (except {', '.join(keep) or 'none'}).")
+            f"market reopens (except {', '.join(keep) or 'none'}). Metals: the same from "
+            f"{HOLIDAY_LEAD_MINUTES} minutes before a broker holiday.")
 
 
 def close_position(ex, row, p, pos, tick, info, *, state_key='weekend_close_order', label='weekend close',

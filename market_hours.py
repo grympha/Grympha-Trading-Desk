@@ -24,6 +24,22 @@ class MarketClosed(ValueError):
     """Raised instead of a stale-quote error while the market is closed."""
 
 
+# Metals holidays from the broker's notice, MT5 server wall time: (trading stops, market reopens).
+METAL_HOLIDAYS = [
+    (datetime(2026, 12, 24, 20, 40), datetime(2026, 12, 28)),   # Christmas
+    (datetime(2026, 12, 31, 21, 0), datetime(2027, 1, 4)),      # New Year
+]
+
+
+def metal_holiday(symbol: str | None, server: datetime, lead_minutes: int = 0):
+    """(stop, reopen) when a metal is in a broker holiday at this server wall time (or within
+    `lead_minutes` before its stop), else None."""
+    if not str(symbol or '').upper().startswith(('XAU', 'XAG')):
+        return None
+    t = server.replace(tzinfo=None)
+    return next(((a, b) for a, b in METAL_HOLIDAYS if a - timedelta(minutes=lead_minutes) <= t < b), None)
+
+
 def _nth_sunday(year, month, n):
     d = datetime(year, month, 1, tzinfo=timezone.utc)
     d += timedelta(days=(6 - d.weekday()) % 7)
@@ -90,7 +106,7 @@ def _next_open(now: float, symbol: str | None) -> float | None:
 
 
 def status(now: float | None = None, symbol: str | None = None) -> tuple[str, float | None]:
-    """('open' | 'weekend' | 'rollover' | 'session', epoch when quotes are expected again or None).
+    """('open' | 'weekend' | 'rollover' | 'session' | 'holiday', epoch when quotes are expected again or None).
     Without a symbol (or for forex/metals/Japan 225) the New York 17:00 forex schedule applies;
     German and US index CFDs use their own session hours ('session' = outside today's session)."""
     now = time.time() if now is None else now
@@ -99,6 +115,10 @@ def status(now: float | None = None, symbol: str | None = None) -> tuple[str, fl
     if market:
         return _index_status(utc, market), None
     ny = utc + timedelta(hours=new_york_offset(utc))
+    holiday = metal_holiday(symbol, ny + timedelta(hours=7))   # server clock = New York + 7 h
+    if holiday:
+        reopen = holiday[1] - timedelta(hours=7 + new_york_offset(utc))
+        return 'holiday', reopen.replace(tzinfo=timezone.utc).timestamp()
     minutes = ny.hour * 60 + ny.minute
     wd = ny.weekday()  # Mon=0 .. Sun=6
 
@@ -144,6 +164,8 @@ def describe(now: float | None = None, symbol: str | None = None) -> str | None:
     when = time.strftime('%a %d %b %H:%M', time.localtime(reopen)) if reopen else 'later'
     if state == 'weekend':
         return f'Market closed for the weekend · reopens {when} (your time)'
+    if state == 'holiday':
+        return f'Market closed for a broker holiday · reopens {when} (your time)'
     if state == 'session':
         return f'Index outside its trading session · reopens {when} (your time)'
     return f'Daily rollover break · quotes resume about {when} (your time)'
