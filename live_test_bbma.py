@@ -143,6 +143,7 @@ def dashboard_settings(store, cfg) -> dict:
 
 class LiveBBMA:
     strategy_id = 'LIVE_BBMA'
+    server_hours = True              # entry_hours_utc comes from the pair's MT5 server hours (Quant follows the clock)
     version = 'bbma_live@1'
     needs_market = True
 

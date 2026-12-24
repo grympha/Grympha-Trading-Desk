@@ -28,6 +28,7 @@ FRAMES = (('M15', 900), ('H1', 3600), ('H4', 14400))
 
 class LiveConfluence:
     strategy_id = 'LIVE_CONFLUENCE'
+    server_hours = True              # entry_hours_utc comes from the pair's MT5 server hours (Quant follows the clock)
     version = 'confluence_live@1'
     needs_market = True
 
@@ -253,6 +254,7 @@ class ConfluenceWide(LiveConfluence):
     trades, max drawdown 22R, every year positive; the live rules -81.2R over 3,697, 181R. Best of 7 versions, and
     gold's 2025-26 uptrend carries most of it."""
     strategy_id = 'CONFLUENCE_WIDE'
+    server_hours = False             # its hours are fixed in UTC / MYT
     version = 'confluence_wide@1'
     # skip_extended_r .75 of the wide stop = the same price distance as live's 1.5R.
     DEFAULTS = dict(LiveConfluence.DEFAULTS, min_score=3, sl_atr=3.0, tp1_atr=9.0, tp2_atr=9.0, partial_fraction=0,

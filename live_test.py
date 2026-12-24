@@ -1138,10 +1138,13 @@ class LiveTestEngine:
 
     # ---- live trading rules, applied to the simulation as well ----
     def _weekend(self, symbol, q, strategy_id=None):
-        """True from Friday 20:00 MT5 server time (quote time) for pairs the live account must hold flat
+        """True from Friday 20:00 MT5 server time (quote time is UTC: the broker offset is added)
+        for pairs the live account must hold flat
         (strategies in weekend_close.keep_open_strategies, e.g. B6, are exempt exactly as live)."""
         try:
-            return weekend_closing_time(symbol, q.time, getattr(self, 'rules_cfg', None), strategy_id)
+            cfg = getattr(self, 'rules_cfg', None)
+            server = q.time + float((cfg or {}).get('tick_timestamp_offset_hours') or 0) * 3600
+            return weekend_closing_time(symbol, server, cfg, strategy_id)
         except Exception:
             return False
 

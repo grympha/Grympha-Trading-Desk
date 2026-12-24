@@ -19,6 +19,11 @@ Limits (shown in every report): in M1 mode fills come from M1 candles, not ticks
 the M1 candle's recorded spread (often the minimum of that minute); plus optional `extra_spread_points`;
 history depth is whatever the terminal holds (Tools > Options > Charts > Max bars in chart).
 
+Clock: a UTC+2/+3 broker (RoboForex: server = New York + 7 h) is read with the offset valid at each moment,
+so the replay runs in true UTC all year; rules set in MT5 server hours move with the server, as live after its
+summer offset update. Any other configured offset stays fixed. Around the autumn change one crypto hour repeats
+in server time and may mix.
+
 It never imports the executor and never calls an order API; a guard test enforces it.
 
 Usage:
@@ -49,6 +54,34 @@ TF_SECONDS = {'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14
 SAMPLE_OFFSETS = (1, 20, 40, 59)          # seconds into each M1 candle: open, extreme, extreme, close
 TICK_STEP_SECONDS = 15                    # tick mode: Live Test's poll interval
 WARMUP_BARS = {'M1': 600, 'M5': 12000, 'M15': 600, 'M30': 400, 'H1': 600, 'H4': 600, 'D1': 200}   # M5: Asia break's 20-day median needs ~40 days
+
+
+# --------------------------------------------------------------------------- broker clock
+def _us_summer(year):
+    """[start, end) of New York summer time as UTC epochs: 2nd Sunday of March, 1st Sunday of November, 02:00."""
+    def sunday(month, nth, hour):
+        first = datetime(year, month, 1, hour, tzinfo=timezone.utc)
+        return int(first.timestamp()) + ((6 - first.weekday()) % 7 + 7 * (nth - 1)) * DAY_SECONDS
+    return sunday(3, 2, 7), sunday(11, 1, 6)
+
+
+def server_offset(epoch, base):
+    """Broker server hours ahead of UTC at `epoch`. `base` = the configured offset (measured today): 2 or 3 is
+    a New York + 7 h server (2 winter, 3 US summer); anything else is a fixed clock."""
+    if base not in (2, 3):
+        return base
+    start, end = _us_summer(datetime.fromtimestamp(epoch, timezone.utc).year)
+    return 3 if start <= epoch < end else 2
+
+
+def clock_spans(start, end, base):
+    """[(from, to, offset hours)] covering [start, end) with one constant server offset each."""
+    cuts = [start]
+    if base in (2, 3):
+        for year in range(datetime.fromtimestamp(start, timezone.utc).year,
+                          datetime.fromtimestamp(end, timezone.utc).year + 1):
+            cuts += [t for t in _us_summer(year) if start < t < end]
+    return [(a, b, server_offset(a, base)) for a, b in zip(cuts, cuts[1:] + [end])]
 
 
 # --------------------------------------------------------------------------- market
@@ -139,22 +172,61 @@ class ReplayEngine(LiveTestEngine):
         for ev in la.state.pop('_emit', None) or []:
             self.signal_log.append(dict(ev, agent_id=la.id, epoch=ev.get('epoch', now)))
 
+    def _set_clock(self, now):
+        """Give every rule written in MT5 server hours the server offset valid at `now` (see the module notes)."""
+        base = (self._cfg or {}).get('tick_timestamp_offset_hours') or 0
+        offset = server_offset(now, base)
+        if offset == self._offset:
+            return
+        self._offset, shift = offset, offset - base
+        if self._cfg is not None:
+            self.rules_cfg = dict(self._cfg, tick_timestamp_offset_hours=offset)
+        if hasattr(self.management, 'offset_hours'):
+            self.management.offset_hours = offset
+        for la, config in self._configs:
+            c = dict(config)
+            if getattr(la.agent, 'server_hours', False) and c.get('entry_hours_utc'):
+                c['entry_hours_utc'] = [(m - int(shift * 60)) % 1440 for m in c['entry_hours_utc']]
+            if c.get('session_utc_offset_hours') is not None:
+                c['session_utc_offset_hours'] += shift
+            la.agent.config = c
+
+    def _start_clock(self, las):
+        self._cfg, self._offset = self.rules_cfg, None
+        self._configs = [(la, la.agent.config) for la in las]
+        self._management_offset = getattr(self.management, 'offset_hours', None)
+
+    def _stop_clock(self):
+        self.rules_cfg = self._cfg
+        for la, config in self._configs:
+            la.agent.config = config
+        if self._management_offset is not None:
+            self.management.offset_hours = self._management_offset
+
     def replay(self, agent, market: HistoricalMarket, start, end, progress=None):
         """Run one agent from `start` to `end` (epochs). Returns (closed trades, open positions)."""
         (trades, still_open), = self.replay_many([agent], market, start, end, progress).values()
         return trades, still_open
 
     def replay_many(self, agents, market: HistoricalMarket, start, end, progress=None):
+        try:
+            return self._replay_many(agents, market, start, end, progress)
+        finally:
+            self._stop_clock()
+
+    def _replay_many(self, agents, market, start, end, progress):
         """Run several agents on ONE pair in lockstep, sample by sample, so they share every candle
         window and indicator calculation. Returns {agent_id: (closed trades, open positions)}."""
         self._closed_ids, self.closed_by_agent = set(), {}
         las = [LiveAgent(a, market.symbol, 'RUNNING') for a in agents]
         self.agents = {la.id: la for la in las}
         m1 = market.bars['M1']
+        self._start_clock(las)
         i0 = bisect.bisect_left(market.times['M1'], start)
         i1 = bisect.bisect_left(market.times['M1'], end)
         last_report = time.time()
         for k in range(i0, i1):
+            self._set_clock(m1[k][0])
             for t, bid, ask in m1_samples(m1[k], market.point, market.extra):
                 market.set_quote(bid, ask, t)
                 for la in las:
@@ -166,6 +238,12 @@ class ReplayEngine(LiveTestEngine):
 
     def replay_ticks(self, agents, market: HistoricalMarket, tick_parts, start, end, step=TICK_STEP_SECONDS,
                      progress=None):
+        try:
+            return self._replay_ticks(agents, market, tick_parts, start, end, step, progress)
+        finally:
+            self._stop_clock()
+
+    def _replay_ticks(self, agents, market, tick_parts, start, end, step, progress):
         """Tick mode: poll real MT5 ticks every `step` seconds like Live Test's cycle (the quote is the last
         tick at or before the poll). `tick_parts` yields [(epoch, bid, ask)] chunks in time order (one day
         each, so a year of gold never sits in memory). No call while the last tick is over 60 s old
@@ -173,6 +251,7 @@ class ReplayEngine(LiveTestEngine):
         self._closed_ids, self.closed_by_agent = set(), {}
         las = [LiveAgent(a, market.symbol, 'RUNNING') for a in agents]
         self.agents = {la.id: la for la in las}
+        self._start_clock(las)
         parts, chunk, i, last = iter(tick_parts), [], 0, None
         market.tick_feed, market.recent = True, []
         lookback = max([getattr(a, 'tick_lookback_seconds', 0) for a in agents] or [0])
@@ -192,6 +271,7 @@ class ReplayEngine(LiveTestEngine):
                     continue
                 break
             if last is not None and t - last[0] <= 60:
+                self._set_clock(t)
                 market.set_quote(last[1], last[2], last[0])
                 for la in las:
                     self._run_agent(la, market, t)
@@ -266,22 +346,26 @@ def verdict(s, min_trades=30):
 
 # --------------------------------------------------------------------------- MT5 history
 def load_history(mt5, symbol, start, end, timeframes, cfg):
-    """Closed + forming bars from MT5 for [start - warm-up, end], converted to UTC with the verified
-    bar offset. Returns (bars per tf, point, digits, tick_size)."""
+    """Closed + forming bars from MT5 for [start - warm-up, end], converted to UTC with the bar
+    offset valid at each moment (server_offset). Returns (bars per tf, point, digits, tick_size)."""
     if not mt5.symbol_select(symbol, True):
         raise ValueError(f'{symbol}: not available at the broker')
     info = mt5.symbol_info(symbol)
-    off = int(float(cfg.get('bar_timestamp_offset_hours', 0)) * 3600)
+    base = float(cfg.get('bar_timestamp_offset_hours', 0) or 0)
     out = {}
     for tf in timeframes:
         dur = TF_SECONDS[tf]
-        a = datetime.fromtimestamp(start - WARMUP_BARS.get(tf, 600) * dur + off, timezone.utc)
-        b = datetime.fromtimestamp(end + off, timezone.utc)
-        rows = mt5.copy_rates_range(symbol, getattr(mt5, 'TIMEFRAME_' + tf), a, b)
-        if rows is None or len(rows) == 0:
+        out[tf] = []
+        spans = clock_spans(start - WARMUP_BARS.get(tf, 600) * dur, end, base)
+        for a, b, hours in spans:
+            off = int(hours * 3600)
+            rows = mt5.copy_rates_range(symbol, getattr(mt5, 'TIMEFRAME_' + tf),
+                                        datetime.fromtimestamp(a + off, timezone.utc), datetime.fromtimestamp(b + off, timezone.utc))
+            out[tf] += [(int(r['time']) - off, float(r['open']), float(r['high']), float(r['low']),
+                         float(r['close']), float(r['spread'])) for r in (rows if rows is not None else [])
+                        if b == end or int(r['time']) - off < b]
+        if not out[tf]:
             raise ValueError(f'{symbol}: no {tf} history for this period')
-        out[tf] = [(int(r['time']) - off, float(r['open']), float(r['high']), float(r['low']),
-                    float(r['close']), float(r['spread'])) for r in rows]
     return out, float(info.point), int(info.digits), float(getattr(info, 'trade_tick_size', 0) or info.point)
 
 
@@ -337,10 +421,11 @@ def jobs_for(scope, cfg, store, strategy=None, setup=None, symbol=None):
 def load_ticks(mt5, symbol, start, end, cfg, extra=0.0, chunk=DAY_SECONDS):
     """MT5 tick history [(epoch, bid, ask)] for [start, end], fetched one day at a time (a month of
     gold is millions of ticks). ask gets `extra` added (spread stress test)."""
-    off = float(cfg.get('tick_timestamp_offset_hours', 0)) * 3600
+    base = float(cfg.get('tick_timestamp_offset_hours', 0) or 0)
     t = start
     while t < end:
-        b = min(end, t + chunk)
+        b = clock_spans(t, min(end, t + chunk), base)[0][1]      # a chunk never crosses a clock change
+        off = server_offset(t, base) * 3600
         rows = mt5.copy_ticks_range(symbol, int(t + off), int(b + off), mt5.COPY_TICKS_INFO)
         part = []
         for r in rows if rows is not None else []:

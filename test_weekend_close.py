@@ -78,6 +78,21 @@ class Broker(demo_tests.FakeMT5):
         return N(retcode=10009, order=501, deal=1002, volume=r['volume'], price=r['price'])
 
 
+class PaperClock(unittest.TestCase):
+    """Paper agents and Quant hold quote times in UTC; the rule is in MT5 server time, as on the live account."""
+    def test_paper_rule_starts_at_the_same_moment_as_live(self):
+        from types import SimpleNamespace
+        from live_test import LiveTestEngine
+        eng = LiveTestEngine.__new__(LiveTestEngine)
+        for hours in (2, 3, 0):
+            eng.rules_cfg = dict(ON, tick_timestamp_offset_hours=hours)
+            at = lambda t: eng._weekend('XAUUSD', SimpleNamespace(time=t - hours * 3600))
+            self.assertEqual([at(t) for t in (FRI_1959, FRI_2000, SAT, MON)], [False, True, True, False], hours)
+            self.assertFalse(at(server(2026, 11, 30, 0, 30)), hours)       # Monday 00:30 server = still Sunday in UTC
+        eng.rules_cfg = ON                                                 # no offset in the config: quote time as is
+        self.assertTrue(eng._weekend('XAUUSD', SimpleNamespace(time=FRI_2000)))
+
+
 class Executor(unittest.TestCase):
     setUp = demo_tests.Demo.setUp
     tearDown = demo_tests.Demo.tearDown

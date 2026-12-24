@@ -152,15 +152,13 @@ def planner(store, cfg):
         except Exception:
             return {}
 
-    offset = (cfg or {}).get('tick_timestamp_offset_hours') or 0
-
     def entry_block(agent_id, now):
         """(reason, detail) when a promoted agent's own trading hours forbid a new entry now, else None."""
         try:
             if agent_id not in agent_execution.load(store):
                 return None
             win = (load_overrides(store).get(agent_id) or {}).get('window')
-            if win and not in_trade_window({'A': win}, 'A', server_minute(now, offset)):
+            if win and not in_trade_window({'A': win}, 'A', server_minute(now, plan.offset_hours)):
                 return ('OUTSIDE_TRADE_WINDOW',
                         f"Outside this agent's trading hours ({win['start']}-{win['end']} MT5 server time)")
         except Exception:
@@ -178,6 +176,7 @@ def planner(store, cfg):
         except Exception:
             return signal, None
 
+    plan.offset_hours = (cfg or {}).get('tick_timestamp_offset_hours') or 0   # Quant moves it at clock changes
     plan.entry_block = entry_block
     plan.entry_signal = entry_signal
     return plan
