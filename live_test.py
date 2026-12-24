@@ -1602,6 +1602,12 @@ def _build_agent(strategy_id, config):
             return SarFlip(config)
         except Exception:
             return None
+    if strategy_id == 'D1_BREAKOUT':
+        try:
+            from live_test_d1_breakout import DailyBreakout
+            return DailyBreakout(config)
+        except Exception:
+            return None
     if strategy_id == 'XAU_D1PB_TRAIL':
         try:
             from live_test_d1pb import D1PullbackTrail
@@ -2040,6 +2046,11 @@ def ensure_default_agents(engine, cfg=None):
     # Confluence with a 3 ATR stop and one 3R target, 09:00-03:00 MYT (24 Dec 2026, user's request).
     # 4-year tick test +159.3R/785 trades vs live rules -81.2R; best of 7 versions, so expect less.
     _reg(build_agent('CONFLUENCE_WIDE', cfg.get('confluence_wide') or {}), 'XAUUSD')
+    # Daily 55/20 breakout, 3 ATR stop (24 Dec 2026, user's request): D1 replay 2021-26 +27R/54 on BTC + ETH, but the
+    # same rules lost on forex and the pairs were picked afterwards. Paper agents.
+    for base in live_test_symbols(cfg):
+        if base in ('BTCUSD', 'ETHUSD'):
+            _reg(build_agent('D1_BREAKOUT', cfg.get('d1_breakout') or {}), base)
     # VIP signal tracker (18 Dec 2026): replays the V.I.P TRADES posts read by vip_feed, four versions,
     # Trade live allowed since 20 Dec 2026 (user's choice). Registered paused like every agent; Start it in Live Test.
     try:
