@@ -109,7 +109,7 @@ def build_server(store, port=8765, remote=(), access=None):
             host=self.headers.get('Host','')
             if host not in (f'127.0.0.1:{self.server.server_port}',f'localhost:{self.server.server_port}') or origin!='http://'+host or self.headers.get('X-Dashboard-Request')!='controls' or self.headers.get('Content-Type')!='application/json':
                 return self.send(b'Forbidden','text/plain',403)
-            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots','/api/users-issue','/api/record-gate'):return self.send(b'Not found','text/plain',404)
+            if self.path not in ('/api/controls','/api/pair-controls','/api/bbma-tp-mode','/api/early-exit','/api/portfolio-controls','/api/strategy-settings','/api/duplicate-ack','/api/telegram-prefs','/api/telegram-test','/api/backup-now','/api/live-test-control','/api/quant-run','/api/agent-execution','/api/agent-management','/api/strategy-lots','/api/users-issue','/api/record-gate','/api/trading-switch','/api/close-all','/api/user-trading'):return self.send(b'Not found','text/plain',404)
             if not post_allowed(acc(),self.path):return self.send(b'Admin only: this change is not available on a User licence','text/plain',403)
             if self.path in ('/api/strategy-settings','/api/pair-controls') and follows_admin(acc()):
                 return self.send(b"Your licence follows Admin's settings: only lots and risk sizing can change",'text/plain',403)

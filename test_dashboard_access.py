@@ -92,6 +92,17 @@ class Server(unittest.TestCase):
             access = json.load(r)['meta']['access']
         self.assertEqual((access['role'], access['acct']), ('user', 12345678))
 
+    def test_trading_switch_and_close_all_requests_reach_the_desk(self):
+        import trading_switch as ts
+        url = self.serve(OWN)
+        self.assertEqual(self.code(lambda: self.post(url, '/api/trading-switch', {'off': True})), 200)
+        self.assertTrue(ts.is_off(self.store))
+        self.assertEqual(self.code(lambda: self.post(url, '/api/trading-switch', {'off': False})), 200)
+        self.assertFalse(ts.is_off(self.store))
+        self.assertEqual(self.code(lambda: self.post(url, '/api/close-all', {})), 200)
+        self.assertIsNotNone(ts.pending(self.store))
+        self.assertEqual(self.code(lambda: self.post(url, '/api/user-trading', {'acct': '1', 'off': True})), 403)   # Admin only
+
     def test_user_controls_save_only_their_keys(self):
         from trade_controls import DEFAULTS, controls
         url = self.serve(OWN)
