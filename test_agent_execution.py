@@ -347,6 +347,11 @@ class Endpoints(Base):
             with urllib.request.urlopen(base + '/api/live-test') as r:
                 agents = {a['id']: a for a in json.load(r)['agents']}
             self.assertTrue(agents[self.agent_id]['trade_live'])
+            with urllib.request.urlopen(base + '/api/live-test-trades?from=0&to=1') as r:
+                self.assertEqual(json.load(r), {'trades': []})
+            with self.assertRaises(urllib.error.HTTPError) as bad_date:
+                urllib.request.urlopen(base + '/api/live-test-trades?from=x')
+            self.assertEqual(bad_date.exception.code, 400)
             self.assertFalse(agents[self.live_bbma]['trade_live_allowed'])
             with self.assertRaises(urllib.error.HTTPError) as bad:
                 post({'agent_id': self.live_bbma, 'on': True})

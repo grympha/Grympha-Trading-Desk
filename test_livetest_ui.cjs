@@ -120,9 +120,32 @@ assert.equal($('ltv-tr').value, 'off');
 assert.equal($('ltv-be').value, 'own');
 assert.equal($('ltv-preview').textContent, 'Creates a new paper agent B6 · Rejection · variant: no trail, stop 300 pt. The original is unchanged.');
 
+// History date filter: whole days on the clock the table shows, fetched from the server (the page holds only the newest 1,000)
+(async () => {
+ const urls = []; let reply = { ok: true, json: async () => ({ trades: [{ trade_id: 'old1', strategy_id: 'CMS_SR_FLIP', symbol: 'XAUUSD', side: 'SELL', entry_price: 1, exit_price: 2, exit_reason: 'SL', pnl_r: -1, price_pnl: -1 }] }) };
+ ctx.fetch = async u => { urls.push(u); return reply; };
+ ctx.timeMode = 'MT5'; ctx.tzShift = () => 7200; ctx.pagerState = {};
+ vm.runInContext('liveTestData = fixture;', ctx);
+ $('lt-filter-strategy').value = $('lt-filter-symbol').value = $('lt-filter-reason').value = $('lt-filter-status').value = 'ALL';
+ $('lt-history-from').value = '2026-12-01'; $('lt-history-to').value = '2026-12-02';
+ await vm.runInContext('refreshLtHistory()', ctx);
+ const from = Date.parse('2026-11-30T22:00:00Z') / 1000;
+ assert.equal(urls[0], `api/live-test-trades?from=${from}&to=${from + 2 * 86400}`, 'To includes that day');
+ assert.ok($('lt-trades').innerHTML.includes('old1') && !$('lt-trades').innerHTML.includes('t1"'), 'only trades of the chosen days');
+ assert.ok($('lt-history-note').textContent.includes('1 trade'), 'count shown');
+ reply = { ok: false, status: 404 };
+ await vm.runInContext('refreshLtHistory()', ctx);
+ assert.ok(!$('lt-trades').innerHTML.includes('old1') && $('lt-history-note').textContent.includes('Restart'), 'failure never shows trades of other days');
+ $('lt-history-from').value = $('lt-history-to').value = '';
+ await vm.runInContext('refreshLtHistory()', ctx);
+ assert.equal(urls.length, 2, 'no fetch without dates');
+ assert.ok($('lt-trades').innerHTML.includes('t1"'), 'blank dates: the newest trades again');
+ console.log('Live Test History date filter passed');
+})().catch(e => { console.error(e); process.exit(1); });
+
 // HTML wiring: each id present exactly once
 for (const id of ['tab-livetest', 'panel-livetest', 'lt-agents', 'lt-positions', 'lt-positions-pager',
- 'lt-trades', 'lt-trades-pager', 'lt-csv-all', 'lt-csv-filtered', 'lt-filter-strategy', 'lt-filter-status',
+ 'lt-trades', 'lt-trades-pager', 'lt-csv-all', 'lt-csv-filtered', 'lt-filter-strategy', 'lt-filter-status', 'lt-history-from', 'lt-history-to', 'lt-history-note',
  'lt-start-all', 'lt-pause-all', 'lt-symbols', 'lt-signals', 'lt-signals-pager', 'lt-signals-csv',
  'lt-agents-wrap', 'lt-best']) {
  assert.equal((html.match(new RegExp('id="' + id + '"', 'g')) || []).length, 1, 'missing/duplicate id ' + id);

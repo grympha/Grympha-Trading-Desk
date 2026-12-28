@@ -23,7 +23,7 @@ USER_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'daily_target'
 LOT_CONTROL_KEYS = ('pair_lots', 'risk_enabled', 'risk_percent', 'daily_target', 'daily_loss', 'daily_target_step', 'daily_target_steps', 'daily_target_breakeven')   # all a User keeps when following Admin (their own account size)
 # Data a tab needs; a User without the tab cannot read it.
 TAB_GETS = {
-    'livetest': ('/api/live-test', '/api/live-test.csv', '/api/live-test-signals.csv', '/api/signal-agent',
+    'livetest': ('/api/live-test', '/api/live-test-trades', '/api/live-test.csv', '/api/live-test-signals.csv', '/api/signal-agent',
                  '/api/signal-calibration'),
     'quant': ('/api/quant-agent', '/api/quant-run'),
     'review': ('/api/ai-shadow',),   # AI shadow scoring shows on Trade Review

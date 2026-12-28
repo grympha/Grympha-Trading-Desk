@@ -398,6 +398,12 @@ def build_server(store, port=8765, remote=(), access=None):
                     a['trade_live']=a.get('id') in live
                     a['trade_live_allowed']=a.get('strategy_id') not in agent_execution.EXCLUDED
                 return self.send(json.dumps(report,allow_nan=False).encode(),'application/json')
+            if path=='/api/live-test-trades':
+                from live_test import LiveTestEngine
+                query=parse_qs(urlsplit(self.path).query)
+                try:since,until=(float(query[k][0]) if query.get(k) else None for k in ('from','to'))
+                except ValueError:return self.send(b'Invalid date range','text/plain',400)
+                return self.send(json.dumps({'trades':LiveTestEngine(store).history(since,until)},allow_nan=False).encode(),'application/json')
             if path=='/api/market-scout':
                 from market_scout import report_view
                 return self.send(json.dumps(report_view(store),allow_nan=False).encode(),'application/json')

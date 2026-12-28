@@ -1365,6 +1365,16 @@ class LiveTestEngine:
         out = [json.loads(r['payload']) for r in rows]
         return out[:limit] if limit else out
 
+    def history(self, since=None, until=None):
+        """Every closed trade in [since, until), newest first, with only the CSV fields (the report holds the newest 1,000)."""
+        with self.store.connect() as db:
+            rows = db.execute('SELECT payload FROM live_test_trades WHERE closed_epoch>=? AND closed_epoch<? '
+                              'ORDER BY closed_epoch DESC',
+                              (since if since is not None else float('-inf'),
+                               until if until is not None else float('inf'))).fetchall()
+        keys = ('agent_id', *self.CSV_FIELDS)
+        return [{k: t[k] for k in keys if k in t} for t in (json.loads(r['payload']) for r in rows)]
+
     def report(self, now=None, since=None, until=None):
         now = time.time() if now is None else now
         # One query, newest first, grouped per agent here (a query per agent took seconds at ~300 agents).

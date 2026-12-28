@@ -16,6 +16,7 @@ async function refreshLiveTest(force = false) {
   const r = await res.json(); if (req !== liveTestReq) return;
   liveTestData = r; renderLiveTest();
   refreshSignalAgent();
+  if (Date.now() - ltHistAt > 60000) refreshLtHistory();
  } catch (e) { if (req !== liveTestReq) return; liveTestData = { error: e.message, agents: [], recent_trades: [] }; renderLiveTest(); }
  finally { if (req === liveTestReq) liveTestBusy = false; }
 }
@@ -27,6 +28,32 @@ function ltRange() {
  if (f != null) q.push('from=' + f);
  if (t != null) q.push('to=' + (t + 86400));
  return q.length ? '?' + q.join('&') : '';
+}
+
+// History date filter: whole days on the clock the table shows (MT5, or local if chosen in Settings). The page
+// holds only the newest 1,000 trades, so chosen days are fetched on their own, again each minute.
+let ltHist = null, ltHistReq = 0, ltHistAt = 0, ltHistNote = '';
+function ltHistRange() {
+ const day = (id, add) => {
+  const v = $(id).value; if (!v) return null;
+  const d = new Date(v + 'T00:00:00' + (timeMode === 'LOCAL' ? '' : 'Z')); d.setDate(d.getDate() + add);
+  return d / 1000 - tzShift();
+ };
+ const f = day('lt-history-from', 0), t = day('lt-history-to', 1), q = [];
+ if (f != null) q.push('from=' + f);
+ if (t != null) q.push('to=' + t);
+ return q.length ? '?' + q.join('&') : '';
+}
+async function refreshLtHistory() {
+ const range = ltHistRange(), req = ++ltHistReq; ltHistAt = Date.now();
+ if (!range || demo) { ltHist = null; ltHistNote = ''; renderLiveTest(); return; }
+ try {
+  const res = await fetch('api/live-test-trades' + range, { cache: 'no-store' });
+  if (!res.ok) throw Error(res.status === 404 ? 'Restart the bot to use the date filter.' : 'Dates not loaded: HTTP ' + res.status);
+  const r = await res.json(); if (req !== ltHistReq) return;
+  ltHist = r.trades; ltHistNote = '';
+ } catch (e) { if (req !== ltHistReq) return; ltHist = []; ltHistNote = e.message; }
+ renderLiveTest();
 }
 
 function ltControl(agentId, action) {
@@ -56,7 +83,7 @@ function ltNameMap(agents) {
  ltLabels = Object.fromEntries(agents.map(a => [a.id, a.label]).filter(([, l]) => l));
 }
 const ltName = id => ltNames[id] || ltCode(id);
-function ltRows() { return (liveTestData && liveTestData.recent_trades) || []; }
+function ltRows() { return ltHist || (liveTestData && liveTestData.recent_trades) || []; }
 function ltFiltered() {
  const st = $('lt-filter-strategy').value, sy = $('lt-filter-symbol').value, rs = $('lt-filter-reason').value, dq = $('lt-filter-status').value;
  return ltRows().filter(t => (st === 'ALL' || t.strategy_id === st) && (sy === 'ALL' || t.symbol === sy)
@@ -172,9 +199,14 @@ function renderLiveTest() {
    + `<td>${esc(s.reason ? ltCode(s.reason) : s.detail || '—')}</td><td>${saPx(s.h4_target_price)}</td></tr>`;
  }, { pageSize: 10, colspan: 7, empty: 'No signal-log entries yet.' });
 
- ltFillSelect('lt-filter-strategy', [...new Set(ltRows().map(t => t.strategy_id))].sort((a, b) => ltName(a).localeCompare(ltName(b))), ltName);
- ltFillSelect('lt-filter-symbol', [...new Set(ltRows().map(t => t.symbol))].sort(), v => v);
- ltFillSelect('lt-filter-reason', [...new Set(ltRows().map(t => t.exit_reason).filter(Boolean))]);
+ // A chosen filter stays chosen when the new dates hold no such trade.
+ const kept = (id, vals) => [...new Set([...vals, $(id).value])].filter(v => v && v !== 'ALL');
+ ltFillSelect('lt-filter-strategy', kept('lt-filter-strategy', ltRows().map(t => t.strategy_id)).sort((a, b) => ltName(a).localeCompare(ltName(b))), ltName);
+ ltFillSelect('lt-filter-symbol', kept('lt-filter-symbol', ltRows().map(t => t.symbol)).sort(), v => v);
+ ltFillSelect('lt-filter-reason', kept('lt-filter-reason', ltRows().map(t => t.exit_reason)));
+ const found = ltFiltered().length;
+ $('lt-history-note').textContent = ltHistNote || `${found.toLocaleString()} trade${found === 1 ? '' : 's'}`
+  + (ltHist ? '' : ltRows().length >= 1000 ? ' · newest 1,000 only, pick dates for older ones' : '');
  paginate('lt-trades', 'lt-trades-pager', ltFiltered(), t => {
   const buy = t.side === 'BUY', r2 = t.pnl_r;
   return `<tr data-lt-trade="${esc(t.trade_id)}"><td class="nowrap">${esc(ltMt5(t.exit_time))}</td><td>${esc(ltAgent(t))}</td><td><b>${esc(t.symbol)}</b></td>`
@@ -297,6 +329,7 @@ $('lt-agents').addEventListener('change', async e => {
 for (const id of ['lt-filter-strategy', 'lt-filter-symbol', 'lt-filter-reason', 'lt-filter-status']) $(id).addEventListener('change', renderLiveTest);
 for (const id of ['lt-agent-strategy', 'lt-agent-symbol', 'lt-agent-status', 'lt-agent-winrate']) $(id).addEventListener('change', () => { pagerState['lt-agents'] = 0; renderLiveTest(); });
 for (const id of ['lt-agent-from', 'lt-agent-to']) $(id).addEventListener('change', () => { pagerState['lt-agents'] = 0; refreshLiveTest(true); });
+for (const id of ['lt-history-from', 'lt-history-to']) $(id).addEventListener('change', () => { pagerState['lt-trades'] = 0; ltHistNote = 'Loading…'; $('lt-history-note').textContent = ltHistNote; refreshLtHistory(); });
 $('lt-agent-q').addEventListener('input', () => { pagerState['lt-agents'] = 0; renderLiveTest(); });
 $('lt-csv-filtered').addEventListener('click', () => ltCsvDownload(ltFiltered(), 'live_test_trades_filtered.csv'));
 $('lt-csv-all').addEventListener('click', () => { if (demo) { ltCsvDownload(ltRows(), 'live_test_trades.csv'); return; } location.href = 'api/live-test.csv'; });

@@ -249,6 +249,18 @@ class EngineTicks(unittest.TestCase):
         self.assertEqual(row['stats']['total_trades'], 2)            # 100 and 200; 300 is excluded
         self.assertEqual(len(rep['recent_trades']), 2)
 
+    def test_history_returns_every_trade_in_the_range(self):
+        la = self.agent()
+        for i in range(1005):
+            self.engine._save_position(dict(pos(last=T0), trade_id=f'h{i}', agent_id=la.id, status='CLOSED',
+                                            exit_time=T0 + i, pnl_r=1.0, config_snapshot={'big': 1}))
+        rows = self.engine.history(since=T0 + 1, until=T0 + 1004)
+        self.assertEqual(len(rows), 1003)                            # not cut at 1,000; `until` is excluded
+        self.assertEqual((rows[0]['trade_id'], rows[-1]['trade_id']), ('h1003', 'h1'))   # newest first
+        self.assertEqual(rows[0]['agent_id'], la.id)
+        self.assertNotIn('config_snapshot', rows[0])
+        self.assertEqual(len(self.engine.history()), 1005)
+
     def test_rollover_does_not_count_toward_catch_up_cap(self):
         before = datetime(2026, 12, 9, 21, 59, 50, tzinfo=timezone.utc).timestamp()
         reopen = datetime(2026, 12, 9, 23, 5, 10, tzinfo=timezone.utc).timestamp()
