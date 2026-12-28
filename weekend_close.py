@@ -12,14 +12,15 @@ trading stops and lasts until the market reopens.
 
 BTCUSD and ETHUSD (and broker variants such as BTCUSD.m) keep trading through the weekend.
 Strategies in `keep_open_strategies` (default: the B6 Live Test agent, an H4 strategy whose trades last
-up to 7 days, XAU_D1PB_TRAIL, whose chandelier-trailed trades run up to 120 H4 candles, and the XAU_SWING_VP_H4
-paper agent, whose 2R H4 trades last days) are exempt on every pair: they may enter and hold over the weekend. The Live Test / Quant
+up to 7 days, XAU_D1PB_TRAIL, whose chandelier-trailed trades run up to 120 H4 candles, the XAU_SWING_VP_H4
+paper agent, whose 2R H4 trades last days, and XAU_H1_DONCHIAN, a multi-day swing) are exempt on every pair: they may enter and hold over the weekend. The Live Test / Quant
 simulation applies the same exemption, so simulated and live results follow one rule.
 Only the bot's own trades are touched (matched by magic number and ledger), never manual trades.
 
 config.json (optional):  "weekend_close": {"enabled": true, "friday_time": "20:00",
                                            "keep_open": ["BTCUSD", "ETHUSD"],
-                                           "keep_open_strategies": ["B6_GUIDE", "XAU_D1PB_TRAIL", "XAU_SWING_VP_H4"]}
+                                           "keep_open_strategies": ["B6_GUIDE", "XAU_D1PB_TRAIL", "XAU_SWING_VP_H4",
+                                                                    "XAU_H1_DONCHIAN"]}
 
 A close is sent once per position: an unconfirmed or ambiguous reply is never resent automatically
 (the dashboard shows it for checking in MT5), like the bot's other trade actions.
@@ -32,7 +33,8 @@ from datetime import datetime, timezone
 
 from market_hours import metal_holiday
 
-DEFAULTS = dict(enabled=True, friday_time='20:00', keep_open=['BTCUSD', 'ETHUSD'], keep_open_strategies=['B6_GUIDE', 'XAU_D1PB_TRAIL', 'XAU_SWING_VP_H4'])
+DEFAULTS = dict(enabled=True, friday_time='20:00', keep_open=['BTCUSD', 'ETHUSD'], keep_open_strategies=['B6_GUIDE', 'XAU_D1PB_TRAIL', 'XAU_SWING_VP_H4',
+                                      'XAU_H1_DONCHIAN'])
 FRIDAY = 4
 HOLIDAY_LEAD_MINUTES = 30
 

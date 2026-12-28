@@ -1611,6 +1611,12 @@ def _build_agent(strategy_id, config):
             return DailyBreakout(config)
         except Exception:
             return None
+    if strategy_id == 'XAU_H1_DONCHIAN':
+        try:
+            from live_test_h1_donchian import H1Donchian
+            return H1Donchian(config)
+        except Exception:
+            return None
     if strategy_id == 'XAU_D1PB_TRAIL':
         try:
             from live_test_d1pb import D1PullbackTrail
@@ -2072,6 +2078,9 @@ def ensure_default_agents(engine, cfg=None):
     # User's SOP XAU_H4_D1PB_TRAIL_V1 (21 Dec 2026): D1 EMA50 trend, H4 EMA20 pullback, 2 ATR stop, 2.5 ATR
     # chandelier, no TP; XAUUSD 2021-2026 M1 replay +15.6R/208, last-year ticks +10.1R/35. XAUUSD paper agent.
     _reg(build_agent('XAU_D1PB_TRAIL', cfg.get('xau_d1pb') or {}), 'XAUUSD')
+    # Gold Lab v2 lane 4, H1 Donchian swing (28 Dec 2026, user's request): 36-hour breakout with the H4 trend, 2.5 ATR
+    # stop, 3.5 ATR trail; XAUUSD 2017-2026 M1 replay +95.1R/528, all from buys. Paper agent.
+    _reg(build_agent('XAU_H1_DONCHIAN', cfg.get('xau_h1_donchian') or {}), 'XAUUSD')
     # User's SOP XAU_M15_SARFLIP_V1 (21 Dec 2026): M15 Parabolic SAR flip + SMA10/20 + EMA200 + chop filter, SAR
     # trail, no TP; XAUUSD 2021-2026 M1 replay +53R/475 (2022 +32R), last-year ticks +9.4R/75. Paper agent.
     _reg(build_agent('XAU_SARFLIP', cfg.get('xau_sarflip') or {}), 'XAUUSD')
