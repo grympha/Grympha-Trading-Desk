@@ -54,6 +54,7 @@ class H1Donchian:
     strategy_id = 'XAU_H1_DONCHIAN'
     version = 'xau_h1_donchian@1'
     needs_market = True
+    bar_seconds = H1
 
     DEFAULTS = dict(entry_timeframe='H1', breakout_bars=36, h4_fast=50, h4_slow=200, adx_min=18, sl_atr=2.5,
                     trail_start_r=1.0, trail_atr=3.5, first_hour=2, last_hour=22, friday_last_hour=18,
@@ -73,46 +74,60 @@ class H1Donchian:
     def evaluate(self, now, quote, candles, point, state, market=None, symbol=None):
         c = self.config
         last, self._pos = self._pos, None                 # the trade managed until now, closed since
-        if last and last.get('status') == 'CLOSED' and last['exit_reason'] in ('SL', 'TRAIL_STOP') and (last.get('pnl_r') or 0) < 0:
+        if last and last.get('status') == 'CLOSED' and self._needs_cooldown(last):
             state['cooldown_until'] = last['exit_time'] + c['cooldown_hours'] * H1
         if market is None:
             return None
         symbol = symbol or quote.symbol
-        h1 = market.candles(symbol, 'H1', c['h1_bars'], now=now)
-        if len(h1) < 100 or h1[-1].time == state.get('last_bar'):
+        bars = self._bars(market, symbol, now)
+        if len(bars) < 100 or bars[-1].time == state.get('last_bar'):
             return None
         first = state.get('last_bar') is None
-        state['last_bar'] = h1[-1].time
-        opened = h1[-1].time + H1
-        if first or now - opened > c['max_late_seconds'] or opened < state.get('cooldown_until', 0):
+        state['last_bar'] = bars[-1].time
+        opened = bars[-1].time + self.bar_seconds
+        if first or self._late(market, symbol, opened, now) or opened < state.get('cooldown_until', 0):
             return None                                   # warm-up / restart: never trade an old candle
         # The broker's clock is New York + 7 h all year (it follows the US summer dates, not Europe's).
         srv = datetime.fromtimestamp(opened, ZoneInfo('America/New_York')).replace(tzinfo=None) + timedelta(hours=7)
         if not c['first_hour'] <= srv.hour < (c['friday_last_hour'] if srv.weekday() == 4 else c['last_hour']):
             return None
         h4 = market.candles(symbol, 'H4', c['h4_bars'], now=now)
-        s = setup(h1, h4, c) if len(h4) >= 2 * c['h4_slow'] else None
+        s = self._setup(bars, h4) if len(h4) >= 2 * c['h4_slow'] else None
         if s is None:
             return None
         d, atr = s
         side, entry, dg = ('BUY', quote.ask, quote.digits) if d > 0 else ('SELL', quote.bid, quote.digits)
-        return dict(side=side, signal_reason=f"H1 close beyond the {c['breakout_bars']}-hour {'high' if d > 0 else 'low'} "
-                                             f"with the H4 trend, ATR {atr:.2f}",
+        return dict(side=side, signal_reason=f'{self._reason(d)}, ATR {atr:.2f}',
                     signal_time=opened, trigger_price=entry, initial_sl=round(entry - d * c['sl_atr'] * atr, dg),
                     initial_tp=None, session=None, timeframe=self.timeframe, entry_candle_end=None,
                     config_snapshot=dict(c),
-                    extra=dict(signal_id=hashlib.sha1(f'{symbol}:H1DON:{int(h1[-1].time)}'.encode()).hexdigest()[:16],
-                               setup='XAU_H1_DONCHIAN', atr=round(atr, dg)))
+                    extra=dict(signal_id=hashlib.sha1(f'{symbol}:{self.strategy_id}:{int(bars[-1].time)}'.encode()).hexdigest()[:16],
+                               setup=self.strategy_id, entry_bar=int(opened), atr=round(atr, dg)))
+
+    def _bars(self, market, symbol, now):
+        return market.candles(symbol, self.timeframe, self.config[f'{self.timeframe.lower()}_bars'], now=now)
+
+    def _needs_cooldown(self, closed):
+        return closed['exit_reason'] in ('SL', 'TRAIL_STOP') and (closed.get('pnl_r') or 0) < 0
+
+    def _late(self, market, symbol, opened, now):
+        return now - opened > self.config['max_late_seconds']
+
+    def _setup(self, bars, h4):
+        return setup(bars, h4, self.config)
+
+    def _reason(self, d):
+        return f"H1 close beyond the {self.config['breakout_bars']}-hour {'high' if d > 0 else 'low'} with the H4 trend"
 
     def manage_position(self, pos, market, symbol, now):
-        """From +1R, keep the stop 3.5 ATR behind the best price seen (tighten only)."""
+        """From +1R, keep the stop `trail_atr` ATR behind the best price seen (tighten only)."""
         c = self.config
         self._pos = pos                                   # evaluate() reads how it closed, for the cooldown
         best = pos.get('mfe_r') or 0.0
         if best < c['trail_start_r']:
             return
         d = 1 if pos['side'] == 'BUY' else -1
-        atr = wilder_atr(market.candles(symbol, 'H1', c['h1_bars'], now=now))[-1]
+        atr = wilder_atr(self._bars(market, symbol, now))[-1]
         stop = pos['entry_price'] + d * (best * pos['risk'] - c['trail_atr'] * atr)
         if d * (stop - pos['stop']) > 0:
             pos['stop'] = round(stop, 5)
