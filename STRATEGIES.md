@@ -94,6 +94,33 @@ same at the next bot start.
 Not modelled: news blackouts, trade windows, the shared position cap and live polling delays.
 Agent 12 (live ORB, `orb_strategy.py`) and agent 3 (Gold ORB 09:30 New York) are different strategies.
 
+### Paper agents of 31 Dec 2026 (two new versions, four new agents)
+
+Live Test only, all registered **paused**; closed candles only; one position each; results in R. BUY rules
+are given, SELL mirrors them. Server time = Europe/Athens (UTC+2, UTC+3 in EU summer).
+
+| Agent (`strategy_id`) | TF | Pair | Entry | Stop / exit |
+|---|---|---|---|---|
+| **H1 Session Momentum**, version 2 (`XAU_H1_SESSION_MOM`) | H1 (H4) | XAUUSD | Signal candle opens **07:00–15:59 London time** (version 1: 08:00–16:59 server) and passes the house filter. H4 EMA50 > EMA200, H4 efficiency ratio(12) ≥ 0.15, H1 EMA21 > EMA50; the candle's low comes within 0.6 ATR14 of EMA21, it closes above EMA21 and is bullish. Market at the next open | 1.8 ATR14; trail 2.5 ATR from +1R; out after 36 H1 candles; 3 h cooldown after any exit |
+| **Williams VBO**, version 2 (`XAU_WILLIAMS_VBO`) | M1 (D1) | XAUUSD | From 01:00 server: BUY at O + 0.5R, SELL at O − 0.5R (R = prior D1 range, O = open of the 01:00 candle). **Prior closed D1 close > its EMA50: only the BUY level may trade, else only SELL. The other level first = the day is over.** Both at once = skip; one trade a day; Mon–Fri | 1.0R; no target; flat 23:00 server |
+| **BTC OB Breakout** (`BTC_OB_BREAKOUT`) | M30 (H4) | BTCUSD, 24/7 | H4 3-bar swings HH+HL; M30 close above the last M30 3-bar swing high; nearest bearish candle in the 10 bars before = order block; BUY limit at its midpoint for 12 M30 bars, cancelled if the stop trades first; at most 2 fills per server day | 0.1 ATR14(M30) below the block; target 2R; out after 120 M30 bars; $25 spread must be ≤ 10 % of the stop |
+| **D1 NR7** (`XAU_D1_NR7`) | D1 | XAUUSD | Closed D1 candle with the smallest range of the last 7, close > D1 EMA50: BUY stop at its high, next day only; filled there or at a gap open | 1.5 ATR14(D1); trail 2.0 ATR14 from 0R; out after 40 D1 candles |
+| **D1 Donchian + W1** (`XAU_D1_DONCHIAN_W1`) | D1 (W1) | XAUUSD | D1 close above the high of the prior 20 candles, last closed W1 close > W1 EMA20 (weeks built from D1, Monday start). Market at the next D1 open | 1.5 ATR14(D1); trail 2.0 ATR14 from 0R; out after 60 D1 candles |
+| **40-day momentum pullback** (`XAU_TSMOM40_PB`) | H4 (D1) | XAUUSD | Last closed D1 close above the one 40 days before; one of the last 3 H4 lows ≤ its EMA20; bullish H4 candle closing above the previous high; house filter on that candle. Market at the next open. **Tracked head-to-head against `XAU_D1PB_TRAIL`** | 2.0 ATR14(H4); trail 2.5 ATR14 from 0R; out after 120 H4 candles |
+
+- **House filter** (gold, server time): not at hour 00 or 01, not on Friday from 20:00, not on Sat/Sun.
+- **Trail from 0R** (`live_test_chandelier.py`): the distance is fixed at the signal; after each closed candle the
+  stop goes to the best price since entry minus that distance and never widens. A candle that closes beyond its
+  own new stop exits at market. The entry candle counts as number 1 for the time limit.
+- **Spread guard** (new agents): no trade when the spread is over 10 % of the stop distance.
+- **NR7, both sides touched**: a running day only shows the past, so the day is skipped when the *other* side
+  trades first. After a fill, a later touch of the other side changes nothing. A backtest that drops every
+  day touching both sides knows the end of the day in advance, so its result can differ from this agent.
+- **Weekends**: the three gold swings hold over the weekend (`weekend_close.keep_open_strategies`); BTCUSD trades
+  through it.
+- **New versions**: version 2 takes over Running from version 1; version 1 is paused and keeps its trades (an
+  open one still runs to its exit).
+
 **Exit reasons.** `SL` = the original stop (−1R); `BREAK_EVEN` = a stop moved to entry (+offset);
 `TRAIL_STOP` = a trailed stop (usually a profit); `TP` = take-profit; `CANDLE_END` = the agent's time
 limit (e.g. Momentum's 15-minute max hold); `AMBIGUOUS_SL_TP` = both levels crossed within one sample.

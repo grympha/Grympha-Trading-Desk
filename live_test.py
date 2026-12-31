@@ -1627,6 +1627,30 @@ def _build_agent(strategy_id, config):
             return (H4WeeklyBreakout if strategy_id == 'XAU_H4_WEEKLY_BRK' else H1SessionMomentum)(config)
         except Exception:
             return None
+    if strategy_id == 'BTC_OB_BREAKOUT':
+        try:
+            from live_test_btc_ob import BtcObBreakout
+            return BtcObBreakout(config)
+        except Exception:
+            return None
+    if strategy_id == 'XAU_D1_NR7':
+        try:
+            from live_test_nr7 import D1Nr7
+            return D1Nr7(config)
+        except Exception:
+            return None
+    if strategy_id == 'XAU_D1_DONCHIAN_W1':
+        try:
+            from live_test_d1_donchian import D1DonchianW1
+            return D1DonchianW1(config)
+        except Exception:
+            return None
+    if strategy_id == 'XAU_TSMOM40_PB':
+        try:
+            from live_test_tsmom import Tsmom40Pullback
+            return Tsmom40Pullback(config)
+        except Exception:
+            return None
     if strategy_id == 'XAU_H1_DONCHIAN':
         try:
             from live_test_h1_donchian import H1Donchian
@@ -1930,7 +1954,20 @@ def replace_versions(engine, strategy_id, wanted, follow=None):
             engine.register(agent, base, 'RUNNING' if base in running_pairs else 'PAUSED')
 
 
-def ensure_default_agents(engine, cfg=None):
+def register_new_version(engine, agent, base, live=()):
+    """Register a changed agent once: it takes over Running from the pair's older versions, which are paused with
+    their trades kept (an open one still runs to its exit). User-made variants and `live` ids (they trade live) are left alone."""
+    if agent is None or f'{agent.strategy_id}|{base}|{agent.config_id}' in engine.agents:
+        return
+    old = [la for la in engine.agents.values() if la.agent.strategy_id == agent.strategy_id and la.base_symbol == base
+           and la.status == 'RUNNING' and not live_test_variant.is_variant(la.agent.config)]
+    engine.register(agent, base, 'RUNNING' if old else 'PAUSED')
+    for la in old:
+        if la.id not in live:
+            engine.set_status(la.id, 'PAUSED')
+
+
+def ensure_default_agents(engine, cfg=None, live=()):
     """Register the starting agents (paused) if not already present. The core agents run on
     every configured pair. The H4 Liquidity Sweep + FVG agent runs on every pair too, at the
     M5 baseline (plus any extra timeframes in cfg.h4_liq.timeframes). ORB (if available) stays
@@ -2100,13 +2137,22 @@ def ensure_default_agents(engine, cfg=None):
     # Gold Lab v2 lanes 6 and 7 (28 Dec 2026, user's request), same replay: H4 30-candle breakout +47.6R/214 (+8R
     # without its best 5 trades); H1 EMA21 pullback +92.7R/901, hardly better than entering on any trend candle.
     _reg(build_agent('XAU_H4_WEEKLY_BRK', cfg.get('xau_h4_weekly_brk') or {}), 'XAUUSD')
-    _reg(build_agent('XAU_H1_SESSION_MOM', cfg.get('xau_h1_session_mom') or {}), 'XAUUSD')
+    # Version 2 (31 Dec 2026, user's request): signal hours in London time instead of server time.
+    register_new_version(engine, build_agent('XAU_H1_SESSION_MOM', cfg.get('xau_h1_session_mom') or {}), 'XAUUSD', live)
+    # Four paper agents from the user's spec of 31 Dec 2026, rules in each module: narrowest-day breakout, 20-day
+    # breakout with the weekly trend, 40-day momentum pullback (against XAU_D1PB_TRAIL), BTC order-block limit.
+    _reg(build_agent('XAU_D1_NR7', cfg.get('xau_d1_nr7') or {}), 'XAUUSD')
+    _reg(build_agent('XAU_D1_DONCHIAN_W1', cfg.get('xau_d1_donchian_w1') or {}), 'XAUUSD')
+    _reg(build_agent('XAU_TSMOM40_PB', cfg.get('xau_tsmom40_pb') or {}), 'XAUUSD')
+    if 'BTCUSD' in live_test_symbols(cfg):
+        _reg(build_agent('BTC_OB_BREAKOUT', cfg.get('btc_ob_breakout') or {}), 'BTCUSD')
     # User's SOP XAU_M15_SARFLIP_V1 (21 Dec 2026): M15 Parabolic SAR flip + SMA10/20 + EMA200 + chop filter, SAR
     # trail, no TP; XAUUSD 2021-2026 M1 replay +53R/475 (2022 +32R), last-year ticks +9.4R/75. Paper agent.
     _reg(build_agent('XAU_SARFLIP', cfg.get('xau_sarflip') or {}), 'XAUUSD')
     # User's SOP XAU_WILLIAMS_VBO_V1 (21 Dec 2026): 01:00 server OCO at open +-0.5 x prior D1 range, 1R stop, flat
     # 23:00; XAUUSD 2021-2026 M1 replay +31R/1157 (2023 -11.5R), last-year ticks +26R/194. Paper agent.
-    _reg(build_agent('XAU_WILLIAMS_VBO', cfg.get('xau_williams_vbo') or {}), 'XAUUSD')
+    # Version 2 (31 Dec 2026, user's request): only the level on the D1 EMA50 side may trade.
+    register_new_version(engine, build_agent('XAU_WILLIAMS_VBO', cfg.get('xau_williams_vbo') or {}), 'XAUUSD', live)
     # User's SOP XAU_M5_IMPULSE_PB_V1 (21 Dec 2026, SOP says paper/shadow only): London/NY open impulse pullback,
     # H1 EMA50 gate, 2 ATR SL, 2R, 2 h max; 2021-2026 +26R/1845 but 2021-24 negative, last-year ticks +56R/364.
     _reg(build_agent('XAU_M5_IMPULSE_PB', cfg.get('xau_m5_impulse_pb') or {}), 'XAUUSD')

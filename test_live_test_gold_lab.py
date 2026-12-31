@@ -12,6 +12,10 @@ from market_data import Bar
 from test_live_test_h1_donchian import H1, H4, trend, with_close
 
 at = lambda *a: int(datetime(*a, tzinfo=timezone.utc).timestamp())
+OLD_SESSION = dict(entry_timeframe='H1', h1_fast=21, h1_slow=50, h4_fast=50, h4_slow=200, er_bars=12, er_min=0.15,
+                   touch_atr=0.6, sl_atr=1.8, trail_start_r=1.0, trail_atr=2.5, max_hold_bars=36, first_hour=9,
+                   last_hour=18, friday_last_hour=18, cooldown_hours=3, h1_bars=400, h4_bars=600,
+                   max_late_seconds=900, max_gap_seconds=1800, max_positions=1)
 OPEN = at(2026, 12, 16, 8)                                  # Wed 10:00 server
 
 
@@ -106,11 +110,32 @@ class SessionMomentum(unittest.TestCase):
         self.assertAlmostEqual(efficiency([0, 1, 0, 1], 3), 1 / 3)
         self.assertIsNone(signal(H1SessionMomentum({'er_min': 1.1}), Market(h1=self.h1())))
 
-    def test_signal_candles_open_8_to_16_server(self):
-        for hour_utc, want in ((6, False), (7, True), (15, True), (16, False)):     # entry 08, 09, 17, 18 server
-            t = at(2026, 12, 16, hour_utc)
-            m = Market(h1=self.h1(end=t), h4=trend(600, H4, t - t % H4, 4.0))
-            self.assertEqual(signal(H1SessionMomentum(), m, t + 5) is not None, want, hour_utc)
+    def entry_at(self, t, agent=None):
+        return signal(agent or H1SessionMomentum(), Market(h1=self.h1(end=t), h4=trend(600, H4, t - t % H4, 4.0)), t + 5)
+
+    def test_signal_candles_open_7_to_16_london(self):
+        for hour_utc, want in ((7, False), (8, True), (16, True), (17, False)):      # candle opens 06, 07, 15, 16 London
+            self.assertEqual(self.entry_at(at(2026, 12, 16, hour_utc)) is not None, want, hour_utc)
+
+    def test_window_follows_london_in_the_march_2027_mismatch_weeks(self):
+        # 14-27 Mar 2027: the US is on summer time, London not yet (from 28 Mar). London 07:00 = 07:00 UTC, then 06:00.
+        for day, hour_utc, want in ((17, 7, False), (17, 8, True), (17, 16, True), (17, 17, False),
+                                    (31, 6, False), (31, 7, True), (31, 15, True), (31, 16, False)):
+            self.assertEqual(self.entry_at(at(2027, 3, day, hour_utc)) is not None, want, (day, hour_utc))
+
+    def test_house_session_filter_still_applies(self):
+        wide = H1SessionMomentum({'session_from': 0, 'session_to': 23})
+        self.assertIsNone(self.entry_at(at(2026, 12, 15, 23), wide))                 # entry 01:00 server
+        self.assertIsNotNone(self.entry_at(at(2026, 12, 16, 0), wide))               # 02:00
+        self.assertIsNone(self.entry_at(at(2026, 12, 18, 18), wide))                 # Friday 20:00
+
+    def test_a_stored_first_version_keeps_its_id_hours_and_version(self):
+        old = H1SessionMomentum(OLD_SESSION)
+        self.assertEqual((old.config_id, old.version), ('7caf96f89cae', 'xau_h1_session_mom@1'))
+        self.assertIsNotNone(self.entry_at(at(2026, 12, 16, 7), old))                # 08:00 server candle
+        new = H1SessionMomentum()
+        self.assertEqual(new.version, 'xau_h1_session_mom@2')
+        self.assertNotEqual(new.config_id, old.config_id)
 
     def test_closes_after_36_h1_candles(self):
         a, m = H1SessionMomentum(), Market()

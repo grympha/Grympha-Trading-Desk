@@ -87,9 +87,7 @@ class H1Donchian:
         opened = bars[-1].time + self.bar_seconds
         if first or self._late(market, symbol, opened, now) or opened < state.get('cooldown_until', 0):
             return None                                   # warm-up / restart: never trade an old candle
-        # The broker's clock is New York + 7 h all year (it follows the US summer dates, not Europe's).
-        srv = datetime.fromtimestamp(opened, ZoneInfo('America/New_York')).replace(tzinfo=None) + timedelta(hours=7)
-        if not c['first_hour'] <= srv.hour < (c['friday_last_hour'] if srv.weekday() == 4 else c['last_hour']):
+        if not self._hours(opened):
             return None
         h4 = market.candles(symbol, 'H4', c['h4_bars'], now=now)
         s = self._setup(bars, h4) if len(h4) >= 2 * c['h4_slow'] else None
@@ -103,6 +101,12 @@ class H1Donchian:
                     config_snapshot=dict(c),
                     extra=dict(signal_id=hashlib.sha1(f'{symbol}:{self.strategy_id}:{int(bars[-1].time)}'.encode()).hexdigest()[:16],
                                setup=self.strategy_id, entry_bar=int(opened), atr=round(atr, dg)))
+
+    def _hours(self, opened):
+        # The broker's clock is New York + 7 h all year (it follows the US summer dates, not Europe's).
+        c = self.config
+        srv = datetime.fromtimestamp(opened, ZoneInfo('America/New_York')).replace(tzinfo=None) + timedelta(hours=7)
+        return c['first_hour'] <= srv.hour < (c['friday_last_hour'] if srv.weekday() == 4 else c['last_hour'])
 
     def _bars(self, market, symbol, now):
         return market.candles(symbol, self.timeframe, self.config[f'{self.timeframe.lower()}_bars'], now=now)

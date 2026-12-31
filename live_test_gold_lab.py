@@ -5,17 +5,23 @@ XAU_H4_WEEKLY_BRK   H4 close beyond the 30 candles before it, H4 ADX14 >= 18. St
                     out after 48 H4 candles, 8 hours off after any exit. Any hour.
                     2017-2026 M1 replay: +47.6R / 214, max drop 18R, 6 of 10 years up, +8R without the best 5 trades.
 XAU_H1_SESSION_MOM  H1 EMA21 on the trend side of EMA50 and H4 efficiency ratio(12) >= 0.15; the candle reaches within
-                    0.6 ATR of EMA21, then closes beyond it in its own colour. Signal candles open 08:00-16:00 server.
+                    0.6 ATR of EMA21, then closes beyond it in its own colour. Signal candles open 07:00-15:59 London time
+                    (version 2, 31 Dec 2026), inside the house session filter; version 1 used 08:00-16:00 server.
                     Stop 1.8 ATR, trail 2.5 ATR from +1R, out after 36 H1 candles, 3 hours off after any exit.
-                    Same replay: +92.7R / 901, max drop 40R, 7 of 10 years up; 0.10R a trade against 0.09R for
+                    Same replay, version 1: +92.7R / 901, max drop 40R, 7 of 10 years up; 0.10R a trade against 0.09R for
                     entering on any trend candle.
 SELL mirrors BUY; nearly all profit came from buys. Held over weekends. Not taken from the guide: the news pause and
 the half-size days. READ-ONLY: never an order API.
 """
 from __future__ import annotations
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from live_test import config_id
+from live_test_chandelier import house_open
 from live_test_d1pb import ema, wilder_atr
-from live_test_h1_donchian import H1Donchian, H4
+from live_test_h1_donchian import H1, H1Donchian, H4
 
 
 def efficiency(closes, n):
@@ -65,13 +71,26 @@ class H4WeeklyBreakout(TimedSwing):
 
 class H1SessionMomentum(TimedSwing):
     strategy_id = 'XAU_H1_SESSION_MOM'
-    version = 'xau_h1_session_mom@1'
+    version = 'xau_h1_session_mom@2'
 
-    # first/last hour are entry hours: one hour after the signal candle opens
+    # session hours: the hour the signal candle opens in, London time
     DEFAULTS = dict(entry_timeframe='H1', h1_fast=21, h1_slow=50, h4_fast=50, h4_slow=200, er_bars=12, er_min=0.15,
-                    touch_atr=0.6, sl_atr=1.8, trail_start_r=1.0, trail_atr=2.5, max_hold_bars=36, first_hour=9,
-                    last_hour=18, friday_last_hour=18, cooldown_hours=3, h1_bars=400, h4_bars=600,
+                    touch_atr=0.6, sl_atr=1.8, trail_start_r=1.0, trail_atr=2.5, max_hold_bars=36,
+                    session_tz='Europe/London', session_from=7, session_to=15, cooldown_hours=3, h1_bars=400, h4_bars=600,
                     max_late_seconds=900, max_gap_seconds=1800, max_positions=1)
+
+    def __init__(self, config=None):
+        super().__init__(config)
+        if config and 'entry_timeframe' in config and 'session_tz' not in config:   # stored version 1: same rules and id
+            self.config, self.version = dict(config), 'xau_h1_session_mom@1'
+            self.config_id = config_id(self.config)
+
+    def _hours(self, opened):
+        c = self.config
+        if 'session_tz' not in c:
+            return super()._hours(opened)
+        hour = datetime.fromtimestamp(opened - H1, ZoneInfo(c['session_tz'])).hour
+        return c['session_from'] <= hour <= c['session_to'] and house_open(opened)
 
     def label(self):
         c = self.config
